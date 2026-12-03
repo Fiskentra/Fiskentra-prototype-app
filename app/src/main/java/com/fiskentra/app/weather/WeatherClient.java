@@ -297,6 +297,8 @@ public final class WeatherClient {
     }
 
     /** Short, user-visible reason so a failing phone can be diagnosed from the map. */
+    // Fiskentra does not use Timber; this single logcat line is the only weather diagnostic.
+    @android.annotation.SuppressLint("LogNotTimber")
     static String failureMessage(Exception error) {
         try { android.util.Log.w("FiskentraWeather", "Open-Meteo request failed", error); }
         catch (RuntimeException ignored) { }
