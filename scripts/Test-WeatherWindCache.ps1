@@ -13,7 +13,27 @@ if(-not (Test-Path -LiteralPath $json)){throw 'Run Test-RoutingParser.ps1 to pre
 if(-not (Test-Path -LiteralPath $AndroidJar)){throw 'Pass -AndroidJar with the installed Android SDK android.jar path'}
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $source=Join-Path $repo 'app\src\main\java\com\fiskentra\app'
-& (Join-Path $Jdk 'bin\javac.exe') -encoding UTF-8 -cp "$json;$AndroidJar" -d $output (Join-Path $repo 'tests\weather\android\content\Context.java') (Join-Path $repo 'tests\weather\android\location\Location.java') (Join-Path $source 'model\FieldNavigation.java') (Join-Path $source 'model\WeatherSnapshot.java') (Join-Path $source 'model\ForecastDay.java') (Join-Path $source 'model\WeatherForecast.java') (Join-Path $source 'model\WindLayerPolicy.java') (Join-Path $source 'weather\WeatherClient.java') (Join-Path $repo 'tests\WeatherWindCacheTest.java')
+$sources = @(
+    (Join-Path $repo 'tests\weather\android\content\Context.java')
+    (Join-Path $repo 'tests\weather\android\location\Location.java')
+    (Join-Path $source 'model\FieldNavigation.java')
+    (Join-Path $source 'model\WeatherSnapshot.java')
+    (Join-Path $source 'model\ForecastDay.java')
+    (Join-Path $source 'model\ForecastHour.java')
+    (Join-Path $source 'model\WeatherForecast.java')
+    (Join-Path $source 'model\WindLayerPolicy.java')
+    (Join-Path $source 'weather\OpenMeteoForecast.java')
+    (Join-Path $source 'weather\FishingAdvisor.java')
+    (Join-Path $source 'weather\WeatherClient.java')
+    (Join-Path $repo 'tests\WeatherWindCacheTest.java')
+    (Join-Path $repo 'tests\OpenMeteoForecastTest.java')
+    (Join-Path $repo 'tests\FishingAdvisorTest.java')
+)
+& (Join-Path $Jdk 'bin\javac.exe') -encoding UTF-8 -cp "$json;$AndroidJar" -d $output @sources
 if($LASTEXITCODE -ne 0){throw 'Weather wind cache compilation failed'}
 & (Join-Path $Jdk 'bin\java.exe') -cp "$output;$json;$AndroidJar" WeatherWindCacheTest
 if($LASTEXITCODE -ne 0){throw 'Weather wind cache tests failed'}
+& (Join-Path $Jdk 'bin\java.exe') -cp "$output;$json;$AndroidJar" com.fiskentra.app.weather.OpenMeteoForecastTest
+if($LASTEXITCODE -ne 0){throw 'Forecast tests failed'}
+& (Join-Path $Jdk 'bin\java.exe') -cp "$output;$json;$AndroidJar" com.fiskentra.app.weather.FishingAdvisorTest
+if($LASTEXITCODE -ne 0){throw 'Weather planning guidance tests failed'}

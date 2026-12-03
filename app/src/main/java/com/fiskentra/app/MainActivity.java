@@ -68,6 +68,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
@@ -76,6 +77,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TimeZone;
 
 public final class MainActivity extends ComponentActivity implements
         FiskentraLocationManager.Listener, FiskentraFlic2Manager.Listener {
@@ -84,6 +86,7 @@ public final class MainActivity extends ComponentActivity implements
     private static final int REQUEST_CATCH_PHOTO = 1002;
     private static final int REQUEST_CREATE_GPX = 1003;
     private static final int REQUEST_HAZARD_PERMISSIONS = 1004;
+    private static final int REQUEST_WEATHER_LOCATION = 1005;
     private static final int BG = Color.rgb(0, 21, 34);
     private static final int SURFACE = Color.rgb(6, 27, 43);
     private static final int SURFACE_2 = Color.rgb(10, 34, 53);
@@ -163,6 +166,7 @@ public final class MainActivity extends ComponentActivity implements
                 else if (!enabled) stopBackgroundServiceIfIdle();
             }
             updateField();
+            if (isForecastScreen(screen)) updateVisibleForecast();
             fieldHandler.postDelayed(this, 3000);
         }
     };
@@ -223,10 +227,16 @@ public final class MainActivity extends ComponentActivity implements
     }
     private boolean showingWeatherPage;
     private boolean forecastLoading;
-    private boolean forecastAttempted;
+    private boolean forecastRestored;
+    private boolean forecastOnline;
+    private boolean forecastHasLocation;
+    private long forecastDisplayHour;
+    private long lastForecastAttempt;
+    private Location forecastRequestLocation;
     private WeatherForecast weatherForecast;
-    private String forecastStatus = "Open Weather to load the forecast";
+    private String forecastStatus = "";
     private String selectedSpecies = FishingAdvisor.SPECIES[0];
+    private boolean redrawAfterFishPicker;
     private String selectedMapStyle = MapTilerMapView.STYLE_OUTDOOR;
     private boolean authBusy;
     private String authStatus = "Local mode · sign in is optional";
@@ -398,7 +408,8 @@ public final class MainActivity extends ComponentActivity implements
         if (locationManager.hasPermission()) locationManager.start();
         ensureBackgroundService();
         stopBackgroundServiceIfIdle();
-        if ("saved".equals(screen) || "log".equals(screen) || "beta".equals(screen)) {
+        if ("saved".equals(screen) || "log".equals(screen) || "beta".equals(screen)
+                || isForecastScreen(screen)) {
             render(screen);
         }
     }
@@ -425,6 +436,7 @@ public final class MainActivity extends ComponentActivity implements
 
     @Override protected void onDestroy() {
         destroyed = true;
+        if (design != null) design.dismissFishPicker();
         if(mapFrameProfiler!=null)mapFrameProfiler.close();
         super.onDestroy();
         if (activeMapView != null) activeMapView.destroy();
@@ -522,6 +534,21 @@ public final class MainActivity extends ComponentActivity implements
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_WEATHER_LOCATION) {
+            if (locationManager.hasPermission()) {
+                locationManager.start();
+            } else if (!shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    && grantResults.length > 0 && isForecastScreen(screen)) {
+                new AlertDialog.Builder(this).setTitle("Location access")
+                        .setMessage("Allow location in app settings to get a forecast for this place.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Open settings", (dialog, which) -> startActivity(new Intent(
+                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", getPackageName(), null)))).show();
+            }
+            if (isForecastScreen(screen)) render(screen);
+            return;
+        }
         if (requestCode == REQUEST_HAZARD_PERMISSIONS) {
             if (locationManager.hasPermission()) locationManager.start();
             ensureBackgroundService();
@@ -536,8 +563,28 @@ public final class MainActivity extends ComponentActivity implements
     }
 
     private void render(String next) {
+        boolean openFishPicker = "species".equals(next);
+        if (openFishPicker) next = "home";
+        if (next.equals(screen) && design.isFishPickerShowing()) {
+            // Keep the list and its scroll position while weather or the selected fish changes.
+            redrawAfterFishPicker = true;
+            return;
+        }
+        redrawAfterFishPicker = false;
+        design.dismissFishPicker();
+        String scrollTag = "settings".equals(next) ? "settingsScroll" : "weatherScroll";
+        ScrollView previousScroll = next.equals(screen) ? content.findViewWithTag(scrollTag) : null;
+        int scrollY = previousScroll == null ? 0 : previousScroll.getScrollY();
         if (fieldPanel != null) { selectedMapStyle = fieldPanel.map().getBaseStyle(); mapPrefs.edit().putString(MAP_STYLE, selectedMapStyle).apply(); }
         screen = next;
+        if (isForecastScreen(next)) {
+            if (!forecastRestored) {
+                forecastRestored = true;
+                weatherForecast = weatherClient.lastSavedForecast();
+                if (weatherForecast != null) forecastStatus = "Showing saved forecast";
+            }
+            updateForecastContext();
+        }
         // Leave the root screen to the system so predictive back-to-home remains available.
         if (appBackCallback != null) appBackCallback.setEnabled(!"home".equals(screen));
         getWindow().setStatusBarColor("map".equals(screen) ? 0xff001e2e : BG);
@@ -549,7 +596,17 @@ public final class MainActivity extends ComponentActivity implements
         activeMapView = null;
         fieldPanel = null;
         content.addView("map".equals(screen) ? fieldMapScreen() : design.create(screen));
+        if (openFishPicker) content.post(() -> {
+            if (!destroyed && "home".equals(screen)) design.openForecastFishPicker();
+        });
         renderNav();
+        ScrollView scroll = content.findViewWithTag(scrollTag);
+        if (scrollY > 0 && scroll != null) scroll.post(() -> scroll.scrollTo(0, scrollY));
+        if (isForecastScreen(next)) {
+            if (forecastRefreshDue()) content.post(() -> {
+                if (!destroyed && isForecastScreen(screen) && forecastRefreshDue()) loadForecast(false);
+            });
+        }
     }
 
     private void renderNav() {
@@ -579,6 +636,11 @@ public final class MainActivity extends ComponentActivity implements
             DesignScreens.State s = new DesignScreens.State();
             s.points=pointStore.all();s.days=fishingDayStore.all();s.forecast=weatherForecast;
             s.location="offlineMaps".equals(screen) && offlineMapCenter != null ? offlineMapCenter : lastLocation;s.selected=selectedMapPoint();s.species=selectedSpecies;s.device=connectedDevice;
+            if (isForecastScreen(screen)) {
+                s.location = forecastHasLocation ? lastLocation : null;
+                s.forecastStatus = visibleForecastStatus();
+                s.forecastLoading = forecastLoading;
+            }
             s.status=bleStatus;s.authMode=authFormMode;s.authStatus=authStatus;s.authError=authStatusError;s.busy=authBusy;
             s.email=authManager.session()==null?authEmailDraft:authManager.session().email;
             s.name=authManager.session()==null?authNameDraft:authManager.session().displayName;
@@ -594,7 +656,14 @@ public final class MainActivity extends ComponentActivity implements
             s.setupStep=flicSetupStep;s.singleTest=flicSingleTested;s.doubleTest=flicDoubleTested;s.holdTest=flicHoldTested;return s;
         }
         public void go(String target) {if(target.startsWith("auth:"))openAuthForm(target.substring(5));else render(target);}
-        public void species(String value){selectedSpecies=value;weatherPrefs.edit().putString(WEATHER_SPECIES,value).apply();render(screen);}
+        public void species(String value) {
+            selectedSpecies = value;
+            weatherPrefs.edit().putString(WEATHER_SPECIES, value).apply();
+            render(screen);
+        }
+        @Override public void fishPickerClosed() {
+            if (redrawAfterFishPicker && !destroyed) render(screen);
+        }
         public void trip(FishingDay day){designSummaryDay=day;selectedLogDateMillis=day.startedAt;render("tripSummary");}
         public MapTilerMapView map(){MapTilerMapView map=new MapTilerMapView(MainActivity.this,selectedMapStyle,null);activeMapView=map;List<SavedPoint> points=new ArrayList<>(pointStore.all());List<double[]> track=new ArrayList<>(trackStore.points());if("tripSummary".equals(screen)){DesignScreens.State s=read();points.removeIf(p->p.timestamp<s.tripStarted||(!s.active&&s.tripStopped>0&&p.timestamp>s.tripStopped));track=new ArrayList<>(s.tripTrack);map.setData(null,points,track,null);}else map.setData(lastLocation,points,track,selectedMapPoint());return map;}
         public void command(String action){
@@ -603,6 +672,7 @@ public final class MainActivity extends ComponentActivity implements
             if(action.startsWith("offline")){render("offlineMaps");return;}
             switch(action){
                 case "refresh":loadForecast(true);break;
+                case "weatherLocation":enableWeatherLocation();break;
                 case "sync":syncPendingPoints();break;
                 case "startTrip":startPlannedTrip();break;
                 case "toggleTrack":toggleTrackRecording();break;
@@ -641,7 +711,7 @@ public final class MainActivity extends ComponentActivity implements
         item.setGravity(Gravity.CENTER);
         item.setPadding(dp(4), 0, dp(4), 0);
         boolean selected = ("map".equals(target) && ("map".equals(screen) || "home".equals(screen)
-                || "forecastDetail".equals(screen) || "species".equals(screen)
+                || "forecastDetail".equals(screen)
                 || "tripSetup".equals(screen) || "tripActive".equals(screen)
                 || "tripSummary".equals(screen) || "mapTools".equals(screen)))
                 || screen.equals(target)
@@ -666,118 +736,6 @@ public final class MainActivity extends ComponentActivity implements
         nav.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
     }
 
-    private View todayForecastScreen() {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        LinearLayout body = vertical();
-        body.setPadding(dp(16), dp(12), dp(16), dp(26));
-        scroll.addView(body);
-
-        body.addView(pageTitle("Today", "FISHING FORECAST · CURRENT LOCATION"));
-        body.addView(spacer(12));
-
-        LinearLayout tabs = row();
-        TextView forecast = weatherTab("FORECAST", true);
-        tabs.addView(forecast, new LinearLayout.LayoutParams(0, dp(40), 1f));
-        TextView map = weatherTab("MAP", false);
-        map.setOnClickListener(v -> { showingWeatherPage = false; render("map"); });
-        tabs.addView(map, new LinearLayout.LayoutParams(0, dp(40), 1f));
-        TextView toMap = weatherTab("TO MAP", false);
-        toMap.setOnClickListener(v -> { showingWeatherPage = false; render("map"); });
-        tabs.addView(toMap, new LinearLayout.LayoutParams(0, dp(40), 1f));
-        body.addView(tabs, cardMargins());
-
-        WeatherSnapshot current = weatherForecast == null ? null : weatherForecast.current;
-        LinearLayout hero = card();
-        LinearLayout heroRow = row();
-        heroRow.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView pike = imageCard(R.drawable.pike_forecast_badge, "Pike forecast");
-        heroRow.addView(pike, new LinearLayout.LayoutParams(dp(68), dp(68)));
-        LinearLayout heroCopy = vertical();
-        heroCopy.setPadding(dp(12), 0, 0, 0);
-        heroCopy.addView(text(selectedSpecies, 22, TEXT, Typeface.BOLD));
-        heroCopy.addView(text("Bite 4 of 5", 13, SUCCESS, Typeface.BOLD));
-        heroCopy.addView(text("Excellent chance of a catch", 12, MUTED, Typeface.NORMAL));
-        heroRow.addView(heroCopy, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        heroRow.addView(text(current == null ? "12°C" : formatTemperature(current.temperatureC),
-                26, TEXT, Typeface.BOLD));
-        hero.addView(heroRow);
-        hero.addView(spacer(12));
-        LinearLayout metrics = row();
-        metrics.addView(miniMetric("PRESSURE", current == null ? "758 mmHg"
-                : Math.round(current.pressureHpa) + " hPa"), weighted());
-        metrics.addView(miniMetric("WIND", current == null ? "SW 3 m/s"
-                : current.windDirection() + " " + formatWind(current.windSpeedKmh)), weighted());
-        metrics.addView(miniMetric("HUMIDITY", current == null ? "62%"
-                : current.humidityPercent + "%"), weighted());
-        metrics.addView(miniMetric("MOON", "63% waxing"), weighted());
-        hero.addView(metrics);
-        body.addView(hero, cardMargins());
-
-        LinearLayout bite = card();
-        bite.addView(text("BITE FORECAST", 11, MUTED, Typeface.BOLD));
-        bite.addView(spacer(10));
-        LinearLayout windows = row();
-        windows.addView(biteWindow("09:00", "12°", "4 / 5", SUCCESS), weighted());
-        windows.addView(biteWindow("12:00", "14°", "5 / 5", SUCCESS), weighted());
-        windows.addView(biteWindow("15:00", "15°", "3 / 5", WARNING), weighted());
-        windows.addView(biteWindow("18:00", "13°", "2 / 5", DANGER), weighted());
-        bite.addView(windows);
-        body.addView(bite, cardMargins());
-
-        LinearLayout status = card();
-        LinearLayout statusRow = row();
-        statusRow.addView(statusPill(flicConnected ? "FLIC 2 CONNECTED" : "FLIC 2 OFFLINE",
-                flicConnected ? SUCCESS : MUTED), weighted());
-        statusRow.addView(statusPill(lastLocation == null ? "GPS WAITING" : "GPS ±"
-                + Math.round(lastLocation.getAccuracy()) + " m", lastLocation == null ? WARNING : TEXT), weighted());
-        statusRow.addView(statusPill("OFFLINE READY", ACCENT), weighted());
-        status.addView(statusRow);
-        body.addView(status, cardMargins());
-
-        LinearLayout activity = card();
-        LinearLayout activityHead = row();
-        activityHead.addView(text("BITE ACTIVITY", 11, MUTED, Typeface.BOLD), weighted());
-        activityHead.addView(text("NEXT 24 HOURS", 10, ACCENT, Typeface.BOLD));
-        activity.addView(activityHead);
-        activity.addView(spacer(12));
-        LinearLayout activityBars = row();
-        int[] values = {18, 26, 38, 62, 88, 72, 54, 76, 84, 60, 36, 24};
-        for (int value : values) {
-            LinearLayout column = vertical();
-            column.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            View bar = new View(this);
-            bar.setBackground(roundRect(value > 70 ? SUCCESS : ACCENT, 2));
-            column.addView(bar, new LinearLayout.LayoutParams(dp(8), dp(value / 2)));
-            activityBars.addView(column, new LinearLayout.LayoutParams(0, dp(50), 1f));
-        }
-        activity.addView(activityBars);
-        activity.addView(text("NOW         06:00         12:00         18:00         00:00",
-                9, MUTED, Typeface.NORMAL));
-        body.addView(activity, cardMargins());
-
-        LinearLayout forecastActions = row();
-        Button details = smallButton("DETAILED FORECAST");
-        details.setOnClickListener(v -> render("forecastDetail"));
-        forecastActions.addView(details, new LinearLayout.LayoutParams(0, dp(46), 1f));
-        forecastActions.addView(spaceWide());
-        Button species = smallButton("SPECIES FORECAST");
-        species.setOnClickListener(v -> render("species"));
-        forecastActions.addView(species, new LinearLayout.LayoutParams(0, dp(46), 1f));
-        body.addView(forecastActions, cardMargins());
-
-        Button start = primaryButton(trackStore.isActive() ? "OPEN ACTIVE TRIP" : "START TRIP");
-        start.setOnClickListener(v -> render(trackStore.isActive() ? "tripActive" : "tripSetup"));
-        body.addView(start, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(54)));
-
-        if (weatherForecast == null && !forecastLoading && lastLocation != null) {
-            content.post(() -> loadForecast(false));
-        }
-        return scroll;
-    }
-
     private View miniMetric(String label, String value) {
         LinearLayout item = vertical();
         item.setGravity(Gravity.CENTER);
@@ -785,173 +743,6 @@ public final class MainActivity extends ComponentActivity implements
         item.addView(centerText(label, 8, MUTED, Typeface.BOLD));
         item.addView(centerText(value, 10, TEXT, Typeface.BOLD));
         return item;
-    }
-
-    private View biteWindow(String time, String temperature, String score, int color) {
-        LinearLayout item = vertical();
-        item.setGravity(Gravity.CENTER);
-        item.setPadding(dp(3), dp(8), dp(3), dp(8));
-        item.addView(centerText(time, 11, ACCENT, Typeface.BOLD));
-        item.addView(centerText(temperature, 13, TEXT, Typeface.BOLD));
-        item.addView(centerText("Bite " + score, 10, color, Typeface.BOLD));
-        return item;
-    }
-
-    private View statusPill(String label, int color) {
-        TextView pill = centerText(label, 8, color, Typeface.BOLD);
-        pill.setPadding(dp(3), dp(5), dp(3), dp(5));
-        return pill;
-    }
-
-    private View forecastDetailScreen() {
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout body = vertical();
-        body.setPadding(dp(16), dp(12), dp(16), dp(26));
-        scroll.addView(body);
-        body.addView(pageTitle("Detailed forecast", "24 HOURS · CURRENT LOCATION"));
-        body.addView(spacer(12));
-
-        LinearLayout species = card();
-        LinearLayout speciesRow = row();
-        speciesRow.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView pike = imageCard(R.drawable.pike_forecast_badge, "Pike");
-        speciesRow.addView(pike, new LinearLayout.LayoutParams(dp(52), dp(52)));
-        LinearLayout copy = vertical();
-        copy.setPadding(dp(10), 0, 0, 0);
-        copy.addView(text(selectedSpecies, 19, TEXT, Typeface.BOLD));
-        copy.addView(text("Bite activity forecast", 11, MUTED, Typeface.NORMAL));
-        speciesRow.addView(copy, weighted());
-        speciesRow.addView(text("24 HOURS", 10, ACCENT, Typeface.BOLD));
-        species.addView(speciesRow);
-        body.addView(species, cardMargins());
-
-        LinearLayout chart = card();
-        chart.addView(text("BITE ACTIVITY · 24 HOURS", 11, MUTED, Typeface.BOLD));
-        chart.addView(spacer(12));
-        int[] hours = {22, 34, 48, 42, 70, 92, 86, 62, 50, 76, 88, 54};
-        LinearLayout bars = row();
-        for (int value : hours) {
-            LinearLayout column = vertical();
-            column.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            View bar = new View(this);
-            bar.setBackground(roundRect(value > 75 ? SUCCESS : ACCENT, 2));
-            column.addView(bar, new LinearLayout.LayoutParams(dp(10), dp(value)));
-            bars.addView(column, new LinearLayout.LayoutParams(0, dp(100), 1f));
-        }
-        chart.addView(bars);
-        chart.addView(text("00:00      06:00      12:00      18:00      00:00",
-                9, MUTED, Typeface.NORMAL));
-        body.addView(chart, cardMargins());
-
-        body.addView(sectionTitle("WEATHER BY HOUR"));
-        LinearLayout hourly = row();
-        String[] times = {"09:00", "12:00", "15:00", "18:00"};
-        String[] temps = {"12°C", "14°C", "15°C", "13°C"};
-        for (int i = 0; i < times.length; i++) {
-            LinearLayout cell = vertical();
-            cell.setGravity(Gravity.CENTER);
-            cell.setPadding(dp(4), dp(10), dp(4), dp(10));
-            cell.setBackground(roundRect(SURFACE, BORDER, 1, 7));
-            cell.addView(centerText(times[i], 10, ACCENT, Typeface.BOLD));
-            cell.addView(centerText(temps[i], 15, TEXT, Typeface.BOLD));
-            cell.addView(centerText("SW 3 m/s", 9, MUTED, Typeface.NORMAL));
-            if (i > 0) hourly.addView(spaceWide());
-            hourly.addView(cell, new LinearLayout.LayoutParams(0, dp(78), 1f));
-        }
-        body.addView(hourly, cardMargins());
-
-        body.addView(sectionTitle("5-DAY FORECAST"));
-        if (weatherForecast != null) {
-            for (ForecastDay day : weatherForecast.days) body.addView(forecastDayCard(day), cardMargins());
-        } else {
-            body.addView(infoCard("FORECAST PENDING", "Connect to the internet and refresh the Today screen."), cardMargins());
-        }
-        LinearLayout actions = row();
-        Button view = smallButton("SPECIES VIEW");
-        view.setOnClickListener(v -> render("species"));
-        actions.addView(view, new LinearLayout.LayoutParams(0, dp(48), 1f));
-        actions.addView(spaceWide());
-        Button back = primaryButton("BACK TO TODAY");
-        back.setOnClickListener(v -> render("home"));
-        actions.addView(back, new LinearLayout.LayoutParams(0, dp(48), 1f));
-        body.addView(actions);
-        return scroll;
-    }
-
-    private View speciesForecastScreen() {
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout body = vertical();
-        body.setPadding(dp(16), dp(12), dp(16), dp(26));
-        scroll.addView(body);
-        body.addView(pageTitle("Species forecast", "FIND THE BEST BITE WINDOW"));
-        body.addView(spacer(12));
-        EditText search = authField("Search species", InputType.TYPE_CLASS_TEXT);
-        body.addView(search, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(50)));
-        body.addView(spacer(12));
-
-        LinearLayout selected = card();
-        LinearLayout selectedRow = row();
-        selectedRow.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView fish = imageCard(R.drawable.pike_forecast_badge, "Selected species Pike");
-        selectedRow.addView(fish, new LinearLayout.LayoutParams(dp(72), dp(72)));
-        LinearLayout copy = vertical();
-        copy.setPadding(dp(12), 0, 0, 0);
-        copy.addView(text(selectedSpecies, 22, SUCCESS, Typeface.BOLD));
-        copy.addView(text("Bite 4 of 5", 14, SUCCESS, Typeface.BOLD));
-        copy.addView(text("Excellent chance of a catch", 12, MUTED, Typeface.NORMAL));
-        selectedRow.addView(copy, weighted());
-        selected.addView(selectedRow);
-        body.addView(selected, cardMargins());
-
-        body.addView(sectionTitle("OTHER SPECIES"));
-        LinearLayout choices = row();
-        String[] names = {"Perch", "Zander", "Carp"};
-        int[] colors = {SUCCESS, WARNING, DANGER};
-        for (int i = 0; i < names.length; i++) {
-            TextView choice = centerText(names[i] + "\nBite " + (3 - i / 2) + " of 5",
-                    11, colors[i], Typeface.BOLD);
-            choice.setBackground(roundRect(SURFACE, BORDER, 1, 7));
-            final String name = names[i];
-            choice.setOnClickListener(v -> {
-                selectedSpecies = name;
-                weatherPrefs.edit().putString(WEATHER_SPECIES, name).apply();
-                render("species");
-            });
-            if (i > 0) choices.addView(spaceWide());
-            choices.addView(choice, new LinearLayout.LayoutParams(0, dp(62), 1f));
-        }
-        body.addView(choices, cardMargins());
-
-        LinearLayout score = card();
-        score.addView(text("BITE SCORE 4 OF 5", 11, SUCCESS, Typeface.BOLD));
-        score.addView(spacer(8));
-        score.addView(text("High activity", 21, TEXT, Typeface.BOLD));
-        score.addView(text("Good conditions and stable weather create strong chances for a successful fishing trip.",
-                13, MUTED, Typeface.NORMAL));
-        score.addView(spacer(12));
-        score.addView(text("BEST BITE WINDOWS", 10, MUTED, Typeface.BOLD));
-        score.addView(text("11:30–14:00     ·     22:40–00:20", 15, TEXT, Typeface.BOLD));
-        body.addView(score, cardMargins());
-
-        LinearLayout recommendations = card();
-        recommendations.addView(text("RECOMMENDATIONS", 11, MUTED, Typeface.BOLD));
-        recommendations.addView(settingLine("Depth", "2–4 m"));
-        recommendations.addView(settingLine("Lures", "Wobblers 10–14 cm, spoons"));
-        recommendations.addView(settingLine("Water", "Light chop · medium clarity"));
-        recommendations.addView(settingLine("Location", "Weed edges and depth changes"));
-        body.addView(recommendations, cardMargins());
-
-        Button add = primaryButton("ADD TO TRIP PLAN");
-        add.setOnClickListener(v -> render("tripSetup"));
-        body.addView(add, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
-        body.addView(spacer(10));
-        Button compare = smallButton("COMPARE SPECIES · COMING SOON");
-        compare.setOnClickListener(v -> comingSoon("Species comparison"));
-        body.addView(compare, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
-        return scroll;
     }
 
     private View homeScreen() {
@@ -1160,7 +951,7 @@ public final class MainActivity extends ComponentActivity implements
         plan.addView(settingLine("Planned time", "Today · 06:30–15:30"));
         plan.addView(settingLine("Route", "32 km · 45 min"));
         plan.addView(settingLine("Offline map", "Ready · 120 MB"));
-        plan.addView(settingLine("Forecast & risks", "Low risk · safe fishing conditions"));
+        plan.addView(settingLine("Weather", "See the local forecast before departure"));
         plan.addView(settingLine("Gear checklist", "7 of 9 items ready"));
         body.addView(plan, cardMargins());
 
@@ -1333,7 +1124,6 @@ public final class MainActivity extends ComponentActivity implements
         metrics.addView(miniMetric("DURATION", formatDuration(day.durationMs)), weighted());
         metrics.addView(miniMetric("EVENTS", String.valueOf(day.points.size())), weighted());
         metrics.addView(miniMetric("CATCHES", String.valueOf(day.catches)), weighted());
-        metrics.addView(miniMetric("BEST BITE", "12–14"), weighted());
         body.addView(metrics, cardMargins());
 
         if (!trackStore.points().isEmpty()) {
@@ -2091,7 +1881,7 @@ public final class MainActivity extends ComponentActivity implements
         swipe.addView(body, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        if (showingWeatherPage && weatherForecast == null && !forecastLoading && !forecastAttempted
+        if (showingWeatherPage && weatherForecast == null && !forecastLoading && forecastRequestLocation == null
                 && lastLocation != null) {
             content.post(() -> loadForecast(false));
         }
@@ -2296,26 +2086,11 @@ public final class MainActivity extends ComponentActivity implements
 
         LinearLayout fishCard = card();
         fishCard.addView(text("TARGET FISH", 10, MUTED, Typeface.BOLD));
-        fishCard.addView(text("Choose a fish to adjust the weather outlook", 13, TEXT, Typeface.BOLD));
+        fishCard.addView(text(selectedSpecies, 13, TEXT, Typeface.BOLD));
         fishCard.addView(spacer(10));
-        LinearLayout first = row();
-        LinearLayout second = row();
-        for (int i = 0; i < FishingAdvisor.SPECIES.length; i++) {
-            String species = FishingAdvisor.SPECIES[i];
-            TextView choice = weatherTab(species.toUpperCase(Locale.ROOT), species.equals(selectedSpecies));
-            choice.setOnClickListener(v -> {
-                selectedSpecies = species;
-                weatherPrefs.edit().putString(WEATHER_SPECIES, species).apply();
-                render("map");
-            });
-            (i < 3 ? first : second).addView(choice,
-                    new LinearLayout.LayoutParams(0, dp(40), 1f));
-        }
-        fishCard.addView(first);
-        fishCard.addView(spacer(6));
-        fishCard.addView(second);
+        addSpeciesPickerButton(fishCard);
         fishCard.addView(spacer(10));
-        fishCard.addView(text("Weather-based estimate using air conditions; not a catch guarantee.",
+        fishCard.addView(text("Species planning notes use the local forecast.",
                 10, MUTED, Typeface.NORMAL));
         body.addView(fishCard, cardMargins());
 
@@ -2354,62 +2129,117 @@ public final class MainActivity extends ComponentActivity implements
     }
 
     private View forecastDayCard(ForecastDay day) {
-        FishingAdvisor.Assessment assessment = FishingAdvisor.assess(day, selectedSpecies);
         LinearLayout card = card();
         LinearLayout header = row();
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(text(day.symbol() + "  " + formatForecastDate(day.date),
                 15, TEXT, Typeface.BOLD), weighted());
-        TextView score = text(assessment.label.toUpperCase(Locale.ROOT) + "  " + assessment.score,
-                10, fishingScoreColor(assessment.score), Typeface.BOLD);
-        header.addView(score);
         card.addView(header);
         card.addView(text(day.condition() + " · " + formatTemperatureRange(
                 day.minTemperatureC, day.maxTemperatureC), 12, TEXT, Typeface.BOLD));
-        card.addView(text("Rain " + day.precipitationProbabilityPercent + "% · "
+        String precipitationChance = day.precipitationProbabilityPercent >= 0
+                && day.precipitationProbabilityPercent <= 100 ? day.precipitationProbabilityPercent + "%" : "—";
+        card.addView(text("Precipitation " + precipitationChance + " · "
                 + formatPrecipitation(day.precipitationMm)
                 + " · Wind " + formatWind(day.maxWindSpeedKmh),
                 11, MUTED, Typeface.NORMAL));
-        if (!day.sunrise.isEmpty() && !day.sunset.isEmpty()) {
+        if (!day.sunrise.isEmpty() || !day.sunset.isEmpty()) {
             card.addView(text("Sunrise " + forecastClock(day.sunrise) + " · Sunset "
                     + forecastClock(day.sunset), 10, MUTED, Typeface.NORMAL));
         }
         card.addView(spacer(8));
-        card.addView(text(selectedSpecies + " outlook · " + assessment.reason,
-                11, fishingScoreColor(assessment.score), Typeface.BOLD));
+        TimeZone zone = weatherForecast.timezone.isEmpty() ? TimeZone.getDefault() : TimeZone.getTimeZone(weatherForecast.timezone);
+        card.addView(text(selectedSpecies + " · " + FishingAdvisor.guidance(selectedSpecies, day, LocalDateTime.now(zone.toZoneId())),
+                11, MUTED, Typeface.NORMAL));
         return card;
+    }
+
+    private static boolean isForecastScreen(String route) {
+        return "home".equals(route) || "forecastDetail".equals(route);
+    }
+
+    private void enableWeatherLocation() {
+        if (!locationManager.hasPermission()) {
+            requestPermissions(FieldAccessPolicy.locationPermissionsToRequest(false), REQUEST_WEATHER_LOCATION);
+        } else if (!locationManager.isEnabled()) {
+            startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+        } else {
+            locationManager.start();
+        }
+    }
+
+    private String visibleForecastStatus() {
+        if (forecastLoading) return forecastStatus;
+        if (!forecastOnline) return weatherForecast == null
+                ? "Offline · no saved forecast here" : "Offline · showing saved forecast";
+        if (!forecastHasLocation) {
+            String locationStatus = !locationManager.hasPermission() ? "Location permission needed"
+                    : !locationManager.isEnabled() ? "Device location is off" : "Waiting for a location fix";
+            return weatherForecast == null ? locationStatus : "Saved forecast · " + locationStatus;
+        }
+        return forecastStatus;
+    }
+
+    private boolean updateForecastContext() {
+        boolean online = syncQueue.hasValidatedInternet();
+        boolean hasLocation = locationManager.hasPermission() && locationManager.isEnabled()
+                && FiskentraLocationManager.isFresh(lastLocation);
+        long displayHour = System.currentTimeMillis() / 3_600_000L;
+        boolean changed = online != forecastOnline || hasLocation != forecastHasLocation
+                || displayHour != forecastDisplayHour;
+        if (online && !forecastOnline) forecastRequestLocation = null;
+        forecastOnline = online;
+        forecastHasLocation = hasLocation;
+        forecastDisplayHour = displayHour;
+        if (hasLocation && weatherForecast != null && !forecastCovers(lastLocation)) {
+            weatherForecast = null;
+            forecastStatus = "";
+            if (!forecastLoading) forecastRequestLocation = null;
+            changed = true;
+        }
+        return changed;
+    }
+
+    private boolean forecastRefreshDue() {
+        return !forecastLoading && forecastHasLocation && (forecastRequestLocation == null
+                || forecastRequestLocation.distanceTo(lastLocation) > WeatherClient.FORECAST_CACHE_MAX_DISTANCE_METERS
+                || android.os.SystemClock.elapsedRealtime() - lastForecastAttempt >= WeatherClient.FORECAST_CACHE_MAX_AGE_MS);
+    }
+
+    private void updateVisibleForecast() {
+        boolean changed = updateForecastContext();
+        if (forecastRefreshDue()) loadForecast(false);
+        else if (changed) render(screen);
     }
 
     private void loadForecast(boolean forceRefresh) {
         if (forecastLoading) return;
-        Location location = lastLocation;
-        if (location == null) {
-            forecastStatus = "Waiting for GPS";
-            if (("map".equals(screen) && showingWeatherPage) || "home".equals(screen)
-                    || "forecastDetail".equals(screen) || "species".equals(screen)) render(screen);
+        updateForecastContext();
+        if (!forecastHasLocation) {
+            if (forceRefresh && isForecastScreen(screen)) enableWeatherLocation();
+            if (isForecastScreen(screen)) render(screen);
             return;
         }
+        Location requested = new Location(lastLocation);
+        forecastRequestLocation = requested;
+        lastForecastAttempt = android.os.SystemClock.elapsedRealtime();
         forecastLoading = true;
-        forecastAttempted = true;
         forecastStatus = forceRefresh ? "Refreshing forecast…" : "Loading forecast…";
-        if (("map".equals(screen) && showingWeatherPage) || "home".equals(screen)
-                || "forecastDetail".equals(screen) || "species".equals(screen)) render(screen);
-        weatherClient.fetchForecast(location.getLatitude(), location.getLongitude(), forceRefresh,
+        if (isForecastScreen(screen)) render(screen);
+        weatherClient.fetchForecast(requested.getLatitude(), requested.getLongitude(), forceRefresh,
                 (forecast, message) -> runOnUiThread(() -> {
                     if (destroyed) return;
                     forecastLoading = false;
-                    if (forecast != null) weatherForecast = forecast;
-                    forecastStatus = message;
-                    if (("map".equals(screen) && showingWeatherPage) || "home".equals(screen)
-                            || "forecastDetail".equals(screen) || "species".equals(screen)) render(screen);
+                    if (lastLocation != null && requested.distanceTo(lastLocation)
+                            > WeatherClient.FORECAST_CACHE_MAX_DISTANCE_METERS) {
+                        forecastRequestLocation = null;
+                        forecastStatus = "";
+                    } else {
+                        weatherForecast = forecast;
+                        forecastStatus = message;
+                    }
+                    if (isForecastScreen(screen)) render(screen);
                 }));
-    }
-
-    private int fishingScoreColor(int score) {
-        if (score >= 80) return SUCCESS;
-        if (score >= 65) return ACCENT;
-        if (score >= 45) return WARNING;
-        return DANGER;
     }
 
     private View mapLegend(List<SavedPoint> points) {
@@ -3132,6 +2962,7 @@ public final class MainActivity extends ComponentActivity implements
 
     private View settingsScreen() {
         ScrollView scroll = new ScrollView(this);
+        scroll.setTag("settingsScroll");
         LinearLayout body = vertical();
         body.setPadding(dp(20), dp(20), dp(20), dp(28));
         scroll.addView(body);
@@ -3196,19 +3027,9 @@ public final class MainActivity extends ComponentActivity implements
         fish.addView(text("Default target fish for the seven-day weather outlook.",
                 12, MUTED, Typeface.NORMAL));
         fish.addView(spacer(12));
-        for (int index = 0; index < FishingAdvisor.SPECIES.length; index += 2) {
-            LinearLayout fishRow = row();
-            addSpeciesSetting(fishRow, FishingAdvisor.SPECIES[index]);
-            if (index + 1 < FishingAdvisor.SPECIES.length) {
-                fishRow.addView(spaceWide());
-                addSpeciesSetting(fishRow, FishingAdvisor.SPECIES[index + 1]);
-            } else {
-                fishRow.addView(new View(this), new LinearLayout.LayoutParams(
-                        0, dp(44), 1f));
-            }
-            fish.addView(fishRow);
-            if (index + 2 < FishingAdvisor.SPECIES.length) fish.addView(spacer(8));
-        }
+        fish.addView(text(selectedSpecies, 15, TEXT, Typeface.BOLD));
+        fish.addView(spacer(8));
+        addSpeciesPickerButton(fish);
         body.addView(fish, cardMargins());
 
         LinearLayout safety = card();
@@ -3504,14 +3325,10 @@ public final class MainActivity extends ComponentActivity implements
         parent.addView(choices);
     }
 
-    private void addSpeciesSetting(LinearLayout row, String species) {
-        Button choice = settingsChoice(species.toUpperCase(Locale.ROOT), species.equals(selectedSpecies));
-        choice.setOnClickListener(v -> {
-            selectedSpecies = species;
-            weatherPrefs.edit().putString(WEATHER_SPECIES, species).apply();
-            render("settings");
-        });
-        row.addView(choice, new LinearLayout.LayoutParams(0, dp(44), 1f));
+    private void addSpeciesPickerButton(LinearLayout parent) {
+        Button choice = settingsChoice("CHOOSE SPECIES", false);
+        choice.setOnClickListener(v -> design.showFishPicker(v, selectedSpecies));
+        parent.addView(choice, new LinearLayout.LayoutParams(-1, dp(44)));
     }
 
     private View authFormCard() {
@@ -4420,22 +4237,13 @@ public final class MainActivity extends ComponentActivity implements
 
     @Override public void onLocation(Location location) {
         runOnUiThread(() -> {
-            boolean firstLocation = lastLocation == null;
             lastLocation = location;
             hazardAlerts.onLocation(location);
             if (trackStore.isActive() && !FiskentraFlicService.isRunning()) dataIo.execute(() -> trackStore.add(new Location(location)));
             if (activeMapView != null && !"tripSummary".equals(screen)) {
                 if (fieldPanel != null) updateField(); else activeMapView.setData(lastLocation, pointStore.all(), trackStore.points(), selectedMapPoint());
-            } else if ("map".equals(screen) && showingWeatherPage && !forecastLoading) {
-                if (weatherForecast != null && !forecastCovers(location)) {
-                    weatherForecast = null;
-                    forecastAttempted = false;
-                }
-                if (weatherForecast == null && !forecastAttempted) loadForecast(false);
-            } else if ("home".equals(screen)) {
-                if (weatherForecast == null && !forecastAttempted && !forecastLoading) loadForecast(false);
-                else if (firstLocation) render("home");
             }
+            if (isForecastScreen(screen)) updateVisibleForecast();
         });
     }
 
@@ -4815,6 +4623,11 @@ public final class MainActivity extends ComponentActivity implements
     }
 
     private String formatTemperatureRange(double minCelsius, double maxCelsius) {
+        if (!Double.isFinite(minCelsius) || !Double.isFinite(maxCelsius)) {
+            if (Double.isFinite(minCelsius)) return "Low " + formatTemperature(minCelsius);
+            if (Double.isFinite(maxCelsius)) return "High " + formatTemperature(maxCelsius);
+            return "—";
+        }
         boolean imperial = userPreferences.usesImperialUnits();
         double min = imperial ? minCelsius * 9d / 5d + 32d : minCelsius;
         double max = imperial ? maxCelsius * 9d / 5d + 32d : maxCelsius;
@@ -4822,6 +4635,7 @@ public final class MainActivity extends ComponentActivity implements
     }
 
     private String formatWind(double kmh) {
+        if (!Double.isFinite(kmh) || kmh < 0) return "—";
         if (userPreferences.usesImperialUnits()) {
             return Math.round(kmh * 0.6213711922d) + " mph";
         }
@@ -4829,6 +4643,7 @@ public final class MainActivity extends ComponentActivity implements
     }
 
     private String formatPrecipitation(double millimetres) {
+        if (!Double.isFinite(millimetres) || millimetres < 0) return "—";
         if (userPreferences.usesImperialUnits()) {
             return String.format(Locale.US, "%.2f in", millimetres / 25.4d);
         }
@@ -4874,7 +4689,7 @@ public final class MainActivity extends ComponentActivity implements
         if (separator >= 0 && isoTime.length() >= separator + 6) {
             return isoTime.substring(separator + 1, separator + 6);
         }
-        return isoTime;
+        return "—";
     }
 
     private boolean forecastCovers(Location location) {
@@ -4882,7 +4697,7 @@ public final class MainActivity extends ComponentActivity implements
         float[] distance = new float[1];
         Location.distanceBetween(location.getLatitude(), location.getLongitude(),
                 weatherForecast.latitude, weatherForecast.longitude, distance);
-        return distance[0] <= 10_000f;
+        return distance[0] <= WeatherClient.FORECAST_CACHE_MAX_DISTANCE_METERS;
     }
 
     private static String formatTime(long time) {

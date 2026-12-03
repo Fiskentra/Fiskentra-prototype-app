@@ -33,7 +33,7 @@ foreach($label in @('Saved','Journal','Devices','Forecast / Map')){
     Tap-Node $tree $label
     $tree=Read-Ui
     if(-not ($tree.SelectNodes('//node') | Where-Object {$_.package -eq 'com.fiskentra.app'})){throw "Navigation failed: $label"}
-    $expected=switch($label){'Saved' {'Cloud synced|Local changes queued'} 'Journal' {'^Fishing journal$'} 'Devices' {'^Flic 2 button mapping$'} 'Forecast / Map' {'^Bite forecast$'}}
+    $expected=switch($label){'Saved' {'Cloud synced|Local changes queued'} 'Journal' {'^Fishing journal$'} 'Devices' {'^Flic 2 button mapping$'} 'Forecast / Map' {'^Hourly weather$'}}
     if(-not ($tree.SelectNodes('//node') | Where-Object {$_.text -match $expected})){throw "Destination not confirmed: $label"}
     if($label -eq 'Saved'){$tree.SelectNodes('//node') | Where-Object {$_.text -match '^\d+ moments$'} | ForEach-Object {"Saved records visible: $($_.text)"}}
     "Navigation responsive: $label"

@@ -21,7 +21,6 @@ final class BoatNavigationHud {
         void voice();
         void options();
         void stop();
-        void choose();
     }
 
     final LinearLayout turnPanel, routePanel;
@@ -41,10 +40,8 @@ final class BoatNavigationHud {
         routeSummary.setMaxLines(2);
         routePanel.addView(routeSummary, new LinearLayout.LayoutParams(0, -2, 1));
         routePanel.addView(icon(R.drawable.ic_chevron_right, MUTED), iconSpace(16, 0));
-        routePanel.setOnClickListener(v -> {
-            if (hasDestination) actions.options();
-            else actions.choose();
-        });
+        // Shown only during active guidance; destinations are chosen from Search places.
+        routePanel.setOnClickListener(v -> actions.options());
 
         turnPanel = capsule();
         turnPanel.addView(icon(R.drawable.ic_navigation, BLUE), iconSpace(18, 8));
@@ -91,10 +88,10 @@ final class BoatNavigationHud {
     }
 
     private void renderSummary() {
-        String label = !hasDestination ? "Choose destination"
+        String label = !hasDestination ? ""
                 : hasReadableValue(mainSummary) ? mainSummary : "Waiting for GPS";
         setText(routeSummary, label);
-        routePanel.setContentDescription(!hasDestination ? "Choose boat destination"
+        routePanel.setContentDescription(!hasDestination ? "Boat guidance"
                 : "Boat guidance, " + label + (secondarySummary.isEmpty() ? "" : ". " + secondarySummary) + ". Open options");
     }
 

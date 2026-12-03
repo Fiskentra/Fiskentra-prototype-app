@@ -95,6 +95,9 @@ final class MapWindLayer implements AutoCloseable {
 
     String status() { return status; }
 
+    /** Short maps drop the secondary rows instead of hiding the whole instrument. */
+    void compact(boolean value) { indicator.setCompact(value); }
+
     /** Retry a failed source without queueing duplicate requests or bypassing its recent cache. */
     void retry() {
         if (Looper.myLooper() != Looper.getMainLooper()) { main.post(this::retry); return; }
@@ -135,7 +138,9 @@ final class MapWindLayer implements AutoCloseable {
                 restoredSample = restoredSample && sample != null && sample.observedAt == value.observedAt;
                 sample = value; sampleLatitude = lat; sampleLongitude = lon; failure = "";
             } else {
-                failure = value == null ? message : context.getString(R.string.wind_too_old);
+                // Open-Meteo's current sample is at most ~15 min old, so a fresh reply failing the
+                // age check means the phone clock is off rather than the data being stale.
+                failure = value == null ? message : context.getString(R.string.wind_clock_wrong);
                 if (failure == null || failure.isEmpty()) failure = context.getString(R.string.wind_service_unavailable);
             }
             if (!visible) return;
@@ -179,6 +184,7 @@ final class MapWindLayer implements AutoCloseable {
     private void hide() {
         indicator.unavailable();
         indicator.state.setText(fetching?R.string.wind_updating:R.string.wind_unavailable);
+        if (!fetching && !failure.isEmpty()) indicator.reason(failure.replaceFirst("^Weather: ", ""));
     }
     private void setStatus(String value) {
         if (status.equals(value)) return;
@@ -203,8 +209,8 @@ final class MapWindLayer implements AutoCloseable {
         if (connectivity == null) return false;
         Network network = connectivity.getActiveNetwork();
         NetworkCapabilities capabilities = network == null ? null : connectivity.getNetworkCapabilities(network);
-        return capabilities != null && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        // Not VALIDATED: some phones never validate a working network (see WeatherClient).
+        return capabilities != null && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
     }
 
     @Override public void close() {
@@ -217,8 +223,9 @@ final class MapWindLayer implements AutoCloseable {
 
     /** Fixed north-up instrument; weather coordinates select the sample, never its screen position. */
     private static final class WindHud extends LinearLayout {
-        private final TextView speed, direction, age, sampleTime, state;
+        private final TextView speed, direction, age, sampleTime, state, reason;
         private final FlowArrow arrow;
+        private boolean compact, hasSample;
         WindHud(Context context) {
             super(context); setOrientation(VERTICAL); setGravity(Gravity.CENTER_HORIZONTAL);
             int padding=dp(5); setPadding(padding,padding,padding,padding);
@@ -231,6 +238,7 @@ final class MapWindLayer implements AutoCloseable {
             sampleTime=label(10);addView(sampleTime);
             age=label(10);addView(age);
             state=label(10);addView(state);
+            reason=label(9);reason.setTextColor(0xffffbd63);reason.setMaxLines(4);reason.setVisibility(GONE);addView(reason);
 
             TextView credit = label(10);
             SpannableString creditText = new SpannableString(context.getText(R.string.wind_source));
@@ -251,15 +259,22 @@ final class MapWindLayer implements AutoCloseable {
             arrow.bearing=Float.NaN;arrow.invalidate();
             speed.setText(R.string.wind_no_speed);
             direction.setText(R.string.wind_no_direction);
-            sampleTime.setVisibility(GONE);
+            hasSample=false;applyRows();
             age.setText(R.string.wind_no_age);
             state.setText(R.string.wind_waiting);
+            reason.setVisibility(GONE);
+        }
+        void reason(String text){reason.setText(text);reason.setVisibility(VISIBLE);}
+        void setCompact(boolean value){if(compact==value)return;compact=value;applyRows();requestLayout();}
+        private void applyRows(){
+            direction.setVisibility(compact?GONE:VISIBLE);age.setVisibility(compact?GONE:VISIBLE);
+            sampleTime.setVisibility(!compact&&hasSample?VISIBLE:GONE);
         }
         void sample(String value,String from,String time,long minutes,float bearing,boolean calm,boolean saved,String status,String description){
             arrow.bearing=calm?Float.NaN:bearing;arrow.invalidate();speed.setText(value);
             direction.setText(calm?getContext().getString(R.string.wind_calm):getContext().getString(R.string.wind_from,from));
             sampleTime.setText(time);
-            sampleTime.setVisibility(VISIBLE);
+            hasSample=true;applyRows();reason.setVisibility(GONE);
             age.setText(getResources().getQuantityString(R.plurals.wind_age,(int)minutes,minutes));state.setText(status);
             state.setTextColor(saved?0xffffbd63:0xff35dfd1);setContentDescription(description);
         }

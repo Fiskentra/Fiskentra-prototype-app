@@ -124,7 +124,7 @@ Native Android MVP/prototype for Fiskentra — an outdoor companion for fishing,
 - Saved-point weather can be added or refreshed later; a weather failure never blocks local point capture or Flic actions.
 - Map and Weather are adjacent Explore pages: use the visible tabs or swipe left from the map's right edge and swipe right from Weather.
 - Weather includes the current conditions and a cached seven-day Open-Meteo forecast.
-- Pike, perch, zander, trout and carp can be selected for a transparent weather-only fishing outlook; it is explicitly not a catch guarantee.
+- The weather page’s fish button opens an alphabetical dropdown of 29 English fish names with thumbnails. Selecting one closes the list, updates the forecast guide, and saves the selection for the next launch. Twenty guides use local sunrise or sunset to plan a fishing session. Nine give advice about habitat, season or tidal conditions. For example, the European flounder guide points to high water in tidal estuaries and asks the angler to check a local tide table. Each guide links to its source under Data Source.
 - Fishing-calendar cells show the saved weather icon and temperature when a journal session captured conditions for that day.
 - Catch points can store fish species, length, weight, lure/bait, notes and released/kept status.
 - Catch details are local-first, survive restarts and update the existing Supabase point instead of creating a duplicate row.

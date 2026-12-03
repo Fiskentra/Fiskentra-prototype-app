@@ -15,15 +15,35 @@ public final class WeatherForecast {
     public final String timezone;
     public final WeatherSnapshot current;
     public final List<ForecastDay> days;
+    public final List<ForecastHour> hours;
 
     public WeatherForecast(long fetchedAt, double latitude, double longitude,
             String timezone, WeatherSnapshot current, List<ForecastDay> days) {
+        this(fetchedAt, latitude, longitude, timezone, current, days, Collections.emptyList());
+    }
+
+    public WeatherForecast(long fetchedAt, double latitude, double longitude, String timezone,
+            WeatherSnapshot current, List<ForecastDay> days, List<ForecastHour> hours) {
         this.fetchedAt = fetchedAt;
         this.latitude = latitude;
         this.longitude = longitude;
         this.timezone = timezone == null ? "" : timezone;
         this.current = current;
         this.days = Collections.unmodifiableList(new ArrayList<>(days));
+        this.hours = Collections.unmodifiableList(new ArrayList<>(hours));
+    }
+
+    /** Slots still in progress or starting within the next 24 hours. */
+    public List<ForecastHour> upcomingHours(long nowMillis) {
+        final long hourMillis = 3_600_000L;
+        List<ForecastHour> upcoming = new ArrayList<>();
+        for (ForecastHour hour : hours) {
+            if (hour.timeMillis > nowMillis - hourMillis && hour.timeMillis < nowMillis + 24 * hourMillis) {
+                upcoming.add(hour);
+                if (upcoming.size() == 24) break;
+            }
+        }
+        return upcoming;
     }
 
     public JSONObject toJson() throws Exception {
@@ -36,6 +56,9 @@ public final class WeatherForecast {
         JSONArray daily = new JSONArray();
         for (ForecastDay day : days) daily.put(day.toJson());
         value.put("days", daily);
+        JSONArray hourly = new JSONArray();
+        for (ForecastHour hour : hours) hourly.put(hour.toJson());
+        value.put("hours", hourly);
         return value;
     }
 
@@ -50,13 +73,21 @@ public final class WeatherForecast {
                     if (day != null) days.add(day);
                 }
             }
+            ArrayList<ForecastHour> hours = new ArrayList<>();
+            JSONArray hourly = value.optJSONArray("hours");
+            if (hourly != null) {
+                for (int i = 0; i < hourly.length(); i++) {
+                    ForecastHour hour = ForecastHour.fromJson(hourly.optJSONObject(i));
+                    if (hour != null) hours.add(hour);
+                }
+            }
             return new WeatherForecast(
                     value.getLong("fetched_at"),
                     value.getDouble("latitude"),
                     value.getDouble("longitude"),
                     value.optString("timezone", ""),
                     WeatherSnapshot.fromJson(value.optJSONObject("current")),
-                    days);
+                    days, hours);
         } catch (Exception ignored) {
             return null;
         }

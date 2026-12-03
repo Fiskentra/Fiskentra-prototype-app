@@ -2,7 +2,7 @@
 <resources>
     <string name="wind_hud_title">Wind</string>
     <string name="wind_choose_location">Wind: choose a location on the map</string>
-    <string name="wind_too_old">Wind data is too old</string>
+    <string name="wind_clock_wrong">Phone clock looks wrong. Check date &amp; time</string>
     <string name="wind_service_unavailable">Weather service unavailable</string>
     <string name="wind_loading">Wind: loading for this location…</string>
     <string name="wind_failure">Wind: %1$s</string>

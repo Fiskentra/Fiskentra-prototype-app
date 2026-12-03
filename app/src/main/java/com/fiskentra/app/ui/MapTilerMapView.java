@@ -441,6 +441,8 @@ public final class MapTilerMapView extends FrameLayout {
         notifyLayers();
     }
     public View windIndicator(){return windLayer.indicator();}
+    public String windStatus(){return windLayer==null?"":windLayer.status();}
+    public void compactWindIndicator(boolean compact){if(windLayer!=null)windLayer.compact(compact);}
     private void refreshWind(){
         if(destroyed)return;
         LatLng target=map==null?null:map.getCameraPosition().target;
