@@ -9,6 +9,7 @@
 
 # Local machine configuration
 local.properties
+maps.local.properties
 
 # Generated packages
 *.apk
@@ -25,3 +26,4 @@ Thumbs.db
 /qa/*
 !/qa/*.ps1
 !/qa/*.py
+supabase.local.properties

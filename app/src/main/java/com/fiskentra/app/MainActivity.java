@@ -2,6 +2,8 @@ package com.fiskentra.app;
 
 import android.Manifest;
 import android.app.Activity;
+import androidx.activity.ComponentActivity;
+import androidx.activity.OnBackPressedCallback;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -33,23 +35,27 @@ import com.fiskentra.app.backend.SupabaseConnection;
 import com.fiskentra.app.backend.SupabaseAuthManager;
 import com.fiskentra.app.backend.SupabaseConfig;
 import com.fiskentra.app.backend.PointSyncQueue;
+import com.fiskentra.app.backend.CloudDataPolicy;
+import com.fiskentra.app.backend.AccountBackupManager;
 import com.fiskentra.app.data.FishingDayStore;
+import com.fiskentra.app.data.MapHazardStore;
 import com.fiskentra.app.data.PointStore;
 import com.fiskentra.app.data.TrackStore;
 import com.fiskentra.app.data.UserPreferences;
 import com.fiskentra.app.export.GpxExporter;
 import com.fiskentra.app.flic.FiskentraFlic2Manager;
 import com.fiskentra.app.location.FiskentraLocationManager;
+import com.fiskentra.app.location.HazardAlerts;
 import com.fiskentra.app.model.FishingDay;
+import com.fiskentra.app.model.FieldAccessPolicy;
 import com.fiskentra.app.model.CatchDetails;
 import com.fiskentra.app.model.ForecastDay;
 import com.fiskentra.app.model.SavedPoint;
 import com.fiskentra.app.model.WeatherForecast;
 import com.fiskentra.app.model.WeatherSnapshot;
-import com.fiskentra.app.offline.OfflineMapController;
 import com.fiskentra.app.service.FiskentraFlicService;
 import com.fiskentra.app.ui.MapTilerMapView;
-import com.fiskentra.app.ui.FieldMapPanel;
+import com.fiskentra.app.ui.BoatMapPanel;
 import com.fiskentra.app.location.ConnectionAlerts;
 import com.fiskentra.app.ui.DesignScreens;
 import com.fiskentra.app.ui.SwipeSwitchLayout;
@@ -62,6 +68,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
@@ -70,13 +77,16 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TimeZone;
 
-public final class MainActivity extends Activity implements
+public final class MainActivity extends ComponentActivity implements
         FiskentraLocationManager.Listener, FiskentraFlic2Manager.Listener {
 
     private static final int REQUEST_PERMISSIONS = 1001;
     private static final int REQUEST_CATCH_PHOTO = 1002;
     private static final int REQUEST_CREATE_GPX = 1003;
+    private static final int REQUEST_HAZARD_PERMISSIONS = 1004;
+    private static final int REQUEST_WEATHER_LOCATION = 1005;
     private static final int BG = Color.rgb(0, 21, 34);
     private static final int SURFACE = Color.rgb(6, 27, 43);
     private static final int SURFACE_2 = Color.rgb(10, 34, 53);
@@ -102,18 +112,25 @@ public final class MainActivity extends Activity implements
     private static final String MAP_STYLE = "selected_map_style";
 
     private FrameLayout content;
+    private OnBackPressedCallback appBackCallback;
     private DesignScreens design;
     private LinearLayout nav;
     private PointStore pointStore;
     private FishingDayStore fishingDayStore;
     private TrackStore trackStore;
     private FiskentraLocationManager locationManager;
+    private HazardAlerts hazardAlerts;
+    private boolean hazardPermissionsRequested;
+    private boolean fieldLocationEnabled;
     private FiskentraFlic2Manager flicManager;
     private SupabaseConnection supabaseConnection;
     private SupabaseAuthManager authManager;
     private PointSyncQueue syncQueue;
+    private AccountBackupManager backupManager;
+    private final AccountBackupManager.Observer backupObserver = () -> runOnUiThread(() -> {
+        if (!this.destroyed && ("saved".equals(this.screen) || "device".equals(this.screen) || "profile".equals(this.screen) || "beta".equals(this.screen))) render(this.screen);
+    });
     private WeatherClient weatherClient;
-    private OfflineMapController offlineMapController;
     private com.fiskentra.app.debug.MapFrameProfiler mapFrameProfiler;
     private String debugMapDataset="off";
     private SharedPreferences syncPrefs;
@@ -126,8 +143,8 @@ public final class MainActivity extends Activity implements
     private String connectedDevice = "";
     private boolean flicConnected = false;
     private boolean cloudConnected = false;
-    private String cloudStatus = "Checking Fiskentra cloud…";
-    private String cloudSyncStatus = "Saved points sync after each new moment";
+    private String cloudStatus = "Local beta · cloud transfer off";
+    private String cloudSyncStatus = "Saved on this phone · no cloud backup";
     private TextView deviceStatusText;
     private TextView buttonEventText;
     private String lastButtonEvent = "No button event yet";
@@ -136,13 +153,22 @@ public final class MainActivity extends Activity implements
     private FishingDay designSummaryDay;
     private long calendarMonthMillis;
     private MapTilerMapView activeMapView;
-    private FieldMapPanel fieldPanel;
+    private BoatMapPanel fieldPanel;
     private Location offlineMapCenter;
-    private boolean openDownloadedArea;
     private ConnectionAlerts connectionAlerts;
     private final android.os.Handler fieldHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable fieldTick = new Runnable() {
-        @Override public void run() { updateField(); fieldHandler.postDelayed(this, 3000); }
+        @Override public void run() {
+            boolean enabled = locationManager.isEnabled();
+            if (fieldLocationEnabled != enabled) {
+                fieldLocationEnabled = enabled;
+                if (enabled && hazardAlerts.isMonitoringNeeded()) ensureBackgroundService();
+                else if (!enabled) stopBackgroundServiceIfIdle();
+            }
+            updateField();
+            if (isForecastScreen(screen)) updateVisibleForecast();
+            fieldHandler.postDelayed(this, 3000);
+        }
     };
     private void updateField() {
         if (locationManager == null || flicManager == null) return;
@@ -156,10 +182,15 @@ public final class MainActivity extends Activity implements
     private View fieldMapScreen() {
         SharedPreferences fieldPrefs = getSharedPreferences("field_map", MODE_PRIVATE);
         if (!fieldPrefs.getBoolean("blue_map_design", false)) {
-            fieldPrefs.edit().putString("style", openDownloadedArea ? selectedMapStyle : MapTilerMapView.STYLE_HYBRID).putBoolean("blue_map_design", true).apply();
+            SharedPreferences.Editor editor = fieldPrefs.edit().putBoolean("blue_map_design", true);
+            if (!fieldPrefs.contains("style")) {
+                editor.putString("style", MapTilerMapView.STYLE_HYBRID);
+            }
+            editor.apply();
         }
-        fieldPanel = new FieldMapPanel(this, selectedMapPoint(), new FieldMapPanel.Actions() {
+        fieldPanel = new BoatMapPanel(this, selectedMapPoint(), new BoatMapPanel.Actions() {
             @Override public void saved(SavedPoint point) { syncPoint(point); }
+            @Override public void sync(SavedPoint point) { if (syncQueue.transferEnabled()) syncPoint(point); else syncPendingPoints(); }
             @Override public void details(SavedPoint point) { showPointDetails(point); }
             @Override public void editDetails(SavedPoint point) { showCatchDetailsDialog(point); }
             @Override public void delete(SavedPoint point) { deletePoint(point); }
@@ -181,13 +212,10 @@ public final class MainActivity extends Activity implements
             }
             @Override public void export() { exportGpx(); }
             @Override public void navigationChanged() { ensureBackgroundService(); stopBackgroundServiceIfIdle(); }
+            @Override public void hazardsChanged() { updateHazardMonitoring(); }
         });
         activeMapView = fieldPanel.map();
         if(BuildConfig.DEBUG&&!"off".equals(debugMapDataset))fieldPanel.setDebugDataset(debugMapDataset);
-        if (openDownloadedArea) {
-            OfflineMapController.Snapshot area = offlineMapController.snapshot();
-            activeMapView.lookAt(area.centerLatitude, area.centerLongitude); openDownloadedArea = false;
-        }
         updateField();
         SwipeSwitchLayout swipe = new SwipeSwitchLayout(this);
         swipe.configure(true, new SwipeSwitchLayout.Listener() {
@@ -199,10 +227,16 @@ public final class MainActivity extends Activity implements
     }
     private boolean showingWeatherPage;
     private boolean forecastLoading;
-    private boolean forecastAttempted;
+    private boolean forecastRestored;
+    private boolean forecastOnline;
+    private boolean forecastHasLocation;
+    private long forecastDisplayHour;
+    private long lastForecastAttempt;
+    private Location forecastRequestLocation;
     private WeatherForecast weatherForecast;
-    private String forecastStatus = "Open Weather to load the forecast";
+    private String forecastStatus = "";
     private String selectedSpecies = FishingAdvisor.SPECIES[0];
+    private boolean redrawAfterFishPicker;
     private String selectedMapStyle = MapTilerMapView.STYLE_OUTDOOR;
     private boolean authBusy;
     private String authStatus = "Local mode · sign in is optional";
@@ -220,15 +254,15 @@ public final class MainActivity extends Activity implements
     private long pendingCatchPhotoPointId = -1L;
     private String pendingGpxDocument;
     private volatile boolean destroyed;
-    private final OfflineMapController.Listener offlineMapListener = () -> runOnUiThread(() -> {
-        if (destroyed) return;
-        if ("offlineMaps".equals(screen) || "mapTools".equals(screen) || "device".equals(screen)) render(screen);
-    });
     private final PointSyncQueue.Observer syncObserver = (pointId, state, message, pending) -> {
         if (destroyed) return;
         runOnUiThread(() -> {
             if (destroyed) return;
-            if (PointSyncQueue.STATE_SYNCED.equals(state)) {
+            if (CloudDataPolicy.accountSyncAvailable()) {
+                cloudSyncStatus = message == null || message.isEmpty() ? syncQueue.accountStatus() : message;
+            } else if (CloudDataPolicy.isLocalOnlyBeta()) {
+                cloudSyncStatus = "deleted_local".equals(state) ? message : getString(R.string.data_local_beta);
+            } else if (PointSyncQueue.STATE_SYNCED.equals(state)) {
                 cloudSyncStatus = pending == 0
                         ? getString(R.string.data_no_cloud_operations)
                         : "Point synced · " + pending + " still queued";
@@ -252,6 +286,10 @@ public final class MainActivity extends Activity implements
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        appBackCallback = new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() { handleBackNavigation(); }
+        };
+        getOnBackPressedDispatcher().addCallback(this, appBackCallback);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         getWindow().getDecorView().setSystemUiVisibility(0);
@@ -260,18 +298,20 @@ public final class MainActivity extends Activity implements
         fishingDayStore = new FishingDayStore(this);
         trackStore = new TrackStore(this);
         locationManager = new FiskentraLocationManager(this, this);
+        hazardAlerts = HazardAlerts.get(this);
         supabaseConnection = new SupabaseConnection();
-        authManager = new SupabaseAuthManager(this);
+        authManager = ((FiskentraApplication) getApplication()).getAuthManager();
         syncQueue = PointSyncQueue.get(this);
+        backupManager = AccountBackupManager.get(this);
         weatherClient = new WeatherClient(this);
         syncPrefs = getSharedPreferences(SYNC_PREFS, MODE_PRIVATE);
         weatherPrefs = getSharedPreferences(WEATHER_PREFS, MODE_PRIVATE);
         mapPrefs = getSharedPreferences(MAP_PREFS, MODE_PRIVATE);
         userPreferences = new UserPreferences(this);
         flicManager = ((FiskentraApplication) getApplication()).getFlicManager();
-        offlineMapController = ((FiskentraApplication) getApplication()).getOfflineMapController();
+
         selectedSpecies = weatherPrefs.getString(WEATHER_SPECIES, FishingAdvisor.SPECIES[0]);
-        selectedMapStyle = MapTilerMapView.normalizeStyleId(
+        selectedMapStyle = MapTilerMapView.normalizeOnlineStyleId(
                 mapPrefs.getString(MAP_STYLE, MapTilerMapView.STYLE_OUTDOOR));
         showingWeatherPage = false;
         selectedLogDateMillis = System.currentTimeMillis();
@@ -316,7 +356,7 @@ public final class MainActivity extends Activity implements
                 if ("home".equals(screen) || "profile".equals(screen)) render(screen);
             }));
         }
-        supabaseConnection.check((connected, message) -> runOnUiThread(() -> {
+        if (CloudDataPolicy.allowsPersonalDataRequests()) supabaseConnection.check((connected, message) -> runOnUiThread(() -> {
             cloudConnected = connected;
             cloudStatus = message;
             if ("home".equals(screen) || "beta".equals(screen)) render(screen);
@@ -324,11 +364,12 @@ public final class MainActivity extends Activity implements
         if (!showOnboarding) requestNeededPermissions();
     }
 
-    @Override protected void onNewIntent(Intent intent) {
+    @Override public void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
         applyDebugUiOptions(intent);
         if (isAuthRedirect(intent)) handleAuthRedirect(intent);
+        if (HazardAlerts.ACTION_OPEN_MAP.equals(intent.getAction()) && !"map".equals(screen)) render("map");
     }
     private void applyDebugUiOptions(Intent intent) {
         if(!BuildConfig.DEBUG||intent==null)return;
@@ -349,8 +390,9 @@ public final class MainActivity extends Activity implements
         super.onStart();
         flicManager.addListener(this);
         syncQueue.addObserver(syncObserver);
-        offlineMapController.addListener(offlineMapListener);
-        offlineMapController.refresh();
+        backupManager.addObserver(backupObserver);
+
+
         syncQueue.retryPending();
         if (activeMapView != null) activeMapView.start();
     }
@@ -361,10 +403,13 @@ public final class MainActivity extends Activity implements
         updateFlicTestMode();
         if (activeMapView != null) activeMapView.resume();
         if (fieldPanel != null) fieldPanel.resumeSensors();
+        fieldLocationEnabled = locationManager.isEnabled();
         fieldHandler.removeCallbacks(fieldTick); fieldHandler.post(fieldTick);
         if (locationManager.hasPermission()) locationManager.start();
         ensureBackgroundService();
-        if ("saved".equals(screen) || "log".equals(screen) || "beta".equals(screen)) {
+        stopBackgroundServiceIfIdle();
+        if ("saved".equals(screen) || "log".equals(screen) || "beta".equals(screen)
+                || isForecastScreen(screen)) {
             render(screen);
         }
     }
@@ -385,16 +430,17 @@ public final class MainActivity extends Activity implements
         if (activeMapView != null) activeMapView.stop();
         flicManager.removeListener(this);
         syncQueue.removeObserver(syncObserver);
-        offlineMapController.removeListener(offlineMapListener);
+        backupManager.removeObserver(backupObserver);
+
     }
 
     @Override protected void onDestroy() {
         destroyed = true;
+        if (design != null) design.dismissFishPicker();
         if(mapFrameProfiler!=null)mapFrameProfiler.close();
         super.onDestroy();
         if (activeMapView != null) activeMapView.destroy();
         supabaseConnection.close();
-        authManager.close();
         weatherClient.close();
     }
 
@@ -405,8 +451,9 @@ public final class MainActivity extends Activity implements
 
     private void requestNeededPermissions() {
         ArrayList<String> permissions = new ArrayList<>();
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            permissions.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        for (String permission : FieldAccessPolicy.locationPermissionsToRequest(
+                checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)) {
+            permissions.add(permission);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
@@ -424,10 +471,10 @@ public final class MainActivity extends Activity implements
             requestPermissions(permissions.toArray(new String[0]), REQUEST_PERMISSIONS);
         }
     }
-    @Override public void onBackPressed() {
+    private void handleBackNavigation() {
         if ("map".equals(screen) && fieldPanel != null && fieldPanel.handleBack()) return;
         switch(screen){
-            case "home":super.onBackPressed();break;
+            case "home":if (Build.VERSION.SDK_INT >= 31 && isTaskRoot()) moveTaskToBack(true); else finish();break;
             case "mapTools":case "tripActive":render("map");break;
             case "offlineMaps":render("mapTools");break;
             case "pointEdit":case "catchEdit":render("saved");break;
@@ -450,10 +497,14 @@ public final class MainActivity extends Activity implements
         boolean trackNeeded = trackStore != null && trackStore.isActive();
         boolean buttonNeeded = flicManager != null && flicManager.pairedButtonCount() > 0;
         boolean navigationNeeded = getSharedPreferences("field_map", MODE_PRIVATE).contains("nav_lat");
-        if (!trackNeeded && !buttonNeeded && !navigationNeeded) return;
-        if (!locationManager.hasPermission()) return;
-        if (!trackNeeded && !navigationNeeded && !flicManager.hasPermissions()) return;
-        if (FiskentraFlicService.isRunning()) return;
+        boolean hazardsNeeded = hazardAlerts.isMonitoringNeeded() && locationManager.isEnabled();
+        if (!trackNeeded && !buttonNeeded && !navigationNeeded && !hazardsNeeded) return;
+        int capabilities = FieldAccessPolicy.backgroundCapabilities(
+                locationManager.hasPermission(), locationManager.isEnabled(),
+                flicManager.hasPermissions(), buttonNeeded);
+        if (capabilities == 0) return;
+        if (FiskentraFlicService.isRunning()
+                && (!hazardsNeeded || FiskentraFlicService.hasForegroundLocation())) return;
         try {
             FiskentraFlicService.start(this);
         } catch (RuntimeException error) {
@@ -461,8 +512,48 @@ public final class MainActivity extends Activity implements
         }
     }
 
+    private void updateHazardMonitoring() {
+        if (!hazardPermissionsRequested && !MapHazardStore.get(this).snapshot().isEmpty()) {
+            ArrayList<String> requested = new ArrayList<>();
+            for (String permission : FieldAccessPolicy.locationPermissionsToRequest(
+                    checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)) {
+                requested.add(permission);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requested.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+            if (!requested.isEmpty()) {
+                hazardPermissionsRequested = true;
+                requestPermissions(requested.toArray(new String[0]), REQUEST_HAZARD_PERMISSIONS);
+            }
+        }
+        ensureBackgroundService();
+        stopBackgroundServiceIfIdle();
+    }
+
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_WEATHER_LOCATION) {
+            if (locationManager.hasPermission()) {
+                locationManager.start();
+            } else if (!shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    && grantResults.length > 0 && isForecastScreen(screen)) {
+                new AlertDialog.Builder(this).setTitle("Location access")
+                        .setMessage("Allow location in app settings to get a forecast for this place.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Open settings", (dialog, which) -> startActivity(new Intent(
+                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", getPackageName(), null)))).show();
+            }
+            if (isForecastScreen(screen)) render(screen);
+            return;
+        }
+        if (requestCode == REQUEST_HAZARD_PERMISSIONS) {
+            if (locationManager.hasPermission()) locationManager.start();
+            ensureBackgroundService();
+            return;
+        }
         if (requestCode == REQUEST_PERMISSIONS && locationManager.hasPermission()) locationManager.start();
         if (requestCode == REQUEST_PERMISSIONS) {
             flicManager.attachAndConnectPairedButtons();
@@ -472,8 +563,30 @@ public final class MainActivity extends Activity implements
     }
 
     private void render(String next) {
+        boolean openFishPicker = "species".equals(next);
+        if (openFishPicker) next = "home";
+        if (next.equals(screen) && design.isFishPickerShowing()) {
+            // Keep the list and its scroll position while weather or the selected fish changes.
+            redrawAfterFishPicker = true;
+            return;
+        }
+        redrawAfterFishPicker = false;
+        design.dismissFishPicker();
+        String scrollTag = "settings".equals(next) ? "settingsScroll" : "weatherScroll";
+        ScrollView previousScroll = next.equals(screen) ? content.findViewWithTag(scrollTag) : null;
+        int scrollY = previousScroll == null ? 0 : previousScroll.getScrollY();
         if (fieldPanel != null) { selectedMapStyle = fieldPanel.map().getBaseStyle(); mapPrefs.edit().putString(MAP_STYLE, selectedMapStyle).apply(); }
         screen = next;
+        if (isForecastScreen(next)) {
+            if (!forecastRestored) {
+                forecastRestored = true;
+                weatherForecast = weatherClient.lastSavedForecast();
+                if (weatherForecast != null) forecastStatus = "Showing saved forecast";
+            }
+            updateForecastContext();
+        }
+        // Leave the root screen to the system so predictive back-to-home remains available.
+        if (appBackCallback != null) appBackCallback.setEnabled(!"home".equals(screen));
         getWindow().setStatusBarColor("map".equals(screen) ? 0xff001e2e : BG);
         getWindow().setNavigationBarColor("map".equals(screen) ? 0xff001e2e : BG);
         updateFlicTestMode();
@@ -483,7 +596,17 @@ public final class MainActivity extends Activity implements
         activeMapView = null;
         fieldPanel = null;
         content.addView("map".equals(screen) ? fieldMapScreen() : design.create(screen));
+        if (openFishPicker) content.post(() -> {
+            if (!destroyed && "home".equals(screen)) design.openForecastFishPicker();
+        });
         renderNav();
+        ScrollView scroll = content.findViewWithTag(scrollTag);
+        if (scrollY > 0 && scroll != null) scroll.post(() -> scroll.scrollTo(0, scrollY));
+        if (isForecastScreen(next)) {
+            if (forecastRefreshDue()) content.post(() -> {
+                if (!destroyed && isForecastScreen(screen) && forecastRefreshDue()) loadForecast(false);
+            });
+        }
     }
 
     private void renderNav() {
@@ -513,6 +636,11 @@ public final class MainActivity extends Activity implements
             DesignScreens.State s = new DesignScreens.State();
             s.points=pointStore.all();s.days=fishingDayStore.all();s.forecast=weatherForecast;
             s.location="offlineMaps".equals(screen) && offlineMapCenter != null ? offlineMapCenter : lastLocation;s.selected=selectedMapPoint();s.species=selectedSpecies;s.device=connectedDevice;
+            if (isForecastScreen(screen)) {
+                s.location = forecastHasLocation ? lastLocation : null;
+                s.forecastStatus = visibleForecastStatus();
+                s.forecastLoading = forecastLoading;
+            }
             s.status=bleStatus;s.authMode=authFormMode;s.authStatus=authStatus;s.authError=authStatusError;s.busy=authBusy;
             s.email=authManager.session()==null?authEmailDraft:authManager.session().email;
             s.name=authManager.session()==null?authNameDraft:authManager.session().displayName;
@@ -523,20 +651,28 @@ public final class MainActivity extends Activity implements
             s.active=trackStore.isActive();s.paused=trackStore.isPaused();s.tripStarted=trackStore.startedAt();s.tripStopped=trackStore.stoppedAt();
             if("tripSummary".equals(screen)&&designSummaryDay!=null){s.tripStarted=designSummaryDay.startedAt;s.tripStopped=designSummaryDay.effectiveEnd(System.currentTimeMillis());s.active=designSummaryDay.isActive();}
             FishingDay summaryDay="tripSummary".equals(screen)?designSummaryDay:null;List<double[]> track=routeFor(summaryDay,s.tripStarted,s.active?0L:s.tripStopped);s.tripTrack=track;float[] distance=new float[1];for(int i=1;i<track.size();i++){double[] p=track.get(i-1),q=track.get(i);if(!com.fiskentra.app.model.FieldNavigation.segmentBreak(p,q)){Location.distanceBetween(p[0],p[1],q[0],q[1],distance);s.distanceKm+=distance[0]/1000d;}}
-            s.pending=syncQueue.pendingCount();s.mapStyle=selectedMapStyle;s.imperial=userPreferences.usesImperialUnits();
-            OfflineMapController.Snapshot offline=offlineMapController.snapshot();s.offlinePacks=offline.packCount;s.offlineProgress=offline.progress;s.offlineBytes=offline.completedBytes;s.offlineDownloading=offline.downloading;s.offlineComplete=offline.complete;s.offlineAvailable=offline.available;s.offlineChecked=offline.checked;s.offlineStatus=offline.status;s.offlineStyle=offline.styleName;s.offlineLatitude=offline.centerLatitude;s.offlineLongitude=offline.centerLongitude;s.offlineRadiusKm=offline.radiusKm;
+            s.pending=syncQueue.pendingCount();s.cloudStatus=getString(R.string.cloud_sync_and_backup_status,syncQueue.accountStatus(),backupManager.status());s.mapStyle=selectedMapStyle;s.imperial=userPreferences.usesImperialUnits();
+            s.offlineStatus="Area downloads are unavailable with Google Maps";s.offlineChecked=true;
             s.setupStep=flicSetupStep;s.singleTest=flicSingleTested;s.doubleTest=flicDoubleTested;s.holdTest=flicHoldTested;return s;
         }
         public void go(String target) {if(target.startsWith("auth:"))openAuthForm(target.substring(5));else render(target);}
-        public void species(String value){selectedSpecies=value;weatherPrefs.edit().putString(WEATHER_SPECIES,value).apply();render(screen);}
+        public void species(String value) {
+            selectedSpecies = value;
+            weatherPrefs.edit().putString(WEATHER_SPECIES, value).apply();
+            render(screen);
+        }
+        @Override public void fishPickerClosed() {
+            if (redrawAfterFishPicker && !destroyed) render(screen);
+        }
         public void trip(FishingDay day){designSummaryDay=day;selectedLogDateMillis=day.startedAt;render("tripSummary");}
         public MapTilerMapView map(){MapTilerMapView map=new MapTilerMapView(MainActivity.this,selectedMapStyle,null);activeMapView=map;List<SavedPoint> points=new ArrayList<>(pointStore.all());List<double[]> track=new ArrayList<>(trackStore.points());if("tripSummary".equals(screen)){DesignScreens.State s=read();points.removeIf(p->p.timestamp<s.tripStarted||(!s.active&&s.tripStopped>0&&p.timestamp>s.tripStopped));track=new ArrayList<>(s.tripTrack);map.setData(null,points,track,null);}else map.setData(lastLocation,points,track,selectedMapPoint());return map;}
         public void command(String action){
             if(action.startsWith("save:")){saveCurrentMoment(action.substring(5));return;}
-            if(action.startsWith("style:")){selectedMapStyle=MapTilerMapView.normalizeStyleId(action.substring(6));mapPrefs.edit().putString(MAP_STYLE,selectedMapStyle).apply();render(screen);return;}
-            if(action.startsWith("offlineDownload:")){try{double radius=Double.parseDouble(action.substring(16));offlineMapController.download(offlineMapCenter != null ? offlineMapCenter : lastLocation,selectedMapStyle,radius);}catch(Exception error){Toast.makeText(MainActivity.this,"Offline download could not start",Toast.LENGTH_LONG).show();}return;}
+            if(action.startsWith("style:")){selectedMapStyle=MapTilerMapView.normalizeOnlineStyleId(action.substring(6));mapPrefs.edit().putString(MAP_STYLE,selectedMapStyle).apply();render(screen);return;}
+            if(action.startsWith("offline")){render("offlineMaps");return;}
             switch(action){
                 case "refresh":loadForecast(true);break;
+                case "weatherLocation":enableWeatherLocation();break;
                 case "sync":syncPendingPoints();break;
                 case "startTrip":startPlannedTrip();break;
                 case "toggleTrack":toggleTrackRecording();break;
@@ -545,23 +681,14 @@ public final class MainActivity extends Activity implements
                 case "pair":requestNeededPermissions();flicManager.pairNewButton();break;
                 case "permissions":requestNeededPermissions();break;
                 case "recenter":selectedMapPointId=-1;if(lastLocation!=null&&activeMapView!=null)activeMapView.recenter();else Toast.makeText(MainActivity.this,"Turn on Location and wait for a GPS fix",Toast.LENGTH_LONG).show();break;
-                case "offline":render("offlineMaps");break;
-                case "offlineOpen":
-                    OfflineMapController.Snapshot pack = offlineMapController.snapshot();
-                    if (!pack.complete) break;
-                    String packStyle = MapTilerMapView.STYLE_OUTDOOR;
-                    for (String style : new String[]{MapTilerMapView.STYLE_OUTDOOR, MapTilerMapView.STYLE_HYBRID, MapTilerMapView.STYLE_TOPO, MapTilerMapView.STYLE_OCEAN}) if (MapTilerMapView.styleName(style).equals(pack.styleName)) packStyle = style;
-                    getSharedPreferences("field_map", MODE_PRIVATE).edit().putString("style", packStyle).apply();
-                    selectedMapPointId = -1; openDownloadedArea = true; render("map"); break;
-                case "offlinePause":offlineMapController.pause();break;
-                case "offlineResume":offlineMapController.resume();break;
-                case "offlineDelete":new AlertDialog.Builder(MainActivity.this).setTitle("Delete offline area?").setMessage("The online map and your saved points are not removed. Only downloaded map data is deleted.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(dialog,which)->offlineMapController.deleteAll()).show();break;
                 case "exportGpx":exportGpx();break;
                 case "testFlic":flicSetupStep=2;flicSingleTested=false;flicDoubleTested=false;flicHoldTested=false;render("flicSetup");break;
                 case "setupNext":if(flicSetupStep<3){flicSetupStep++;render("flicSetup");}else{userPreferences.completeOnboarding();render("map");}break;
                 case "setupBack":flicSetupStep=Math.max(0,flicSetupStep-1);render("flicSetup");break;
                 case "continueLocal":userPreferences.completeOnboarding();render("map");break;
-                case "metric":case "imperial":userPreferences.setUsesImperialUnits(action.equals("imperial"));render(screen);break;
+                case "metric":case "imperial":
+                    if(!"device".equals(screen)&&!"settings".equals(screen))break;
+                    userPreferences.setUsesImperialUnits(action.equals("imperial"));render(screen);break;
                 case "editName":showDisplayNameDialog(read().name);break;
                 case "signout":confirmSignOut();break;
                 case "resend":EditText email=new EditText(MainActivity.this);email.setText(authEmailDraft);resendConfirmation(email);break;
@@ -569,7 +696,7 @@ public final class MainActivity extends Activity implements
                 case "openEmail":try{startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN,Intent.CATEGORY_APP_EMAIL));}catch(Exception e){Toast.makeText(MainActivity.this,"Open your email app to continue",Toast.LENGTH_LONG).show();}break;
             }
         }
-        public void point(SavedPoint p,String action){switch(action){case "open":case "map":openPointOnMap(p);break;case "edit":design.edit(p);render("pointEdit");break;case "catchEdit":design.edit(p);render("catchEdit");break;case "photo":if(POINT_TYPE_CATCH.equals(p.type))chooseCatchPhoto(p);else comingSoon("Photos for this point type");break;case "weather":refreshPointWeather(p);break;case "delete":new AlertDialog.Builder(MainActivity.this).setTitle("Delete saved moment?").setMessage("This removes the point from this phone and queues its cloud deletion.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->deletePoint(p)).show();break;}}
+        public void point(SavedPoint p,String action){switch(action){case "open":case "map":openPointOnMap(p);break;case "edit":design.edit(p);render("pointEdit");break;case "catchEdit":design.edit(p);render("catchEdit");break;case "photo":if(POINT_TYPE_CATCH.equals(p.type))chooseCatchPhoto(p);else comingSoon("Photos for this point type");break;case "weather":refreshPointWeather(p);break;case "delete":new AlertDialog.Builder(MainActivity.this).setTitle(R.string.data_delete_from_phone).setMessage(syncQueue.deleteNotice(p)).setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->deletePoint(p)).show();break;}}
         public void savePoint(SavedPoint p,String title,String type,String note){try{SavedPoint updated=pointStore.updateMetadata(p.id,title,type,note);if(updated!=null)syncPoint(updated);render("saved");}catch(IllegalArgumentException error){new AlertDialog.Builder(MainActivity.this).setTitle("Check point details").setMessage(error.getMessage()).setPositiveButton("OK",null).show();}}
         public void saveCatch(SavedPoint p,CatchDetails details){SavedPoint updated=pointStore.updateCatchDetails(p.id,details);if(updated!=null)syncPoint(updated);render("saved");}
         public String syncLabel(SavedPoint p){return MainActivity.this.syncLabel(p.id);}
@@ -584,7 +711,7 @@ public final class MainActivity extends Activity implements
         item.setGravity(Gravity.CENTER);
         item.setPadding(dp(4), 0, dp(4), 0);
         boolean selected = ("map".equals(target) && ("map".equals(screen) || "home".equals(screen)
-                || "forecastDetail".equals(screen) || "species".equals(screen)
+                || "forecastDetail".equals(screen)
                 || "tripSetup".equals(screen) || "tripActive".equals(screen)
                 || "tripSummary".equals(screen) || "mapTools".equals(screen)))
                 || screen.equals(target)
@@ -609,118 +736,6 @@ public final class MainActivity extends Activity implements
         nav.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
     }
 
-    private View todayForecastScreen() {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        LinearLayout body = vertical();
-        body.setPadding(dp(16), dp(12), dp(16), dp(26));
-        scroll.addView(body);
-
-        body.addView(pageTitle("Today", "FISHING FORECAST · CURRENT LOCATION"));
-        body.addView(spacer(12));
-
-        LinearLayout tabs = row();
-        TextView forecast = weatherTab("FORECAST", true);
-        tabs.addView(forecast, new LinearLayout.LayoutParams(0, dp(40), 1f));
-        TextView map = weatherTab("MAP", false);
-        map.setOnClickListener(v -> { showingWeatherPage = false; render("map"); });
-        tabs.addView(map, new LinearLayout.LayoutParams(0, dp(40), 1f));
-        TextView toMap = weatherTab("TO MAP", false);
-        toMap.setOnClickListener(v -> { showingWeatherPage = false; render("map"); });
-        tabs.addView(toMap, new LinearLayout.LayoutParams(0, dp(40), 1f));
-        body.addView(tabs, cardMargins());
-
-        WeatherSnapshot current = weatherForecast == null ? null : weatherForecast.current;
-        LinearLayout hero = card();
-        LinearLayout heroRow = row();
-        heroRow.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView pike = imageCard(R.drawable.pike_forecast_badge, "Pike forecast");
-        heroRow.addView(pike, new LinearLayout.LayoutParams(dp(68), dp(68)));
-        LinearLayout heroCopy = vertical();
-        heroCopy.setPadding(dp(12), 0, 0, 0);
-        heroCopy.addView(text(selectedSpecies, 22, TEXT, Typeface.BOLD));
-        heroCopy.addView(text("Bite 4 of 5", 13, SUCCESS, Typeface.BOLD));
-        heroCopy.addView(text("Excellent chance of a catch", 12, MUTED, Typeface.NORMAL));
-        heroRow.addView(heroCopy, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        heroRow.addView(text(current == null ? "12°C" : formatTemperature(current.temperatureC),
-                26, TEXT, Typeface.BOLD));
-        hero.addView(heroRow);
-        hero.addView(spacer(12));
-        LinearLayout metrics = row();
-        metrics.addView(miniMetric("PRESSURE", current == null ? "758 mmHg"
-                : Math.round(current.pressureHpa) + " hPa"), weighted());
-        metrics.addView(miniMetric("WIND", current == null ? "SW 3 m/s"
-                : current.windDirection() + " " + formatWind(current.windSpeedKmh)), weighted());
-        metrics.addView(miniMetric("HUMIDITY", current == null ? "62%"
-                : current.humidityPercent + "%"), weighted());
-        metrics.addView(miniMetric("MOON", "63% waxing"), weighted());
-        hero.addView(metrics);
-        body.addView(hero, cardMargins());
-
-        LinearLayout bite = card();
-        bite.addView(text("BITE FORECAST", 11, MUTED, Typeface.BOLD));
-        bite.addView(spacer(10));
-        LinearLayout windows = row();
-        windows.addView(biteWindow("09:00", "12°", "4 / 5", SUCCESS), weighted());
-        windows.addView(biteWindow("12:00", "14°", "5 / 5", SUCCESS), weighted());
-        windows.addView(biteWindow("15:00", "15°", "3 / 5", WARNING), weighted());
-        windows.addView(biteWindow("18:00", "13°", "2 / 5", DANGER), weighted());
-        bite.addView(windows);
-        body.addView(bite, cardMargins());
-
-        LinearLayout status = card();
-        LinearLayout statusRow = row();
-        statusRow.addView(statusPill(flicConnected ? "FLIC 2 CONNECTED" : "FLIC 2 OFFLINE",
-                flicConnected ? SUCCESS : MUTED), weighted());
-        statusRow.addView(statusPill(lastLocation == null ? "GPS WAITING" : "GPS ±"
-                + Math.round(lastLocation.getAccuracy()) + " m", lastLocation == null ? WARNING : TEXT), weighted());
-        statusRow.addView(statusPill("OFFLINE READY", ACCENT), weighted());
-        status.addView(statusRow);
-        body.addView(status, cardMargins());
-
-        LinearLayout activity = card();
-        LinearLayout activityHead = row();
-        activityHead.addView(text("BITE ACTIVITY", 11, MUTED, Typeface.BOLD), weighted());
-        activityHead.addView(text("NEXT 24 HOURS", 10, ACCENT, Typeface.BOLD));
-        activity.addView(activityHead);
-        activity.addView(spacer(12));
-        LinearLayout activityBars = row();
-        int[] values = {18, 26, 38, 62, 88, 72, 54, 76, 84, 60, 36, 24};
-        for (int value : values) {
-            LinearLayout column = vertical();
-            column.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            View bar = new View(this);
-            bar.setBackground(roundRect(value > 70 ? SUCCESS : ACCENT, 2));
-            column.addView(bar, new LinearLayout.LayoutParams(dp(8), dp(value / 2)));
-            activityBars.addView(column, new LinearLayout.LayoutParams(0, dp(50), 1f));
-        }
-        activity.addView(activityBars);
-        activity.addView(text("NOW         06:00         12:00         18:00         00:00",
-                9, MUTED, Typeface.NORMAL));
-        body.addView(activity, cardMargins());
-
-        LinearLayout forecastActions = row();
-        Button details = smallButton("DETAILED FORECAST");
-        details.setOnClickListener(v -> render("forecastDetail"));
-        forecastActions.addView(details, new LinearLayout.LayoutParams(0, dp(46), 1f));
-        forecastActions.addView(spaceWide());
-        Button species = smallButton("SPECIES FORECAST");
-        species.setOnClickListener(v -> render("species"));
-        forecastActions.addView(species, new LinearLayout.LayoutParams(0, dp(46), 1f));
-        body.addView(forecastActions, cardMargins());
-
-        Button start = primaryButton(trackStore.isActive() ? "OPEN ACTIVE TRIP" : "START TRIP");
-        start.setOnClickListener(v -> render(trackStore.isActive() ? "tripActive" : "tripSetup"));
-        body.addView(start, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(54)));
-
-        if (weatherForecast == null && !forecastLoading && lastLocation != null) {
-            content.post(() -> loadForecast(false));
-        }
-        return scroll;
-    }
-
     private View miniMetric(String label, String value) {
         LinearLayout item = vertical();
         item.setGravity(Gravity.CENTER);
@@ -728,173 +743,6 @@ public final class MainActivity extends Activity implements
         item.addView(centerText(label, 8, MUTED, Typeface.BOLD));
         item.addView(centerText(value, 10, TEXT, Typeface.BOLD));
         return item;
-    }
-
-    private View biteWindow(String time, String temperature, String score, int color) {
-        LinearLayout item = vertical();
-        item.setGravity(Gravity.CENTER);
-        item.setPadding(dp(3), dp(8), dp(3), dp(8));
-        item.addView(centerText(time, 11, ACCENT, Typeface.BOLD));
-        item.addView(centerText(temperature, 13, TEXT, Typeface.BOLD));
-        item.addView(centerText("Bite " + score, 10, color, Typeface.BOLD));
-        return item;
-    }
-
-    private View statusPill(String label, int color) {
-        TextView pill = centerText(label, 8, color, Typeface.BOLD);
-        pill.setPadding(dp(3), dp(5), dp(3), dp(5));
-        return pill;
-    }
-
-    private View forecastDetailScreen() {
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout body = vertical();
-        body.setPadding(dp(16), dp(12), dp(16), dp(26));
-        scroll.addView(body);
-        body.addView(pageTitle("Detailed forecast", "24 HOURS · CURRENT LOCATION"));
-        body.addView(spacer(12));
-
-        LinearLayout species = card();
-        LinearLayout speciesRow = row();
-        speciesRow.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView pike = imageCard(R.drawable.pike_forecast_badge, "Pike");
-        speciesRow.addView(pike, new LinearLayout.LayoutParams(dp(52), dp(52)));
-        LinearLayout copy = vertical();
-        copy.setPadding(dp(10), 0, 0, 0);
-        copy.addView(text(selectedSpecies, 19, TEXT, Typeface.BOLD));
-        copy.addView(text("Bite activity forecast", 11, MUTED, Typeface.NORMAL));
-        speciesRow.addView(copy, weighted());
-        speciesRow.addView(text("24 HOURS", 10, ACCENT, Typeface.BOLD));
-        species.addView(speciesRow);
-        body.addView(species, cardMargins());
-
-        LinearLayout chart = card();
-        chart.addView(text("BITE ACTIVITY · 24 HOURS", 11, MUTED, Typeface.BOLD));
-        chart.addView(spacer(12));
-        int[] hours = {22, 34, 48, 42, 70, 92, 86, 62, 50, 76, 88, 54};
-        LinearLayout bars = row();
-        for (int value : hours) {
-            LinearLayout column = vertical();
-            column.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            View bar = new View(this);
-            bar.setBackground(roundRect(value > 75 ? SUCCESS : ACCENT, 2));
-            column.addView(bar, new LinearLayout.LayoutParams(dp(10), dp(value)));
-            bars.addView(column, new LinearLayout.LayoutParams(0, dp(100), 1f));
-        }
-        chart.addView(bars);
-        chart.addView(text("00:00      06:00      12:00      18:00      00:00",
-                9, MUTED, Typeface.NORMAL));
-        body.addView(chart, cardMargins());
-
-        body.addView(sectionTitle("WEATHER BY HOUR"));
-        LinearLayout hourly = row();
-        String[] times = {"09:00", "12:00", "15:00", "18:00"};
-        String[] temps = {"12°C", "14°C", "15°C", "13°C"};
-        for (int i = 0; i < times.length; i++) {
-            LinearLayout cell = vertical();
-            cell.setGravity(Gravity.CENTER);
-            cell.setPadding(dp(4), dp(10), dp(4), dp(10));
-            cell.setBackground(roundRect(SURFACE, BORDER, 1, 7));
-            cell.addView(centerText(times[i], 10, ACCENT, Typeface.BOLD));
-            cell.addView(centerText(temps[i], 15, TEXT, Typeface.BOLD));
-            cell.addView(centerText("SW 3 m/s", 9, MUTED, Typeface.NORMAL));
-            if (i > 0) hourly.addView(spaceWide());
-            hourly.addView(cell, new LinearLayout.LayoutParams(0, dp(78), 1f));
-        }
-        body.addView(hourly, cardMargins());
-
-        body.addView(sectionTitle("5-DAY FORECAST"));
-        if (weatherForecast != null) {
-            for (ForecastDay day : weatherForecast.days) body.addView(forecastDayCard(day), cardMargins());
-        } else {
-            body.addView(infoCard("FORECAST PENDING", "Connect to the internet and refresh the Today screen."), cardMargins());
-        }
-        LinearLayout actions = row();
-        Button view = smallButton("SPECIES VIEW");
-        view.setOnClickListener(v -> render("species"));
-        actions.addView(view, new LinearLayout.LayoutParams(0, dp(48), 1f));
-        actions.addView(spaceWide());
-        Button back = primaryButton("BACK TO TODAY");
-        back.setOnClickListener(v -> render("home"));
-        actions.addView(back, new LinearLayout.LayoutParams(0, dp(48), 1f));
-        body.addView(actions);
-        return scroll;
-    }
-
-    private View speciesForecastScreen() {
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout body = vertical();
-        body.setPadding(dp(16), dp(12), dp(16), dp(26));
-        scroll.addView(body);
-        body.addView(pageTitle("Species forecast", "FIND THE BEST BITE WINDOW"));
-        body.addView(spacer(12));
-        EditText search = authField("Search species", InputType.TYPE_CLASS_TEXT);
-        body.addView(search, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(50)));
-        body.addView(spacer(12));
-
-        LinearLayout selected = card();
-        LinearLayout selectedRow = row();
-        selectedRow.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView fish = imageCard(R.drawable.pike_forecast_badge, "Selected species Pike");
-        selectedRow.addView(fish, new LinearLayout.LayoutParams(dp(72), dp(72)));
-        LinearLayout copy = vertical();
-        copy.setPadding(dp(12), 0, 0, 0);
-        copy.addView(text(selectedSpecies, 22, SUCCESS, Typeface.BOLD));
-        copy.addView(text("Bite 4 of 5", 14, SUCCESS, Typeface.BOLD));
-        copy.addView(text("Excellent chance of a catch", 12, MUTED, Typeface.NORMAL));
-        selectedRow.addView(copy, weighted());
-        selected.addView(selectedRow);
-        body.addView(selected, cardMargins());
-
-        body.addView(sectionTitle("OTHER SPECIES"));
-        LinearLayout choices = row();
-        String[] names = {"Perch", "Zander", "Carp"};
-        int[] colors = {SUCCESS, WARNING, DANGER};
-        for (int i = 0; i < names.length; i++) {
-            TextView choice = centerText(names[i] + "\nBite " + (3 - i / 2) + " of 5",
-                    11, colors[i], Typeface.BOLD);
-            choice.setBackground(roundRect(SURFACE, BORDER, 1, 7));
-            final String name = names[i];
-            choice.setOnClickListener(v -> {
-                selectedSpecies = name;
-                weatherPrefs.edit().putString(WEATHER_SPECIES, name).apply();
-                render("species");
-            });
-            if (i > 0) choices.addView(spaceWide());
-            choices.addView(choice, new LinearLayout.LayoutParams(0, dp(62), 1f));
-        }
-        body.addView(choices, cardMargins());
-
-        LinearLayout score = card();
-        score.addView(text("BITE SCORE 4 OF 5", 11, SUCCESS, Typeface.BOLD));
-        score.addView(spacer(8));
-        score.addView(text("High activity", 21, TEXT, Typeface.BOLD));
-        score.addView(text("Good conditions and stable weather create strong chances for a successful fishing trip.",
-                13, MUTED, Typeface.NORMAL));
-        score.addView(spacer(12));
-        score.addView(text("BEST BITE WINDOWS", 10, MUTED, Typeface.BOLD));
-        score.addView(text("11:30–14:00     ·     22:40–00:20", 15, TEXT, Typeface.BOLD));
-        body.addView(score, cardMargins());
-
-        LinearLayout recommendations = card();
-        recommendations.addView(text("RECOMMENDATIONS", 11, MUTED, Typeface.BOLD));
-        recommendations.addView(settingLine("Depth", "2–4 m"));
-        recommendations.addView(settingLine("Lures", "Wobblers 10–14 cm, spoons"));
-        recommendations.addView(settingLine("Water", "Light chop · medium clarity"));
-        recommendations.addView(settingLine("Location", "Weed edges and depth changes"));
-        body.addView(recommendations, cardMargins());
-
-        Button add = primaryButton("ADD TO TRIP PLAN");
-        add.setOnClickListener(v -> render("tripSetup"));
-        body.addView(add, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
-        body.addView(spacer(10));
-        Button compare = smallButton("COMPARE SPECIES · COMING SOON");
-        compare.setOnClickListener(v -> comingSoon("Species comparison"));
-        body.addView(compare, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
-        return scroll;
     }
 
     private View homeScreen() {
@@ -1040,10 +888,10 @@ public final class MainActivity extends Activity implements
         body.addView(deviceCard, cardMargins());
 
         LinearLayout cloudCard = card();
-        cloudCard.addView(text(cloudConnected ? "●  CLOUD CONNECTED" : "○  CLOUD", 11,
+        cloudCard.addView(text("ACCOUNT POINT SYNC", 11,
                 cloudConnected ? ACCENT : MUTED, Typeface.BOLD));
         cloudCard.addView(spacer(6));
-        cloudCard.addView(text(cloudStatus, 13, TEXT, Typeface.NORMAL));
+        cloudCard.addView(text(syncQueue.accountStatus(), 13, TEXT, Typeface.NORMAL));
         cloudCard.addView(text(cloudSyncStatus, 12, cloudSyncColor(), Typeface.NORMAL));
         cloudCard.addView(spacer(12));
         LinearLayout accountRow = row();
@@ -1103,7 +951,7 @@ public final class MainActivity extends Activity implements
         plan.addView(settingLine("Planned time", "Today · 06:30–15:30"));
         plan.addView(settingLine("Route", "32 km · 45 min"));
         plan.addView(settingLine("Offline map", "Ready · 120 MB"));
-        plan.addView(settingLine("Forecast & risks", "Low risk · safe fishing conditions"));
+        plan.addView(settingLine("Weather", "See the local forecast before departure"));
         plan.addView(settingLine("Gear checklist", "7 of 9 items ready"));
         body.addView(plan, cardMargins());
 
@@ -1112,7 +960,7 @@ public final class MainActivity extends Activity implements
         ready.addView(checkRow(flicConnected, "Flic 2 connected"));
         ready.addView(checkRow(lastLocation != null, "GPS and precise location"));
         ready.addView(checkRow(true, "Offline local storage ready"));
-        ready.addView(checkRow(cloudConnected, "Cloud sync available"));
+        ready.addView(text(syncQueue.accountStatus(), 12, MUTED, Typeface.NORMAL));
         body.addView(ready, cardMargins());
 
         LinearLayout options = card();
@@ -1188,7 +1036,7 @@ public final class MainActivity extends Activity implements
                     }
                     @Override public void onStyleError(String styleId) {
                         mapStatus.post(() -> {
-                            mapStatus.setText("Map unavailable · field capture still works offline");
+                            mapStatus.setText(R.string.ui_map_unavailable_offline);
                             mapStatus.setTextColor(WARNING);
                         });
                     }
@@ -1276,7 +1124,6 @@ public final class MainActivity extends Activity implements
         metrics.addView(miniMetric("DURATION", formatDuration(day.durationMs)), weighted());
         metrics.addView(miniMetric("EVENTS", String.valueOf(day.points.size())), weighted());
         metrics.addView(miniMetric("CATCHES", String.valueOf(day.catches)), weighted());
-        metrics.addView(miniMetric("BEST BITE", "12–14"), weighted());
         body.addView(metrics, cardMargins());
 
         if (!trackStore.points().isEmpty()) {
@@ -1858,7 +1705,7 @@ public final class MainActivity extends Activity implements
         }
     }
 
-    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+    @Override public void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQUEST_CREATE_GPX) {
             String document = pendingGpxDocument;
@@ -2034,7 +1881,7 @@ public final class MainActivity extends Activity implements
         swipe.addView(body, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        if (showingWeatherPage && weatherForecast == null && !forecastLoading && !forecastAttempted
+        if (showingWeatherPage && weatherForecast == null && !forecastLoading && forecastRequestLocation == null
                 && lastLocation != null) {
             content.post(() -> loadForecast(false));
         }
@@ -2089,8 +1936,7 @@ public final class MainActivity extends Activity implements
                     @Override public void onStyleLoading(String styleId) {
                         layerStatus.post(() -> {
                             layerStatus.setTextColor(MUTED);
-                            layerStatus.setText(
-                                    "Loading " + MapTilerMapView.styleName(styleId) + " layer…");
+                            layerStatus.setText(getString(R.string.ui_loading_map_layer, MapTilerMapView.styleName(styleId)));
                         });
                     }
 
@@ -2103,8 +1949,7 @@ public final class MainActivity extends Activity implements
 
                     @Override public void onStyleError(String styleId) {
                         layerStatus.post(() -> {
-                            layerStatus.setText("Could not load " + MapTilerMapView.styleName(styleId)
-                                    + " · check internet or choose another layer");
+                            layerStatus.setText(getString(R.string.ui_map_layer_failed, MapTilerMapView.styleName(styleId)));
                             layerStatus.setTextColor(DANGER);
                         });
                     }
@@ -2188,10 +2033,8 @@ public final class MainActivity extends Activity implements
         card.setBackground(roundRect(SURFACE, 14));
 
         LinearLayout tabs = row();
-        addMapLayerTab(tabs, "OUTDOOR", MapTilerMapView.STYLE_OUTDOOR);
+        addMapLayerTab(tabs, "NORMAL", MapTilerMapView.STYLE_OUTDOOR);
         addMapLayerTab(tabs, "SATELLITE", MapTilerMapView.STYLE_HYBRID);
-        addMapLayerTab(tabs, "TOPO", MapTilerMapView.STYLE_TOPO);
-        addMapLayerTab(tabs, "OCEAN", MapTilerMapView.STYLE_OCEAN);
         card.addView(tabs, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
         return card;
@@ -2214,19 +2057,8 @@ public final class MainActivity extends Activity implements
     }
 
     private String layerReadyMessage(String styleId) {
-        String normalized = MapTilerMapView.normalizeStyleId(styleId);
-        if (MapTilerMapView.STYLE_HYBRID.equals(normalized)) {
-            return "Satellite layer ready · aerial imagery with labels";
-        }
-        if (MapTilerMapView.STYLE_TOPO.equals(normalized)) {
-            return "Topographic layer ready · terrain and contour detail";
-        }
-        if (MapTilerMapView.STYLE_OCEAN.equals(normalized)) {
-            return "Ocean layer ready · marine bathymetry; inland depth is not guaranteed";
-        }
-        return "Outdoor layer ready · trails, terrain and contours";
+        return "Google Maps - " + MapTilerMapView.styleName(styleId) + " layer ready";
     }
-
     private View weatherPage() {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -2254,26 +2086,11 @@ public final class MainActivity extends Activity implements
 
         LinearLayout fishCard = card();
         fishCard.addView(text("TARGET FISH", 10, MUTED, Typeface.BOLD));
-        fishCard.addView(text("Choose a fish to adjust the weather outlook", 13, TEXT, Typeface.BOLD));
+        fishCard.addView(text(selectedSpecies, 13, TEXT, Typeface.BOLD));
         fishCard.addView(spacer(10));
-        LinearLayout first = row();
-        LinearLayout second = row();
-        for (int i = 0; i < FishingAdvisor.SPECIES.length; i++) {
-            String species = FishingAdvisor.SPECIES[i];
-            TextView choice = weatherTab(species.toUpperCase(Locale.ROOT), species.equals(selectedSpecies));
-            choice.setOnClickListener(v -> {
-                selectedSpecies = species;
-                weatherPrefs.edit().putString(WEATHER_SPECIES, species).apply();
-                render("map");
-            });
-            (i < 3 ? first : second).addView(choice,
-                    new LinearLayout.LayoutParams(0, dp(40), 1f));
-        }
-        fishCard.addView(first);
-        fishCard.addView(spacer(6));
-        fishCard.addView(second);
+        addSpeciesPickerButton(fishCard);
         fishCard.addView(spacer(10));
-        fishCard.addView(text("Weather-based estimate using air conditions; not a catch guarantee.",
+        fishCard.addView(text("Species planning notes use the local forecast.",
                 10, MUTED, Typeface.NORMAL));
         body.addView(fishCard, cardMargins());
 
@@ -2312,62 +2129,117 @@ public final class MainActivity extends Activity implements
     }
 
     private View forecastDayCard(ForecastDay day) {
-        FishingAdvisor.Assessment assessment = FishingAdvisor.assess(day, selectedSpecies);
         LinearLayout card = card();
         LinearLayout header = row();
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(text(day.symbol() + "  " + formatForecastDate(day.date),
                 15, TEXT, Typeface.BOLD), weighted());
-        TextView score = text(assessment.label.toUpperCase(Locale.ROOT) + "  " + assessment.score,
-                10, fishingScoreColor(assessment.score), Typeface.BOLD);
-        header.addView(score);
         card.addView(header);
         card.addView(text(day.condition() + " · " + formatTemperatureRange(
                 day.minTemperatureC, day.maxTemperatureC), 12, TEXT, Typeface.BOLD));
-        card.addView(text("Rain " + day.precipitationProbabilityPercent + "% · "
+        String precipitationChance = day.precipitationProbabilityPercent >= 0
+                && day.precipitationProbabilityPercent <= 100 ? day.precipitationProbabilityPercent + "%" : "—";
+        card.addView(text("Precipitation " + precipitationChance + " · "
                 + formatPrecipitation(day.precipitationMm)
                 + " · Wind " + formatWind(day.maxWindSpeedKmh),
                 11, MUTED, Typeface.NORMAL));
-        if (!day.sunrise.isEmpty() && !day.sunset.isEmpty()) {
+        if (!day.sunrise.isEmpty() || !day.sunset.isEmpty()) {
             card.addView(text("Sunrise " + forecastClock(day.sunrise) + " · Sunset "
                     + forecastClock(day.sunset), 10, MUTED, Typeface.NORMAL));
         }
         card.addView(spacer(8));
-        card.addView(text(selectedSpecies + " outlook · " + assessment.reason,
-                11, fishingScoreColor(assessment.score), Typeface.BOLD));
+        TimeZone zone = weatherForecast.timezone.isEmpty() ? TimeZone.getDefault() : TimeZone.getTimeZone(weatherForecast.timezone);
+        card.addView(text(selectedSpecies + " · " + FishingAdvisor.guidance(selectedSpecies, day, LocalDateTime.now(zone.toZoneId())),
+                11, MUTED, Typeface.NORMAL));
         return card;
+    }
+
+    private static boolean isForecastScreen(String route) {
+        return "home".equals(route) || "forecastDetail".equals(route);
+    }
+
+    private void enableWeatherLocation() {
+        if (!locationManager.hasPermission()) {
+            requestPermissions(FieldAccessPolicy.locationPermissionsToRequest(false), REQUEST_WEATHER_LOCATION);
+        } else if (!locationManager.isEnabled()) {
+            startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+        } else {
+            locationManager.start();
+        }
+    }
+
+    private String visibleForecastStatus() {
+        if (forecastLoading) return forecastStatus;
+        if (!forecastOnline) return weatherForecast == null
+                ? "Offline · no saved forecast here" : "Offline · showing saved forecast";
+        if (!forecastHasLocation) {
+            String locationStatus = !locationManager.hasPermission() ? "Location permission needed"
+                    : !locationManager.isEnabled() ? "Device location is off" : "Waiting for a location fix";
+            return weatherForecast == null ? locationStatus : "Saved forecast · " + locationStatus;
+        }
+        return forecastStatus;
+    }
+
+    private boolean updateForecastContext() {
+        boolean online = syncQueue.hasValidatedInternet();
+        boolean hasLocation = locationManager.hasPermission() && locationManager.isEnabled()
+                && FiskentraLocationManager.isFresh(lastLocation);
+        long displayHour = System.currentTimeMillis() / 3_600_000L;
+        boolean changed = online != forecastOnline || hasLocation != forecastHasLocation
+                || displayHour != forecastDisplayHour;
+        if (online && !forecastOnline) forecastRequestLocation = null;
+        forecastOnline = online;
+        forecastHasLocation = hasLocation;
+        forecastDisplayHour = displayHour;
+        if (hasLocation && weatherForecast != null && !forecastCovers(lastLocation)) {
+            weatherForecast = null;
+            forecastStatus = "";
+            if (!forecastLoading) forecastRequestLocation = null;
+            changed = true;
+        }
+        return changed;
+    }
+
+    private boolean forecastRefreshDue() {
+        return !forecastLoading && forecastHasLocation && (forecastRequestLocation == null
+                || forecastRequestLocation.distanceTo(lastLocation) > WeatherClient.FORECAST_CACHE_MAX_DISTANCE_METERS
+                || android.os.SystemClock.elapsedRealtime() - lastForecastAttempt >= WeatherClient.FORECAST_CACHE_MAX_AGE_MS);
+    }
+
+    private void updateVisibleForecast() {
+        boolean changed = updateForecastContext();
+        if (forecastRefreshDue()) loadForecast(false);
+        else if (changed) render(screen);
     }
 
     private void loadForecast(boolean forceRefresh) {
         if (forecastLoading) return;
-        Location location = lastLocation;
-        if (location == null) {
-            forecastStatus = "Waiting for GPS";
-            if (("map".equals(screen) && showingWeatherPage) || "home".equals(screen)
-                    || "forecastDetail".equals(screen) || "species".equals(screen)) render(screen);
+        updateForecastContext();
+        if (!forecastHasLocation) {
+            if (forceRefresh && isForecastScreen(screen)) enableWeatherLocation();
+            if (isForecastScreen(screen)) render(screen);
             return;
         }
+        Location requested = new Location(lastLocation);
+        forecastRequestLocation = requested;
+        lastForecastAttempt = android.os.SystemClock.elapsedRealtime();
         forecastLoading = true;
-        forecastAttempted = true;
         forecastStatus = forceRefresh ? "Refreshing forecast…" : "Loading forecast…";
-        if (("map".equals(screen) && showingWeatherPage) || "home".equals(screen)
-                || "forecastDetail".equals(screen) || "species".equals(screen)) render(screen);
-        weatherClient.fetchForecast(location.getLatitude(), location.getLongitude(), forceRefresh,
+        if (isForecastScreen(screen)) render(screen);
+        weatherClient.fetchForecast(requested.getLatitude(), requested.getLongitude(), forceRefresh,
                 (forecast, message) -> runOnUiThread(() -> {
                     if (destroyed) return;
                     forecastLoading = false;
-                    if (forecast != null) weatherForecast = forecast;
-                    forecastStatus = message;
-                    if (("map".equals(screen) && showingWeatherPage) || "home".equals(screen)
-                            || "forecastDetail".equals(screen) || "species".equals(screen)) render(screen);
+                    if (lastLocation != null && requested.distanceTo(lastLocation)
+                            > WeatherClient.FORECAST_CACHE_MAX_DISTANCE_METERS) {
+                        forecastRequestLocation = null;
+                        forecastStatus = "";
+                    } else {
+                        weatherForecast = forecast;
+                        forecastStatus = message;
+                    }
+                    if (isForecastScreen(screen)) render(screen);
                 }));
-    }
-
-    private int fishingScoreColor(int score) {
-        if (score >= 80) return SUCCESS;
-        if (score >= 65) return ACCENT;
-        if (score >= 45) return WARNING;
-        return DANGER;
     }
 
     private View mapLegend(List<SavedPoint> points) {
@@ -2496,7 +2368,7 @@ public final class MainActivity extends Activity implements
         LinearLayout header = row();
         TextView type = text(point.type.toUpperCase(Locale.ROOT), 11, ACCENT, Typeface.BOLD);
         header.addView(type, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        boolean deleting = SYNC_DELETING.equals(syncPrefs.getString(syncKey(point.id, "state"), ""));
+        boolean deleting = SYNC_DELETING.equals(syncQueue.state(point.id));
         TextView delete = text(deleting ? "DELETING" : "DELETE", 10, deleting ? WARNING : DANGER, Typeface.BOLD);
         delete.setPadding(dp(8), dp(4), 0, dp(4));
         if (!deleting) {
@@ -2507,7 +2379,7 @@ public final class MainActivity extends Activity implements
                 }
                 new AlertDialog.Builder(this)
                         .setTitle("Delete this moment?")
-                        .setMessage("Fiskentra will remove this point from Supabase, then from this device.")
+                        .setMessage(syncQueue.deleteNotice(point))
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton("Delete", (dialog, which) -> deletePoint(point))
                         .show();
@@ -2675,23 +2547,29 @@ public final class MainActivity extends Activity implements
             try {
                 File directory = new File(getFilesDir(), "catch_photos");
                 if (!directory.exists() && !directory.mkdirs()) throw new IllegalStateException("photo directory");
-                target = new File(directory, "catch-" + pointId + "-" + System.currentTimeMillis() + ".img");
+                target = File.createTempFile("catch-" + pointId + "-", ".img", directory);
                 try (InputStream input = getContentResolver().openInputStream(source);
                      FileOutputStream output = new FileOutputStream(target)) {
                     if (input == null) throw new IllegalStateException("photo input");
                     byte[] buffer = new byte[8_192];
                     int count;
                     while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                    output.getFD().sync();
                 }
+                java.io.FileDescriptor photoDirectory = android.system.Os.open(directory.getAbsolutePath(),
+                        android.system.OsConstants.O_RDONLY, 0);
+                try { android.system.Os.fsync(photoDirectory); } finally { android.system.Os.close(photoDirectory); }
                 SavedPoint latest = pointStore.find(pointId);
                 if (latest == null || latest.catchDetails == null) throw new IllegalStateException("catch missing");
                 String previous = latest.catchDetails.localPhotoPath;
-                SavedPoint updated = pointStore.updateCatchDetails(
-                        pointId, latest.catchDetails.withLocalPhotoPath(target.getAbsolutePath()));
+                String newPhotoPath = target.getAbsolutePath();
+                SavedPoint updated = pointStore.ledger().editIfRevision(pointId, latest.revision,
+                        point -> point.withCatchDetails(point.catchDetails.withLocalPhotoPath(newPhotoPath)));
                 if (updated == null) throw new IllegalStateException("catch update");
                 if (!previous.isEmpty() && !previous.equals(target.getAbsolutePath())) {
                     deleteLocalCatchPhoto(previous);
                 }
+                syncQueue.enqueue(updated);
                 runOnUiThread(() -> {
                     if (destroyed) return;
                     Toast.makeText(this, "Catch photo saved on this device", Toast.LENGTH_SHORT).show();
@@ -2732,19 +2610,26 @@ public final class MainActivity extends Activity implements
 
     private void removeCatchPhoto(SavedPoint point) {
         if (point.catchDetails == null || point.catchDetails.localPhotoPath.isEmpty()) return;
-        deleteLocalCatchPhoto(point.catchDetails.localPhotoPath);
-        pointStore.updateCatchDetails(point.id, point.catchDetails.withLocalPhotoPath(""));
-        Toast.makeText(this, "Local catch photo removed", Toast.LENGTH_SHORT).show();
+        try {
+            SavedPoint current = pointStore.find(point.id);
+            if (current == null || current.catchDetails == null
+                    || !point.catchDetails.localPhotoPath.equals(current.catchDetails.localPhotoPath)) throw new IllegalStateException("photo changed");
+            SavedPoint updated = pointStore.ledger().editIfRevision(current.id, current.revision,
+                    value -> value.withCatchDetails(value.catchDetails.withLocalPhotoPath("")));
+            if (updated == null) throw new IllegalStateException("photo changed");
+            deleteLocalCatchPhoto(current.catchDetails.localPhotoPath);
+            syncQueue.enqueue(updated);
+            Toast.makeText(this, "Local catch photo removed", Toast.LENGTH_SHORT).show();
+        } catch (RuntimeException failure) {
+            Toast.makeText(this, "Photo was kept; reopen this point and retry", Toast.LENGTH_LONG).show();
+        }
         render("saved");
     }
 
     private void deleteLocalCatchPhoto(String path) {
         if (path == null || path.isEmpty()) return;
         try {
-            File root = new File(getFilesDir(), "catch_photos").getCanonicalFile();
-            File target = new File(path).getCanonicalFile();
-            String prefix = root.getPath() + File.separator;
-            if (target.getPath().startsWith(prefix) && target.isFile()) target.delete();
+            pointStore.ledger().deleteUnreferencedPhoto(new File(getFilesDir(), "catch_photos"), path);
         } catch (Exception ignored) { }
     }
 
@@ -2841,7 +2726,8 @@ public final class MainActivity extends Activity implements
                 15, MUTED, Typeface.NORMAL));
         body.addView(spacer(22));
         body.addView(onboardingInfoCard("LOCAL FIRST",
-                "Every point is saved on this phone before cloud sync. Fishing still works without mobile data."), cardMargins());
+                "Points are saved on this phone first. Sign in to sync details or enable a full backup of original photos, trips and point links."), cardMargins());
+        body.addView(text(getString(R.string.data_previous_cloud_notice), 12, MUTED, Typeface.NORMAL));
         body.addView(onboardingInfoCard("BUILT FOR THE WATER",
                 "Large actions, quick map access and button capture keep phone handling to a minimum."), cardMargins());
     }
@@ -2895,7 +2781,7 @@ public final class MainActivity extends Activity implements
                 Color.rgb(197, 155, 255)));
         body.addView(mapping, cardMargins());
         body.addView(onboardingInfoCard("OFFLINE IS OK",
-                "The press is saved locally. Pending points sync automatically when Android validates internet access."), cardMargins());
+                "The press is saved on this phone. Connected account points retry when internet returns."), cardMargins());
     }
 
     private void addOnboardingReady(LinearLayout body) {
@@ -2910,7 +2796,7 @@ public final class MainActivity extends Activity implements
         ready.addView(checkRow(locationManager.hasPermission(), "GPS access"));
         ready.addView(checkRow(flicManager.pairedButtonCount() > 0, "Flic 2 paired (optional)"));
         ready.addView(checkRow(true, "Offline local storage ready"));
-        ready.addView(checkRow(SupabaseConfig.isConfigured(), "Cloud connection configured"));
+        ready.addView(text(syncQueue.accountStatus(), 12, MUTED, Typeface.NORMAL));
         body.addView(ready, cardMargins());
         body.addView(text("Account registration is optional. Existing local points, journal entries and Flic pairing remain on this phone when you sign in or out.",
                 12, MUTED, Typeface.NORMAL));
@@ -3076,6 +2962,7 @@ public final class MainActivity extends Activity implements
 
     private View settingsScreen() {
         ScrollView scroll = new ScrollView(this);
+        scroll.setTag("settingsScroll");
         LinearLayout body = vertical();
         body.setPadding(dp(20), dp(20), dp(20), dp(28));
         scroll.addView(body);
@@ -3085,19 +2972,19 @@ public final class MainActivity extends Activity implements
 
         LinearLayout units = card();
         units.addView(text("MEASUREMENT UNITS", 11, ACCENT, Typeface.BOLD));
-        units.addView(text("Saved values stay unchanged; only display and catch entry units change.",
+        units.addView(text("Speed: km/h or mil/h. Also changes displayed distance, temperature and catch entry units.",
                 12, MUTED, Typeface.NORMAL));
         units.addView(spacer(12));
         LinearLayout unitChoices = row();
         boolean imperial = userPreferences.usesImperialUnits();
-        Button metric = settingsChoice("METRIC · °C / cm / kg", !imperial);
+        Button metric = settingsChoice("METRIC · km/h", !imperial);
         metric.setOnClickListener(v -> {
             userPreferences.setUsesImperialUnits(false);
             render("settings");
         });
         unitChoices.addView(metric, new LinearLayout.LayoutParams(0, dp(48), 1f));
         unitChoices.addView(spaceWide());
-        Button imperialChoice = settingsChoice("IMPERIAL · °F / in / lb", imperial);
+        Button imperialChoice = settingsChoice("IMPERIAL · mil/h", imperial);
         imperialChoice.setOnClickListener(v -> {
             userPreferences.setUsesImperialUnits(true);
             render("settings");
@@ -3132,11 +3019,7 @@ public final class MainActivity extends Activity implements
         explore.addView(spacer(8));
         addSettingsMapLayerRow(explore, new String[] {
                 MapTilerMapView.STYLE_OUTDOOR, MapTilerMapView.STYLE_HYBRID
-        }, new String[] {"OUTDOOR", "SATELLITE"});
-        explore.addView(spacer(8));
-        addSettingsMapLayerRow(explore, new String[] {
-                MapTilerMapView.STYLE_TOPO, MapTilerMapView.STYLE_OCEAN
-        }, new String[] {"TOPOGRAPHIC", "OCEAN"});
+        }, new String[] {"NORMAL", "SATELLITE"});
         body.addView(explore, cardMargins());
 
         LinearLayout fish = card();
@@ -3144,32 +3027,22 @@ public final class MainActivity extends Activity implements
         fish.addView(text("Default target fish for the seven-day weather outlook.",
                 12, MUTED, Typeface.NORMAL));
         fish.addView(spacer(12));
-        for (int index = 0; index < FishingAdvisor.SPECIES.length; index += 2) {
-            LinearLayout fishRow = row();
-            addSpeciesSetting(fishRow, FishingAdvisor.SPECIES[index]);
-            if (index + 1 < FishingAdvisor.SPECIES.length) {
-                fishRow.addView(spaceWide());
-                addSpeciesSetting(fishRow, FishingAdvisor.SPECIES[index + 1]);
-            } else {
-                fishRow.addView(new View(this), new LinearLayout.LayoutParams(
-                        0, dp(44), 1f));
-            }
-            fish.addView(fishRow);
-            if (index + 2 < FishingAdvisor.SPECIES.length) fish.addView(spacer(8));
-        }
+        fish.addView(text(selectedSpecies, 15, TEXT, Typeface.BOLD));
+        fish.addView(spacer(8));
+        addSpeciesPickerButton(fish);
         body.addView(fish, cardMargins());
 
         LinearLayout safety = card();
         safety.addView(text("SAFETY", 11, ACCENT, Typeface.BOLD));
         CheckBox confirmDelete = new CheckBox(this);
-        confirmDelete.setText("Confirm before deleting a saved point");
+        confirmDelete.setText(R.string.ui_confirm_delete);
         confirmDelete.setTextColor(TEXT);
         confirmDelete.setTextSize(13);
         confirmDelete.setChecked(userPreferences.confirmDelete());
         confirmDelete.setOnCheckedChangeListener((button, checked) ->
                 userPreferences.setConfirmDelete(checked));
         safety.addView(confirmDelete, matchWrap());
-        safety.addView(text("Turning this off makes DELETE act immediately. Cloud deletion still keeps the point locally if it fails.",
+        safety.addView(text("Turning this off deletes the local record immediately. Any server copy sent by an earlier version remains unchanged.",
                 11, MUTED, Typeface.NORMAL));
         body.addView(safety, cardMargins());
 
@@ -3198,14 +3071,14 @@ public final class MainActivity extends Activity implements
         List<SavedPoint> points = pointStore.all();
         int pending = pendingSyncCount(points);
         LinearLayout data = card();
-        data.addView(text("LOCAL DATA & SYNC", 11, ACCENT, Typeface.BOLD));
+        data.addView(text("LOCAL DATA", 11, ACCENT, Typeface.BOLD));
         data.addView(spacer(7));
         data.addView(text(points.size() + " saved moments on this phone", 18, TEXT, Typeface.BOLD));
-        data.addView(text(pending == 0 ? getString(R.string.data_no_cloud_operations)
-                        : pending + (pending == 1 ? " point is waiting to sync" : " points are waiting to sync"),
-                12, pending == 0 ? SUCCESS : WARNING, Typeface.NORMAL));
+        data.addView(text(syncQueue.accountStatus(), 12, MUTED, Typeface.NORMAL));
+        data.addView(text("Point details sync separately. Enable full backup to recover original photos, trips and point links on another phone.", 12, MUTED, Typeface.NORMAL));
+        data.addView(text(getString(R.string.data_previous_cloud_notice), 12, MUTED, Typeface.NORMAL));
         data.addView(spacer(12));
-        Button sync = smallButton(pending == 0 ? "CHECK SYNC" : "SYNC NOW");
+        Button sync = smallButton("POINT SYNC");
         sync.setOnClickListener(v -> syncPendingPoints());
         data.addView(sync, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
@@ -3265,10 +3138,9 @@ public final class MainActivity extends Activity implements
         boolean notificationsReady = notificationPermissionReady();
         boolean buttonReady = flicManager.pairedButtonCount() > 0;
         boolean backgroundReady = buttonReady && FiskentraFlicService.isRunning();
-        boolean syncReady = pending == 0;
         boolean[] checks = new boolean[] {
                 locationReady, bluetoothReady, notificationsReady, buttonReady,
-                backgroundReady, cloudConnected, syncReady
+                backgroundReady
         };
         int readyCount = 0;
         for (boolean ready : checks) if (ready) readyCount++;
@@ -3284,9 +3156,9 @@ public final class MainActivity extends Activity implements
         readiness.addView(checkRow(notificationsReady, "Notification permission"));
         readiness.addView(checkRow(buttonReady, "Flic 2 paired"));
         readiness.addView(checkRow(backgroundReady, "Screen-off capture service active"));
-        readiness.addView(checkRow(cloudConnected, "Fiskentra cloud reachable"));
-        readiness.addView(checkRow(syncReady, pending == 0
-                ? "No points waiting to sync" : pending + " points waiting to sync"));
+        readiness.addView(text(syncQueue.accountStatus(), 12, MUTED, Typeface.NORMAL));
+        readiness.addView(text("Cloud sync and full backup are optional. Full backups include original photos and recorded trips.", 12, MUTED, Typeface.NORMAL));
+        readiness.addView(text(getString(R.string.data_previous_cloud_notice), 12, MUTED, Typeface.NORMAL));
         readiness.addView(spacer(14));
         LinearLayout readinessActions = row();
         Button recheck = smallButton("RECHECK NOW");
@@ -3317,7 +3189,7 @@ public final class MainActivity extends Activity implements
         LinearLayout expectations = card();
         expectations.addView(text("BETA EXPECTATIONS", 11, WARNING, Typeface.BOLD));
         expectations.addView(spacer(7));
-        expectations.addView(text("• Save test moments locally before relying on cloud sync.\n"
+        expectations.addView(text("• Use a completed full backup to restore original photos and trips.\n"
                         + "• Do not clear app data if the journal has not been backed up.\n"
                         + "• Open Fiskentra once after restarting the phone.\n"
                         + "• Force Stop disables background Flic capture until the app is opened again.",
@@ -3338,6 +3210,16 @@ public final class MainActivity extends Activity implements
     }
 
     private void runBetaChecks() {
+        if (CloudDataPolicy.accountSyncAvailable()) {
+            syncQueue.retryPending(); cloudSyncStatus = syncQueue.accountStatus(); render("beta"); return;
+        }
+        if (CloudDataPolicy.isLocalOnlyBeta()) {
+            cloudConnected = false;
+            cloudStatus = getString(R.string.data_cloud_transfer_disabled);
+            cloudSyncStatus = getString(R.string.data_local_beta);
+            render("beta");
+            return;
+        }
         cloudConnected = false;
         cloudStatus = "Checking Fiskentra cloud…";
         syncQueue.retryPending();
@@ -3368,6 +3250,7 @@ public final class MainActivity extends Activity implements
         if (getSharedPreferences("field_map", MODE_PRIVATE).contains("nav_lat")) return;
         if (trackStore != null && trackStore.isActive()) return;
         if (flicManager != null && flicManager.pairedButtonCount() > 0) return;
+        if (hazardAlerts.isMonitoringNeeded() && locationManager.isEnabled()) return;
         FiskentraFlicService.stop(this);
     }
 
@@ -3391,7 +3274,8 @@ public final class MainActivity extends Activity implements
         report.append("Flic paired: ").append(flicManager.pairedButtonCount() > 0).append('\n');
         report.append("Flic connected: ").append(flicConnected).append('\n');
         report.append("Background capture: ").append(FiskentraFlicService.isRunning()).append('\n');
-        report.append("Cloud reachable: ").append(cloudConnected).append('\n');
+        report.append("Account point sync: ").append(syncQueue.transferEnabled() ? "connected" : "not connected").append('\n');
+        report.append("Cloud backup verified: false\n");
         report.append("Signed in: ").append(authManager.isSignedIn()).append('\n');
         report.append("Saved moments: ").append(points.size()).append('\n');
         report.append("Pending sync: ").append(pendingSyncCount(points)).append('\n');
@@ -3441,14 +3325,10 @@ public final class MainActivity extends Activity implements
         parent.addView(choices);
     }
 
-    private void addSpeciesSetting(LinearLayout row, String species) {
-        Button choice = settingsChoice(species.toUpperCase(Locale.ROOT), species.equals(selectedSpecies));
-        choice.setOnClickListener(v -> {
-            selectedSpecies = species;
-            weatherPrefs.edit().putString(WEATHER_SPECIES, species).apply();
-            render("settings");
-        });
-        row.addView(choice, new LinearLayout.LayoutParams(0, dp(44), 1f));
+    private void addSpeciesPickerButton(LinearLayout parent) {
+        Button choice = settingsChoice("CHOOSE SPECIES", false);
+        choice.setOnClickListener(v -> design.showFishPicker(v, selectedSpecies));
+        parent.addView(choice, new LinearLayout.LayoutParams(-1, dp(44)));
     }
 
     private View authFormCard() {
@@ -3460,7 +3340,7 @@ public final class MainActivity extends Activity implements
         form.addView(spacer(7));
         form.addView(text(recover
                         ? "We’ll send a secure reset link to your email."
-                        : (signup ? "Create a private account for your fishing history."
+                        : (signup ? "Create an optional account for point sync and full backups of original photos and trips."
                         : "Sign in with your Fiskentra email and password."),
                 13, TEXT, Typeface.NORMAL));
         form.addView(spacer(14));
@@ -3492,7 +3372,7 @@ public final class MainActivity extends Activity implements
                 form.addView(confirm, matchWrap());
             }
             CheckBox showPassword = new CheckBox(this);
-            showPassword.setText("Show password");
+            showPassword.setText(R.string.ui_show_password);
             showPassword.setTextColor(MUTED);
             showPassword.setTextSize(12);
             EditText finalPassword = password;
@@ -3748,6 +3628,7 @@ public final class MainActivity extends Activity implements
             authBusy = false;
             authStatus = message;
             authStatusError = !success;
+            if (success) syncQueue.retryPending();
             if (success && "signup".equals(authFormMode) && authManager.session() == null) {
                 authFormMode = "checkEmail";
             } else if (success && "recover".equals(authFormMode)) {
@@ -4039,6 +3920,18 @@ public final class MainActivity extends Activity implements
     }
 
     private void syncPoint(SavedPoint point) {
+        if (CloudDataPolicy.accountSyncAvailable()) {
+            cloudSyncStatus = syncQueue.pointStatus(point);
+            syncQueue.enqueue(point);
+            if ("home".equals(screen) || "saved".equals(screen) || "device".equals(screen)) render(screen);
+            return;
+        }
+        if (CloudDataPolicy.isLocalOnlyBeta()) {
+            cloudSyncStatus = getString(R.string.data_local_beta);
+            syncQueue.enqueue(point);
+            if ("home".equals(screen) || "saved".equals(screen) || "device".equals(screen)) render(screen);
+            return;
+        }
         boolean online = syncQueue.hasValidatedInternet();
         cloudSyncStatus = online
                 ? "Latest point queued for automatic sync"
@@ -4048,6 +3941,51 @@ public final class MainActivity extends Activity implements
     }
 
     private void syncPendingPoints() {
+        if (CloudDataPolicy.accountSyncAvailable()) {
+            if (!syncQueue.hasAccount()) {
+                Toast.makeText(this, "Sign in to sync or restore points and details", Toast.LENGTH_LONG).show();
+                render("profile");
+                return;
+            }
+            LinearLayout actions = vertical(); actions.setPadding(dp(20), dp(12), dp(20), dp(8));
+            actions.addView(text(backupManager.status(), 14, TEXT, Typeface.NORMAL));
+            actions.addView(text(getString(R.string.backup_scope_notice), 13, MUTED, Typeface.NORMAL));
+            Button fullBackup = primaryButton(getString(R.string.backup_all_action));
+            Button fullRestore = smallButton(getString(R.string.backup_restore_action));
+            actions.addView(fullBackup, matchWrap()); actions.addView(fullRestore, matchWrap());
+            Button pauseBackup = smallButton(getString(R.string.backup_pause_action));
+            if (backupManager.enabled()) actions.addView(pauseBackup, matchWrap());
+            actions.addView(text(getString(R.string.backup_point_sync_notice), 12, MUTED, Typeface.NORMAL));
+            Button upload = smallButton(getString(R.string.backup_points_upload));
+            upload.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_cloud_upload, 0, 0, 0);
+            Button restore = smallButton(getString(R.string.backup_points_restore));
+            restore.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_cloud_download, 0, 0, 0);
+            actions.addView(upload, matchWrap()); actions.addView(restore, matchWrap());
+            ScrollView actionScroll = new ScrollView(this); actionScroll.addView(actions);
+            AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.backup_dialog_title).setView(actionScroll)
+                    .setNegativeButton("CANCEL", null)
+                    .setNeutralButton(R.string.data_retry, (d, w) -> { syncQueue.retryPending(); if (backupManager.enabled()) backupManager.backup(backupResult()); })
+                    .create();
+            com.fiskentra.app.backend.SupabasePointSync.Listener result = (ok, message) -> runOnUiThread(() -> {
+                if (destroyed) return; cloudSyncStatus = message; Toast.makeText(this, message, Toast.LENGTH_LONG).show(); render(screen);
+            });
+            upload.setOnClickListener(v -> { dialog.dismiss(); syncQueue.syncWithCurrentAccount(result); });
+            restore.setOnClickListener(v -> { dialog.dismiss(); syncQueue.restoreFromCurrentAccount(result); });
+            fullBackup.setOnClickListener(v -> { dialog.dismiss(); backupManager.backup(backupResult()); });
+            fullRestore.setOnClickListener(v -> { dialog.dismiss(); showCloudBackups("", ""); });
+            pauseBackup.setOnClickListener(v -> { dialog.dismiss(); backupManager.pause(backupResult()); });
+            dialog.show();
+            return;
+        }
+        if (CloudDataPolicy.isLocalOnlyBeta()) {
+            cloudSyncStatus = getString(R.string.data_local_beta);
+            new AlertDialog.Builder(this).setTitle(R.string.data_local_storage_title)
+                    .setMessage(getString(R.string.data_cloud_transfer_disabled) + "\n\n"
+                            + getString(R.string.data_previous_cloud_notice) + "\n\n"
+                            + getString(R.string.data_local_account_notice))
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
         List<SavedPoint> points = pointStore.all();
         int pending = pendingSyncCount(points);
         if (pending == 0) {
@@ -4070,13 +4008,71 @@ public final class MainActivity extends Activity implements
         render("saved");
     }
 
+    private AccountBackupManager.Listener backupResult() {
+        return (complete, message) -> runOnUiThread(() -> {
+            if (destroyed) return;
+            cloudSyncStatus = message;
+            new AlertDialog.Builder(this).setTitle(complete ? R.string.backup_result_title : R.string.backup_attention_title)
+                    .setMessage(message).setPositiveButton(android.R.string.ok, null).show();
+            render(screen);
+        });
+    }
+
+    private void showCloudBackups(String beforeTime, String beforeId) {
+        AlertDialog loading = new AlertDialog.Builder(this).setTitle(R.string.backup_restore_action)
+                .setMessage(R.string.backup_loading_history).setNegativeButton(android.R.string.cancel, null).create();
+        loading.show();
+        backupManager.list(beforeTime, beforeId, (rows, error) -> runOnUiThread(() -> {
+            if (destroyed || !loading.isShowing()) return;
+            loading.dismiss();
+            if (!error.isEmpty()) { new AlertDialog.Builder(this).setTitle(R.string.backup_attention_title).setMessage(error).setPositiveButton(android.R.string.ok, null).show(); return; }
+            LinearLayout list = vertical(); list.setPadding(dp(18), dp(12), dp(18), dp(8));
+            if (rows.length() == 0) list.addView(text(getString(R.string.backup_no_history), 14, TEXT, Typeface.NORMAL));
+            AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle(R.string.backup_choose_copy);
+            ScrollView scroll = new ScrollView(this); scroll.addView(list); builder.setView(scroll).setNegativeButton(android.R.string.cancel, null);
+            AlertDialog choices = builder.create();
+            for (int i = 0; i < rows.length(); i++) {
+                org.json.JSONObject row = rows.optJSONObject(i); if (row == null) continue;
+                String id = row.optString("backup_id"), created = row.optString("created_at");
+                org.json.JSONObject counts = row.optJSONObject("counts");
+                int points = counts == null ? 0 : counts.optInt("points"), photos = counts == null ? 0 : counts.optInt("photos"), trips = counts == null ? 0 : counts.optInt("trips");
+                String date;
+                try { date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                        .format(new Date(java.time.OffsetDateTime.parse(created).toInstant().toEpochMilli())); }
+                catch (Exception invalidTime) { date = getString(R.string.backup_saved_copy); }
+                String summary = getString(R.string.backup_counts,
+                        getResources().getQuantityString(R.plurals.backup_point_count, points, points),
+                        getResources().getQuantityString(R.plurals.backup_photo_count, photos, photos),
+                        getResources().getQuantityString(R.plurals.backup_trip_count, trips, trips));
+                String label = getString(R.string.backup_copy_label, date, row.optString("device_label", getString(R.string.backup_other_phone)), summary);
+                Button choose = smallButton(label); choose.setAllCaps(false); choose.setSingleLine(false); choose.setMinHeight(dp(80));
+                list.addView(choose, matchWrap());
+                choose.setOnClickListener(v -> {
+                    choices.dismiss();
+                    new AlertDialog.Builder(this).setTitle(R.string.backup_restore_confirm_title)
+                            .setMessage(getString(R.string.backup_restore_confirm, label))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.backup_restore_confirm_action, (d, w) -> backupManager.restore(id, backupResult())).show();
+                });
+            }
+            if (rows.length() == 30) {
+                org.json.JSONObject last = rows.optJSONObject(rows.length() - 1);
+                if (last != null) {
+                    Button older = smallButton(getString(R.string.backup_older_copies)); list.addView(older, matchWrap());
+                    older.setOnClickListener(v -> { choices.dismiss(); showCloudBackups(last.optString("created_at"), last.optString("backup_id")); });
+                }
+            }
+            choices.show();
+        }));
+    }
+
     private void deletePoint(SavedPoint point) {
         String requestedScreen = screen;
         syncQueue.delete(point, (deleted, message) -> runOnUiThread(() -> {
             if (destroyed) return;
             if (deleted) {
                 if (selectedMapPointId == point.id) selectedMapPointId = -1L;
-                cloudSyncStatus = getString(R.string.data_deleted_local);
+                cloudSyncStatus = message;
             }
             Toast.makeText(this, message, Toast.LENGTH_LONG).show();
             if ("map".equals(screen)) updateField(); else if (screen.equals(requestedScreen)) render(screen);
@@ -4166,7 +4162,7 @@ public final class MainActivity extends Activity implements
     }
 
     private SavedPoint selectedMapPoint() {
-        if (selectedMapPointId < 0) return null;
+        if (selectedMapPointId < 0) { return null; }
         for (SavedPoint point : pointStore.all()) {
             if (point.id == selectedMapPointId) return point;
         }
@@ -4191,6 +4187,7 @@ public final class MainActivity extends Activity implements
     }
 
     private void recoverStaleSyncStates(List<SavedPoint> points) {
+        if (CloudDataPolicy.isLocalOnlyBeta()) return;
         long now = System.currentTimeMillis();
         for (SavedPoint point : points) {
             if (!SYNC_SYNCING.equals(syncPrefs.getString(syncKey(point.id, "state"), ""))) continue;
@@ -4240,21 +4237,13 @@ public final class MainActivity extends Activity implements
 
     @Override public void onLocation(Location location) {
         runOnUiThread(() -> {
-            boolean firstLocation = lastLocation == null;
             lastLocation = location;
+            hazardAlerts.onLocation(location);
             if (trackStore.isActive() && !FiskentraFlicService.isRunning()) dataIo.execute(() -> trackStore.add(new Location(location)));
             if (activeMapView != null && !"tripSummary".equals(screen)) {
                 if (fieldPanel != null) updateField(); else activeMapView.setData(lastLocation, pointStore.all(), trackStore.points(), selectedMapPoint());
-            } else if ("map".equals(screen) && showingWeatherPage && !forecastLoading) {
-                if (weatherForecast != null && !forecastCovers(location)) {
-                    weatherForecast = null;
-                    forecastAttempted = false;
-                }
-                if (weatherForecast == null && !forecastAttempted) loadForecast(false);
-            } else if ("home".equals(screen)) {
-                if (weatherForecast == null && !forecastAttempted && !forecastLoading) loadForecast(false);
-                else if (firstLocation) render("home");
             }
+            if (isForecastScreen(screen)) updateVisibleForecast();
         });
     }
 
@@ -4393,7 +4382,7 @@ public final class MainActivity extends Activity implements
     private Button fieldAction(String title, String subtitle, int color) {
         Button action = new Button(this);
         action.setAllCaps(false);
-        action.setText(title + "\n" + subtitle);
+        action.setText(getString(R.string.ui_title_and_subtitle, title, subtitle));
         action.setTextColor(color);
         action.setTextSize(16);
         action.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
@@ -4544,7 +4533,7 @@ public final class MainActivity extends Activity implements
         if (POINT_TYPE_TACKLE_CHANGE.equals(type)) return "T";
         if ("Sighting".equals(type)) return "S";
         if ("Camp".equals(type)) return "P";
-        if ("Hazard".equals(type)) return "!";
+        if ("Hazard".equals(type)) { return "!"; }
         if ("Map".equals(type)) return "M";
         return "?";
     }
@@ -4634,6 +4623,11 @@ public final class MainActivity extends Activity implements
     }
 
     private String formatTemperatureRange(double minCelsius, double maxCelsius) {
+        if (!Double.isFinite(minCelsius) || !Double.isFinite(maxCelsius)) {
+            if (Double.isFinite(minCelsius)) return "Low " + formatTemperature(minCelsius);
+            if (Double.isFinite(maxCelsius)) return "High " + formatTemperature(maxCelsius);
+            return "—";
+        }
         boolean imperial = userPreferences.usesImperialUnits();
         double min = imperial ? minCelsius * 9d / 5d + 32d : minCelsius;
         double max = imperial ? maxCelsius * 9d / 5d + 32d : maxCelsius;
@@ -4641,6 +4635,7 @@ public final class MainActivity extends Activity implements
     }
 
     private String formatWind(double kmh) {
+        if (!Double.isFinite(kmh) || kmh < 0) return "—";
         if (userPreferences.usesImperialUnits()) {
             return Math.round(kmh * 0.6213711922d) + " mph";
         }
@@ -4648,6 +4643,7 @@ public final class MainActivity extends Activity implements
     }
 
     private String formatPrecipitation(double millimetres) {
+        if (!Double.isFinite(millimetres) || millimetres < 0) return "—";
         if (userPreferences.usesImperialUnits()) {
             return String.format(Locale.US, "%.2f in", millimetres / 25.4d);
         }
@@ -4693,7 +4689,7 @@ public final class MainActivity extends Activity implements
         if (separator >= 0 && isoTime.length() >= separator + 6) {
             return isoTime.substring(separator + 1, separator + 6);
         }
-        return isoTime;
+        return "—";
     }
 
     private boolean forecastCovers(Location location) {
@@ -4701,7 +4697,7 @@ public final class MainActivity extends Activity implements
         float[] distance = new float[1];
         Location.distanceBetween(location.getLatitude(), location.getLongitude(),
                 weatherForecast.latitude, weatherForecast.longitude, distance);
-        return distance[0] <= 10_000f;
+        return distance[0] <= WeatherClient.FORECAST_CACHE_MAX_DISTANCE_METERS;
     }
 
     private static String formatTime(long time) {

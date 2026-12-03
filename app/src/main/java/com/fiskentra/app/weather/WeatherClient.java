@@ -7,10 +7,9 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 
 import com.fiskentra.app.model.WeatherSnapshot;
-import com.fiskentra.app.model.ForecastDay;
 import com.fiskentra.app.model.WeatherForecast;
+import com.fiskentra.app.model.WindLayerPolicy;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -19,7 +18,6 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
-import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -41,8 +39,8 @@ public final class WeatherClient {
     private static final String KEY_FORECAST = "forecast";
     private static final long CACHE_MAX_AGE_MS = 15L * 60L * 1_000L;
     private static final float CACHE_MAX_DISTANCE_METERS = 5_000f;
-    private static final long FORECAST_CACHE_MAX_AGE_MS = 30L * 60L * 1_000L;
-    private static final float FORECAST_CACHE_MAX_DISTANCE_METERS = 10_000f;
+    public static final long FORECAST_CACHE_MAX_AGE_MS = 30L * 60L * 1_000L;
+    public static final float FORECAST_CACHE_MAX_DISTANCE_METERS = 10_000f;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final ConnectivityManager connectivityManager;
@@ -61,7 +59,7 @@ public final class WeatherClient {
             listener.onResult(cached, "Weather loaded from recent cache");
             return;
         }
-        if (!hasValidatedInternet()) {
+        if (!hasInternetRoute()) {
             listener.onResult(null, "Weather unavailable offline");
             return;
         }
@@ -91,28 +89,15 @@ public final class WeatherClient {
                 connection.setRequestProperty("User-Agent", "Fiskentra-Android/0.8");
                 int status = connection.getResponseCode();
                 if (status < 200 || status >= 300) {
-                    listener.onResult(null, "Open-Meteo HTTP " + status);
+                    listener.onResult(null, "Weather: Open-Meteo HTTP " + status);
                     return;
                 }
                 JSONObject root = new JSONObject(read(connection.getInputStream()));
-                JSONObject current = root.getJSONObject("current");
-                long observedAt = current.optLong("time", System.currentTimeMillis() / 1_000L) * 1_000L;
-                WeatherSnapshot weather = new WeatherSnapshot(
-                        observedAt,
-                        current.getDouble("temperature_2m"),
-                        current.getDouble("apparent_temperature"),
-                        current.getInt("relative_humidity_2m"),
-                        current.getDouble("precipitation"),
-                        current.getDouble("pressure_msl"),
-                        current.getDouble("wind_speed_10m"),
-                        current.getInt("wind_direction_10m"),
-                        current.getInt("weather_code"),
-                        root.optString("timezone", ""),
-                        WeatherSnapshot.PROVIDER_OPEN_METEO);
+                WeatherSnapshot weather = OpenMeteoForecast.current(root);
                 cache(latitude, longitude, weather);
                 listener.onResult(weather, "Weather added from Open-Meteo");
             } catch (Exception error) {
-                listener.onResult(null, "Weather service unavailable");
+                listener.onResult(null, failureMessage(error));
             } finally {
                 if (connection != null) connection.disconnect();
             }
@@ -121,15 +106,19 @@ public final class WeatherClient {
 
     public void fetchForecast(double latitude, double longitude, boolean forceRefresh,
             ForecastListener listener) {
+        if (!validCoordinate(latitude, longitude)) {
+            listener.onResult(null, "Forecast location unavailable");
+            return;
+        }
+        if (!hasInternetRoute()) {
+            WeatherForecast saved = cachedForecast(latitude, longitude, Long.MAX_VALUE);
+            listener.onResult(saved, saved == null
+                    ? "Forecast unavailable offline" : "Offline · showing saved forecast");
+            return;
+        }
         WeatherForecast cached = forceRefresh ? null : cachedForecast(latitude, longitude);
         if (cached != null) {
             listener.onResult(cached, "Forecast loaded from recent cache");
-            return;
-        }
-        if (!hasValidatedInternet()) {
-            WeatherForecast stale = cachedForecast(latitude, longitude, Long.MAX_VALUE);
-            listener.onResult(stale, stale == null
-                    ? "Forecast unavailable offline" : "Offline · showing saved forecast");
             return;
         }
 
@@ -148,11 +137,12 @@ public final class WeatherClient {
                                 + "?latitude=%.6f&longitude=%.6f"
                                 + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,"
                                 + "precipitation,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m"
+                                + "&hourly=temperature_2m,weather_code,precipitation_probability,wind_speed_10m,pressure_msl"
                                 + "&daily=weather_code,temperature_2m_max,temperature_2m_min,"
                                 + "precipitation_probability_max,precipitation_sum,wind_speed_10m_max,"
                                 + "wind_direction_10m_dominant,sunrise,sunset"
                                 + "&temperature_unit=celsius&wind_speed_unit=kmh&precipitation_unit=mm"
-                                + "&timezone=auto&forecast_days=7",
+                                + "&timeformat=unixtime&timezone=auto&forecast_days=7&forecast_hours=24&past_hours=1",
                         latitude, longitude);
                 connection = (HttpURLConnection) new URL(endpoint).openConnection();
                 connection.setRequestMethod("GET");
@@ -162,62 +152,67 @@ public final class WeatherClient {
                 connection.setRequestProperty("User-Agent", "Fiskentra-Android/0.8");
                 int status = connection.getResponseCode();
                 if (status < 200 || status >= 300) {
-                    listener.onResult(null, "Open-Meteo HTTP " + status);
+                    forecastFailed(latitude, longitude, listener, "Open-Meteo HTTP " + status);
                     return;
                 }
                 JSONObject root = new JSONObject(read(connection.getInputStream()));
-                String timezone = root.optString("timezone", "");
-                JSONObject current = root.getJSONObject("current");
-                WeatherSnapshot currentWeather = new WeatherSnapshot(
-                        System.currentTimeMillis(),
-                        current.getDouble("temperature_2m"),
-                        current.getDouble("apparent_temperature"),
-                        current.getInt("relative_humidity_2m"),
-                        current.getDouble("precipitation"),
-                        current.getDouble("pressure_msl"),
-                        current.getDouble("wind_speed_10m"),
-                        current.getInt("wind_direction_10m"),
-                        current.getInt("weather_code"),
-                        timezone,
-                        WeatherSnapshot.PROVIDER_OPEN_METEO);
-
-                JSONObject daily = root.getJSONObject("daily");
-                JSONArray dates = daily.getJSONArray("time");
-                JSONArray codes = daily.getJSONArray("weather_code");
-                JSONArray minimums = daily.getJSONArray("temperature_2m_min");
-                JSONArray maximums = daily.getJSONArray("temperature_2m_max");
-                JSONArray rainChances = daily.getJSONArray("precipitation_probability_max");
-                JSONArray rainAmounts = daily.getJSONArray("precipitation_sum");
-                JSONArray winds = daily.getJSONArray("wind_speed_10m_max");
-                JSONArray windDirections = daily.getJSONArray("wind_direction_10m_dominant");
-                JSONArray sunrises = daily.getJSONArray("sunrise");
-                JSONArray sunsets = daily.getJSONArray("sunset");
-                ArrayList<ForecastDay> days = new ArrayList<>();
-                for (int i = 0; i < dates.length(); i++) {
-                    days.add(new ForecastDay(
-                            dates.getString(i), codes.optInt(i, -1), minimums.optDouble(i, 0d),
-                            maximums.optDouble(i, 0d), rainChances.optInt(i, 0),
-                            rainAmounts.optDouble(i, 0d), winds.optDouble(i, 0d),
-                            windDirections.optInt(i, 0), sunrises.optString(i, ""),
-                            sunsets.optString(i, "")));
-                }
-                WeatherForecast forecast = new WeatherForecast(
-                        System.currentTimeMillis(), latitude, longitude, timezone, currentWeather, days);
+                WeatherForecast forecast = OpenMeteoForecast.parse(root, latitude, longitude,
+                        System.currentTimeMillis());
                 cacheForecast(forecast);
-                cache(latitude, longitude, currentWeather);
-                listener.onResult(forecast, "7-day forecast updated");
+                if (forecast.current != null) cache(latitude, longitude, forecast.current);
+                listener.onResult(forecast, "Forecast updated");
             } catch (Exception error) {
-                WeatherForecast stale = cachedForecast(latitude, longitude, Long.MAX_VALUE);
-                listener.onResult(stale, stale == null
-                        ? "Weather service unavailable" : "Update failed · showing saved forecast");
+                forecastFailed(latitude, longitude, listener, failureMessage(error));
             } finally {
                 if (connection != null) connection.disconnect();
             }
         });
     }
 
+    private void forecastFailed(double latitude, double longitude, ForecastListener listener,
+            String message) {
+        WeatherForecast saved = cachedForecast(latitude, longitude, Long.MAX_VALUE);
+        listener.onResult(saved, saved == null ? message : "Update failed · showing saved forecast");
+    }
+
     public void close() {
         executor.shutdownNow();
+    }
+
+    /** Saved wind may outlive the normal current-weather cache, but keeps its observation time/place. */
+    public static final class CachedWind {
+        public final WeatherSnapshot weather;
+        public final double latitude, longitude;
+
+        private CachedWind(WeatherSnapshot weather, double latitude, double longitude) {
+            this.weather = weather; this.latitude = latitude; this.longitude = longitude;
+        }
+    }
+
+    /** Read-only fallback for the map layer; never refreshes cache age or bypasses fetch freshness. */
+    public CachedWind cachedWind(double latitude, double longitude) {
+        try {
+            double savedLatitude = Double.longBitsToDouble(prefs.getLong(KEY_LATITUDE, Double.doubleToLongBits(Double.NaN)));
+            double savedLongitude = Double.longBitsToDouble(prefs.getLong(KEY_LONGITUDE, Double.doubleToLongBits(Double.NaN)));
+            if (!validCoordinate(latitude, longitude) || !validCoordinate(savedLatitude, savedLongitude)) return null;
+            JSONObject stored = new JSONObject(prefs.getString(KEY_WEATHER, ""));
+            // Generic snapshots allow missing wind fields; this layer must not turn missing data into calm wind.
+            if (!WindLayerPolicy.usable(stored.getLong("observed_at"), stored.getDouble("wind_speed_kmh"),
+                    stored.getInt("wind_direction_degrees"), System.currentTimeMillis())) return null;
+            WeatherSnapshot saved = WeatherSnapshot.fromJson(stored);
+            if (saved == null) return null;
+            float[] distance = new float[1];
+            android.location.Location.distanceBetween(latitude, longitude, savedLatitude, savedLongitude, distance);
+            return Float.isFinite(distance[0]) && distance[0] <= CACHE_MAX_DISTANCE_METERS
+                    ? new CachedWind(saved, savedLatitude, savedLongitude) : null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static boolean validCoordinate(double latitude, double longitude) {
+        return Double.isFinite(latitude) && Double.isFinite(longitude)
+                && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
     }
 
     private WeatherSnapshot cached(double latitude, double longitude) {
@@ -249,13 +244,28 @@ public final class WeatherClient {
     }
 
     private WeatherForecast cachedForecast(double latitude, double longitude) {
-        return cachedForecast(latitude, longitude, FORECAST_CACHE_MAX_AGE_MS);
+        WeatherForecast forecast = cachedForecast(latitude, longitude, FORECAST_CACHE_MAX_AGE_MS);
+        // On upgrade a fresh legacy cache can supply days offline and still acquire its first hours online.
+        return forecast != null && !forecast.hours.isEmpty() ? forecast : null;
+    }
+
+    /** Last saved forecast, with its original location and retrieval time for display before a GPS fix. */
+    public WeatherForecast lastSavedForecast() {
+        try {
+            WeatherForecast forecast = WeatherForecast.fromJson(new JSONObject(prefs.getString(KEY_FORECAST, "")));
+            if (forecast == null || !validCoordinate(forecast.latitude, forecast.longitude)
+                    || forecast.fetchedAt <= 0 || forecast.fetchedAt > System.currentTimeMillis()
+                    || (forecast.current == null && forecast.days.isEmpty() && forecast.hours.isEmpty()))
+                return null;
+            return forecast;
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private WeatherForecast cachedForecast(double latitude, double longitude, long maxAgeMs) {
         try {
-            WeatherForecast forecast = WeatherForecast.fromJson(
-                    new JSONObject(prefs.getString(KEY_FORECAST, "")));
+            WeatherForecast forecast = lastSavedForecast();
             if (forecast == null || System.currentTimeMillis() - forecast.fetchedAt > maxAgeMs) return null;
             float[] distance = new float[1];
             android.location.Location.distanceBetween(latitude, longitude,
@@ -272,14 +282,31 @@ public final class WeatherClient {
         } catch (Exception ignored) { }
     }
 
-    private boolean hasValidatedInternet() {
+    /**
+     * Any network that claims internet may reach Open-Meteo. NET_CAPABILITY_VALIDATED is not
+     * required: VPNs, Private DNS, ad blockers and some vendor builds never mark a working network
+     * as validated, which previously blocked weather and wind on those phones without a request.
+     */
+    private boolean hasInternetRoute() {
         if (connectivityManager == null) return false;
         Network network = connectivityManager.getActiveNetwork();
         if (network == null) return false;
         NetworkCapabilities capabilities = connectivityManager.getNetworkCapabilities(network);
         return capabilities != null
-                && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+                && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    }
+
+    /** Short, user-visible reason so a failing phone can be diagnosed from the map. */
+    static String failureMessage(Exception error) {
+        try { android.util.Log.w("FiskentraWeather", "Open-Meteo request failed", error); }
+        catch (RuntimeException ignored) { }
+        if (error instanceof java.net.UnknownHostException) return "Weather: DNS lookup failed";
+        if (error instanceof java.net.SocketTimeoutException) return "Weather: connection timed out";
+        if (error instanceof javax.net.ssl.SSLException)
+            return "Weather: secure connection failed. Check date & time";
+        if (error instanceof org.json.JSONException) return "Weather: unexpected response";
+        if (error instanceof java.io.IOException) return "Weather: connection failed";
+        return "Weather service unavailable";
     }
 
     private static String read(InputStream input) throws Exception {

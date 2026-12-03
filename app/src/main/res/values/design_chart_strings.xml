@@ -1,0 +1,4 @@
+<resources>
+    <string name="catch_released">Released</string>
+    <string name="forecast_wind_empty">No wind forecast available</string>
+</resources>

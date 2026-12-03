@@ -1,6 +1,7 @@
 param([Parameter(Mandatory=$true)][string]$Serial)
 $ErrorActionPreference='Stop'
-$adb=Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
+. (Join-Path (Split-Path $PSScriptRoot -Parent) 'scripts\Android-Environment.ps1')
+$adb=Resolve-FiskentraAdb ''
 function Read-Ui {
     $xmlText=(& $adb -s $Serial shell 'uiautomator dump /sdcard/fiskentra-smoke.xml >/dev/null && cat /sdcard/fiskentra-smoke.xml' | Out-String)
     if($LASTEXITCODE -ne 0 -or $xmlText -notmatch '<hierarchy'){throw 'Current UI unavailable'}
@@ -32,7 +33,7 @@ foreach($label in @('Saved','Journal','Devices','Forecast / Map')){
     Tap-Node $tree $label
     $tree=Read-Ui
     if(-not ($tree.SelectNodes('//node') | Where-Object {$_.package -eq 'com.fiskentra.app'})){throw "Navigation failed: $label"}
-    $expected=switch($label){'Saved' {'Cloud synced|Local changes queued'} 'Journal' {'^Fishing journal$'} 'Devices' {'^Flic 2 button mapping$'} 'Forecast / Map' {'^Bite forecast$'}}
+    $expected=switch($label){'Saved' {'Cloud synced|Local changes queued'} 'Journal' {'^Fishing journal$'} 'Devices' {'^Flic 2 button mapping$'} 'Forecast / Map' {'^Hourly weather$'}}
     if(-not ($tree.SelectNodes('//node') | Where-Object {$_.text -match $expected})){throw "Destination not confirmed: $label"}
     if($label -eq 'Saved'){$tree.SelectNodes('//node') | Where-Object {$_.text -match '^\d+ moments$'} | ForEach-Object {"Saved records visible: $($_.text)"}}
     "Navigation responsive: $label"

@@ -13,14 +13,23 @@ import android.location.Location;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.text.method.LinkMovementMethod;
+import android.text.util.Linkify;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.*;
 import com.fiskentra.app.R;
 import com.fiskentra.app.model.*;
 import com.fiskentra.app.weather.FishingAdvisor;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 
 /** Native, reference-led presentation. Persistence and integrations remain in the host. */
@@ -37,10 +46,12 @@ public final class DesignScreens {
         public List<FishingDay> days = Collections.emptyList();
         public List<double[]> tripTrack = Collections.emptyList();
         public WeatherForecast forecast;
+        public String forecastStatus = "";
+        public boolean forecastLoading;
         public Location location;
         public SavedPoint selected;
         public String species = "Pike", device = "Flic 2", status = "", authMode = "landing";
-        public String email = "", name = "", authStatus = "", mapStyle = "outdoor-v4";
+        public String email = "", name = "", authStatus = "", cloudStatus = "", mapStyle = MapTilerMapView.STYLE_OUTDOOR;
         public boolean connected, bluetooth, gps, gpsEnabled, notifications, active, paused, signedIn, busy, authError, imperial;
         public boolean singleTest, doubleTest, holdTest;
         public boolean offlineDownloading, offlineComplete, offlineAvailable, offlineChecked;
@@ -54,6 +65,7 @@ public final class DesignScreens {
         void go(String screen);
         void command(String action);
         void species(String species);
+        default void fishPickerClosed() { }
         MapTilerMapView map();
         void point(SavedPoint point, String action);
         void trip(FishingDay day);
@@ -71,6 +83,9 @@ public final class DesignScreens {
     private String route = "home", savedFilter = "All", savedQuery = "", journalFilter = "All";
     private boolean journalFeed, showPoints = true, showTrack = true;
     private int offlineRadiusKm = 5;
+    private int forecastHourRange;
+    private View fishFilterButton;
+    private ListPopupWindow fishPopup;
     private final Calendar month = Calendar.getInstance(Locale.US);
     private long selectedDay = 0;
     private SavedPoint editing;
@@ -83,8 +98,11 @@ public final class DesignScreens {
     }
     public void edit(SavedPoint p) { editing = p; }
     public View create(String screen) {
-        s = host.read(); route = screen;
-        switch (screen) {
+        dismissFishPicker();
+        fishFilterButton = null;
+        s = host.read();
+        route = "species".equals(screen) ? "home" : screen;
+        switch (route) {
             case "map": return mapScreen(false, false);
             case "mapTools": return mapScreen(true, false);
             case "offlineMaps": return offlineMaps();
@@ -92,8 +110,7 @@ public final class DesignScreens {
             case "log": return journal();
             case "saved": return saved();
             case "device": return devices();
-            case "forecastDetail": return forecast(true);
-            case "species": return species();
+            case "forecastDetail": return detailedForecast();
             case "tripSetup": return tripSetup();
             case "tripSummary": return summary();
             case "pointEdit": return pointEditor();
@@ -145,12 +162,29 @@ public final class DesignScreens {
             brand.setContentDescription("Fiskentra home"); brand.setOnClickListener(v -> host.go("home"));
             bar.addView(brand, new LinearLayout.LayoutParams(dp(110), dp(36)));
         }
-        TextView location = text(route.equals("tripSummary")?(s.tripStarted==0?"No recorded trip":"Trip · "+date(s.tripStarted,"MMM d")):"Current location", 13, INK, false);
+        String locationLabel = "Current location";
+        if (route.equals("tripSummary")) {
+            locationLabel = s.tripStarted == 0 ? "No recorded trip" : "Trip · " + date(s.tripStarted, "MMM d");
+        } else if (isWeatherRoute()) {
+            if (s.forecast != null) {
+                locationLabel = s.gps && s.gpsEnabled && s.location != null ? "Current location" : "Saved location";
+            }
+            else if (!s.gps || !s.gpsEnabled || s.location == null) locationLabel = "Location needed";
+        }
+        TextView location = text(locationLabel, 13, INK, false);
         location.setGravity(Gravity.CENTER); location.setMaxLines(1);
         location.setOnClickListener(v -> host.go("map"));
         bar.addView(location, new LinearLayout.LayoutParams(0, -1, 1));
-        bar.addView(iconButton(R.drawable.ic_refresh, "Refresh weather", () -> host.command("refresh")));
+        View refresh = iconButton(R.drawable.ic_refresh, "Refresh weather", () -> host.command("refresh"));
+        refresh.setEnabled(!s.forecastLoading);
+        if (s.forecastLoading) refresh.setAlpha(0.45f);
+        bar.addView(refresh);
         bar.addView(iconButton(R.drawable.ic_search, "Search saved items", () -> host.go("saved")));
+        if (isWeatherRoute()) {
+            fishFilterButton = iconButton(R.drawable.ic_fish, "Filter fish", this::openForecastFishPicker);
+            fishFilterButton.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
+            bar.addView(fishFilterButton);
+        }
         return bar;
     }
     private View topTabs() {
@@ -169,85 +203,60 @@ public final class DesignScreens {
     }
     private LinearLayout scrollBody(LinearLayout root, int padding) {
         ScrollView scroll = new ScrollView(a); scroll.setFillViewport(true);
+        if (isWeatherRoute()) scroll.setTag("weatherScroll");
         LinearLayout body = col(); body.setPadding(dp(padding), dp(8), dp(padding), dp(12));
         scroll.addView(body); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); return body;
     }
-    private View forecast(boolean detailed) {
-        if (detailed) return detailedForecast();
-        LinearLayout root = base(detailed, !detailed), body = scrollBody(root, 10);
-        WeatherSnapshot now = s.forecast == null ? null : s.forecast.current;
-        LinearLayout hero = panel(8), title = row(); title.setGravity(Gravity.CENTER_VERTICAL);
-        title.addView(icon(R.drawable.ic_fish, LIME, 40));
-        LinearLayout fish = col(); fish.setPadding(dp(8), 0, 0, 0);
-        fish.addView(text(s.species + "     " + bite(0), 18, INK, true));
-        fish.addView(text(assessmentText(0), 12, MUTED, false));
-        title.addView(fish, new LinearLayout.LayoutParams(0, -2, 1));
-        title.addView(text(now == null ? "—" : temperature(now.temperatureC), 23, INK, false));
-        title.addView(icon(weatherIcon(now == null ? -1 : now.weatherCode), AMBER, 28)); hero.addView(title);
-        hero.setOnClickListener(v -> host.go("species")); body.addView(hero, gap(8));
-        LinearLayout metrics = row();
-        metrics.addView(metric(R.drawable.ic_gauge, "Pressure", now == null ? "—" : Math.round(now.pressureHpa) + " hPa"), weight());
-        metrics.addView(metric(R.drawable.ic_wind, "Wind", now == null ? "—" : now.windDirection() + " " + Math.round(now.windSpeedKmh) + " km/h"), weight());
-        metrics.addView(metric(R.drawable.ic_droplet, "Humidity", now == null ? "—" : now.humidityPercent + "%"), weight());
-        metrics.addView(metric(R.drawable.ic_moon, "Moon", "Not available"), weight()); body.addView(metrics, gap(8));
-        section(body, detailed ? "Bite activity" : "Bite forecast", "Next 5 days");
-        body.addView(new ForecastChart(), new LinearLayout.LayoutParams(-1, dp(detailed ? 132 : 85)));
-        section(body, "Weather outlook", s.forecast == null ? "Waiting for GPS" : "Open-Meteo");
-        body.addView(dailyStrip(), gap(8));
-        LinearLayout connectivity = row();
-        connectivity.addView(tinyStatus(R.drawable.ic_bluetooth, s.connected ? "Flic 2 connected" : "Flic 2 offline", s.connected ? BLUE : MUTED), weight());
-        connectivity.addView(tinyStatus(R.drawable.ic_map_pin, gps(), MUTED), weight());
-        connectivity.addView(tinyStatus(R.drawable.ic_download, "Local capture", BLUE), weight()); body.addView(connectivity, gap(9));
-        section(body, detailed ? "Factors" : "Fishing conditions", "Weather estimate");
-        LinearLayout factors = panel(8);
-        factors.addView(infoRow(R.drawable.ic_temperature, "Air temperature", now == null ? "Not loaded" : temperature(now.temperatureC), null));
-        factors.addView(infoRow(R.drawable.ic_wind, "Wind", now == null ? "Not loaded" : now.windDirection() + " " + Math.round(now.windSpeedKmh) + " km/h", null));
-        factors.addView(infoRow(R.drawable.ic_cloud_rain, "Precipitation", now == null ? "Not loaded" : String.format(Locale.US, "%.1f mm", now.precipitationMm), null));
-        factors.addView(text("Weather-based estimate, not a catch guarantee. Hourly bite windows and water temperature are not available yet.", 12, MUTED, false));
-        body.addView(factors, gap(8));
-        if (s.forecast == null) body.addView(button("LOAD FORECAST", R.drawable.ic_refresh, true, () -> host.command("refresh")), gap(8));
-        else body.addView(text("Updated " + date(s.forecast.fetchedAt, "HH:mm") + " · " + s.forecast.timezone, 11, MUTED, false), gap(8));
-        LinearLayout actions = row();
-        actions.addView(button(detailed ? "SPECIES" : "DETAILED FORECAST", R.drawable.ic_fish, false, () -> host.go(detailed ? "species" : "forecastDetail")), weight());
-        body.addView(actions, gap(8));
-        body.addView(button("START TRIP", R.drawable.ic_navigation, true, () -> host.go("tripSetup")), gap(0));
-        return root;
+    private boolean isWeatherRoute() {
+        return route.equals("home") || route.equals("forecastDetail");
     }
+
     private View detailedForecast() {
         LinearLayout root=base(true,false),body=scrollBody(root,10);
         LinearLayout heading=panel(5),range=row();range.setGravity(Gravity.CENTER_VERTICAL);
         range.addView(icon(R.drawable.ic_fish,LIME,26));
-        TextView name=text(s.species,17,INK,true);name.setPadding(dp(6),0,dp(6),0);name.setOnClickListener(v->host.go("species"));range.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-        for(String label:new String[]{"3 hours","24 hours","5 days"}){
-            View choice=chip(label,label.equals("5 days"),()->{if(label.equals("5 days"))message("Daily outlook",assessmentText(0));else soon("Hourly fishing outlook");});
-            range.addView(choice,new LinearLayout.LayoutParams(dp(58),dp(34)));
+        TextView name=text(s.species,17,INK,true);name.setPadding(dp(6),0,dp(6),0);name.setOnClickListener(v->openForecastFishPicker());range.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        for (int hours : new int[]{3, 24, 0}) {
+            String label = hours == 0 ? "5 days" : hours + " hours";
+            View choice = chip(label, forecastHourRange == hours, () -> {
+                forecastHourRange = hours;
+                host.go("forecastDetail");
+            });
+            choice.setSelected(forecastHourRange == hours);
+            range.addView(choice, new LinearLayout.LayoutParams(dp(58), dp(34)));
         }
         heading.addView(range);body.addView(heading,gap(8));
-        section(body,"Bite activity (5 days)","Weather estimate");
-        body.addView(new ForecastChart(),new LinearLayout.LayoutParams(-1,dp(110)));
-        LinearLayout scores=row();for(int i=0;i<5;i++){LinearLayout scoreCell=col();scoreCell.setGravity(Gravity.CENTER);scoreCell.addView(icon(R.drawable.ic_fish,scoreColor(score(i)),24));scores.addView(scoreCell,weight());}body.addView(scores,gap(10));
-        section(body,"Weather by hour","Coming soon");
-        LinearLayout hourly=row();
-        for(String time:new String[]{"09:00","12:00","15:00","18:00","21:00","00:00"}){
-            LinearLayout cell=col();cell.setGravity(Gravity.CENTER);cell.addView(text(time,11,BLUE,false));cell.addView(icon(R.drawable.ic_cloud,MUTED,26));cell.addView(text("—",16,MUTED,false));
-            for(int id:new int[]{R.drawable.ic_wind,R.drawable.ic_droplet,R.drawable.ic_gauge}){LinearLayout value=row();value.setGravity(Gravity.CENTER);value.addView(icon(id,MUTED,15));value.addView(text(" —",11,MUTED,false));cell.addView(value,gap(3));}
-            hourly.addView(cell,weight());
+        addWindChart(body, true);
+        section(body, "Weather by hour", s.forecast == null ? "Not loaded" : weatherTime(System.currentTimeMillis(), "z"));
+        View hourly = hourlyStrip(true);
+        body.addView(hourly, gap(6));
+        String hourNote = hourly instanceof HorizontalScrollView
+                ? "Hourly pressure change · swipe for more hours"
+                : "Hourly pressure change · tap an hour for details";
+        if (s.forecast == null) {
+            hourNote = "Load the forecast to see hourly weather.";
+        } else if (s.forecast.upcomingHours(System.currentTimeMillis()).isEmpty()) {
+            hourNote = "No upcoming hours in the saved forecast.";
         }
-        body.addView(hourly,gap(6));body.addView(text("Hourly measurements are not available yet.",11,MUTED,false),gap(8));
-        section(body,"5-day forecast",s.forecast==null?"Not loaded":"Open-Meteo");body.addView(dailyStrip(),gap(10));
+        body.addView(text(hourNote, 11, MUTED, false), gap(8));
+        section(body, "7-day forecast", forecastCaption());
+        body.addView(dailyStrip(true), gap(10));
         WeatherSnapshot current=s.forecast==null?null:s.forecast.current;
-        section(body,"Factors",current==null?"Not loaded":"Current observations");
+        section(body,"Factors",current==null?"Not loaded":weatherTime(current.observedAt, "MMM d, HH:mm"));
         LinearLayout factors=row(),left=panel(5),right=panel(5);
-        left.addView(factor(R.drawable.ic_gauge,"Pressure",current==null?"Not loaded":Math.round(current.pressureHpa)+" hPa"));
-        left.addView(factor(R.drawable.ic_wind,"Wind",current==null?"Not loaded":current.windDirection()+" "+Math.round(current.windSpeedKmh)+" km/h"));
-        left.addView(factor(R.drawable.ic_cloud_rain,"Precipitation",current==null?"Not loaded":String.format(Locale.US,"%.1f mm",current.precipitationMm)));
+        left.addView(factor(R.drawable.ic_gauge,"Pressure",current==null?"Not loaded":pressure(current.pressureHpa)));
+        left.addView(factor(R.drawable.ic_wind,"Wind",current==null?"Not loaded":wind(current)));
+        left.addView(factor(R.drawable.ic_cloud_rain,"Precipitation",current==null?"Not loaded":rainAmount(current.precipitationMm)));
         left.addView(factor(R.drawable.ic_temperature,"Water temperature","Not measured"));
         right.addView(factor(R.drawable.ic_moon,"Moon","Coming soon"));right.addView(factor(R.drawable.ic_compass,"Geomagnetic activity","Coming soon"));
-        right.addView(factor(R.drawable.ic_waves,"Waves","Not measured"));right.addView(factor(R.drawable.ic_droplet,"Humidity",current==null?"Not loaded":current.humidityPercent+"%"));
+        right.addView(factor(R.drawable.ic_waves,"Waves","Not measured"));right.addView(factor(R.drawable.ic_droplet,"Humidity",current==null?"Not loaded":percent(current.humidityPercent)));
         factors.addView(left,weight());factors.addView(right,weight());body.addView(factors,gap(10));
-        body.addView(text("Daily scores use air weather, not measured fish activity. They are not a catch guarantee.",12,MUTED,false),gap(10));
-        if(s.forecast==null)body.addView(button("LOAD FORECAST",R.drawable.ic_refresh,true,()->host.command("refresh")),gap(8));
-        LinearLayout actions=row();actions.addView(button("CHANGE VIEW",0,false,()->host.go("home")),weight());actions.addView(button("DATA SOURCE",R.drawable.ic_help,false,()->message("Weather data",s.forecast==null?"Open-Meteo forecast has not been loaded. Connect to the internet and enable Location to load it.":"Open-Meteo\nUpdated "+date(s.forecast.fetchedAt,"MMM d, HH:mm")+"\n"+s.forecast.timezone+"\nPreviously loaded forecasts remain available offline.")),weight());body.addView(actions,gap(0));
+        body.addView(text(s.species + " · " + todayOutlook(), 12, MUTED, false), gap(10));
+        if (s.forecast == null) body.addView(forecastLoadAction(true), gap(8));
+        LinearLayout actions = row();
+        actions.addView(button("CHANGE VIEW", 0, false, () -> host.go("home")), weight());
+        actions.addView(button("DATA SOURCE", R.drawable.ic_help, false, this::showForecastSource), weight());
+        body.addView(actions, gap(0));
         return root;
     }
     private View factor(int id,String title,String value){
@@ -255,70 +264,345 @@ public final class DesignScreens {
     }
     private View today(){
         LinearLayout root=base(false,true),body=scrollBody(root,10);WeatherSnapshot now=s.forecast==null?null:s.forecast.current;
-        LinearLayout hero=panel(7),line=row();line.setGravity(Gravity.CENTER_VERTICAL);line.addView(icon(R.drawable.ic_fish,LIME,40));LinearLayout species=col();species.setPadding(dp(8),0,0,0);species.addView(text(s.species+"    "+bite(0),17,INK,false));species.addView(text(assessmentText(0),12,MUTED,false));line.addView(species,new LinearLayout.LayoutParams(0,-2,1));line.addView(text(now==null?"—":temperature(now.temperatureC),21,INK,false));line.addView(icon(weatherIcon(now==null?-1:now.weatherCode),AMBER,28));hero.addView(line);hero.setOnClickListener(v->host.go("species"));body.addView(hero,gap(6));
-        LinearLayout metrics=row();metrics.addView(metric(R.drawable.ic_gauge,"Pressure",now==null?"—":Math.round(now.pressureHpa)+" hPa"),weight());metrics.addView(metric(R.drawable.ic_wind,"Wind",now==null?"—":now.windDirection()+" "+Math.round(now.windSpeedKmh)+" km/h"),weight());metrics.addView(metric(R.drawable.ic_droplet,"Humidity",now==null?"—":now.humidityPercent+"%"),weight());metrics.addView(metric(R.drawable.ic_moon,"Moon","Coming soon"),weight());body.addView(metrics,gap(3));
-        section(body,"Bite forecast","Hourly · coming soon");LinearLayout hours=row();for(String hour:new String[]{"09:00","12:00","15:00","18:00"}){LinearLayout cell=col();cell.setGravity(Gravity.CENTER);cell.addView(text(hour,13,BLUE,false));cell.addView(icon(R.drawable.ic_cloud,MUTED,28));cell.addView(text("Not available",11,MUTED,false));hours.addView(cell,weight());}body.addView(hours,gap(10));
+        LinearLayout hero=panel(7),line=row();line.setGravity(Gravity.CENTER_VERTICAL);line.addView(icon(R.drawable.ic_fish,LIME,40));LinearLayout species=col();species.setPadding(dp(8),0,0,0);species.addView(text(s.species+" · Conditions guide",17,INK,false));species.addView(text(todayOutlook(),12,MUTED,false));line.addView(species,new LinearLayout.LayoutParams(0,-2,1));line.addView(text(now==null?"—":temperature(now.temperatureC),21,INK,false));line.addView(conditionIcon(now==null?-1:now.weatherCode,AMBER,28));hero.addView(line);hero.setOnClickListener(v->openForecastFishPicker());body.addView(hero,gap(6));
+        LinearLayout metrics=row();metrics.addView(metric(R.drawable.ic_gauge,"Pressure",now==null?"—":pressure(now.pressureHpa)),weight());metrics.addView(metric(R.drawable.ic_wind,"Wind",now==null?"—":wind(now)),weight());metrics.addView(metric(R.drawable.ic_droplet,"Humidity",now==null?"—":percent(now.humidityPercent)),weight());metrics.addView(metric(R.drawable.ic_moon,"Moon","Coming soon"),weight());body.addView(metrics,gap(3));
+        section(body, "Hourly weather", s.forecast == null ? "Not loaded" : "Tap an hour · " + weatherTime(System.currentTimeMillis(), "z"));
+        body.addView(hourlyStrip(false), gap(10));
         LinearLayout connection=row();connection.addView(tinyStatus(R.drawable.ic_bluetooth,s.connected?"Flic connected":"Flic offline",BLUE),weight());connection.addView(tinyStatus(R.drawable.ic_map_pin,gps(),MUTED),weight());connection.addView(tinyStatus(R.drawable.ic_download,"Local capture",BLUE),weight());body.addView(connection,gap(3));
-        section(body,"Bite activity","Next 5 days");body.addView(new ForecastChart(),new LinearLayout.LayoutParams(-1,dp(74)));section(body,"Next 5 days",s.forecast==null?"Forecast not loaded":"Open-Meteo");body.addView(dailyStrip(),gap(5));
-        if(s.forecast==null)body.addView(actionLink(R.drawable.ic_refresh,"LOAD FORECAST",BLUE,()->host.command("refresh")),gap(4));else body.addView(actionLink(R.drawable.ic_cloud_sun,"DETAILED FORECAST",BLUE,()->host.go("forecastDetail")),gap(4));
+        addWindChart(body, false);
+        section(body,"Next 5 days",forecastCaption());body.addView(dailyStrip(false),gap(5));
+        if(s.forecast==null)body.addView(forecastLoadAction(false),gap(4));else body.addView(actionLink(R.drawable.ic_cloud_sun,"DETAILED FORECAST",BLUE,()->host.go("forecastDetail")),gap(4));
         LinearLayout footer=col();footer.setPadding(dp(10),dp(6),dp(10),dp(8));footer.addView(button("START TRIP",R.drawable.ic_navigation,true,()->host.go("tripSetup")));root.addView(footer);
         SwipeSwitchLayout swipe=new SwipeSwitchLayout(a);swipe.configure(false,new SwipeSwitchLayout.Listener(){public void onSwipeLeft(){host.go("map");}public void onSwipeRight(){host.go("map");}});swipe.addView(root,new FrameLayout.LayoutParams(-1,-1));return swipe;
     }
-    private View dailyStrip() {
+    private View dailyStrip(boolean detailed) {
         LinearLayout days = row();
-        if (s.forecast == null || s.forecast.days.isEmpty()) {
-            TextView empty = text("Connect to load the forecast. Saved observations remain available offline.", 14, MUTED, false);
+        List<ForecastDay> upcoming = remainingForecastDays(detailed ? 7 : 5);
+        if (upcoming.isEmpty()) {
+            TextView empty = text(s.forecast == null ? "Load the forecast for this location." : "No upcoming days in the saved forecast.", 14, MUTED, false);
             empty.setPadding(dp(8), dp(20), dp(8), dp(20)); days.addView(empty); return days;
         }
-        for (int i = 0; i < Math.min(5, s.forecast.days.size()); i++) {
-            ForecastDay d = s.forecast.days.get(i); final int dayIndex = i;
+        for (int i = 0; i < Math.min(detailed ? 7 : 5, upcoming.size()); i++) {
+            ForecastDay d = upcoming.get(i);
             LinearLayout cell = col(); cell.setGravity(Gravity.CENTER); cell.setPadding(dp(2), dp(5), dp(2), dp(5));
             cell.addView(text(shortDate(d.date), 12, i == 0 ? BLUE : MUTED, false));
-            cell.addView(icon(weatherIcon(d.weatherCode), INK, 27));
+            cell.addView(conditionIcon(d.weatherCode, INK, 27));
             TextView temperatures=text(temperature(d.maxTemperatureC) + " / " + temperature(d.minTemperatureC),12,INK,false);
             temperatures.setSingleLine(true);temperatures.setGravity(Gravity.CENTER);
             temperatures.setAutoSizeTextTypeUniformWithConfiguration(10,15,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             cell.addView(temperatures,new LinearLayout.LayoutParams(-1,dp(19)));
-            cell.addView(text(bite(i), 12, scoreColor(score(i)), false));
-            cell.setOnClickListener(v -> message(shortDate(d.date), d.condition() + "\n" + assessmentText(dayIndex)));
+            hourValue(cell, R.drawable.ic_droplet, percent(d.precipitationProbabilityPercent));
+            cell.setContentDescription(shortDate(d.date) + ", " + weatherCondition(d.weatherCode)
+                    + ", high " + temperature(d.maxTemperatureC) + ", low " + temperature(d.minTemperatureC)
+                    + ", precipitation chance " + percent(d.precipitationProbabilityPercent));
+            cell.setOnClickListener(v -> showForecastDay(d));
             days.addView(cell, weight());
         }
-        return days;
+        return scrollColumns(days, 5);
     }
-    private View species() {
-        LinearLayout root = base(true, false), body = scrollBody(root, 12);
-        EditText search = field("Search species", "", false); body.addView(search, gap(12));
-        section(body, "Selected species", "");
-        LinearLayout selected = panel(10); selected.addView(infoRow(R.drawable.ic_fish, s.species, bite(0), null));
-        selected.addView(text(assessmentText(0), 13, MUTED, false)); body.addView(selected, gap(12));
-        section(body, "Other species", ""); LinearLayout choices = col(); body.addView(choices, gap(12));
-        Runnable fill = () -> { choices.removeAllViews(); LinearLayout line = row(); int count = 0;
-            for (String name : FishingAdvisor.SPECIES) if (!name.equals(s.species) && name.toLowerCase(Locale.US).contains(search.getText().toString().toLowerCase(Locale.US))) {
-                line.addView(button(name, R.drawable.ic_fish, false, () -> host.species(name)), weight());
-                if (++count % 3 == 0) { choices.addView(line, gap(4)); line = row(); }
-            } if (line.getChildCount() > 0) choices.addView(line, gap(4)); };
-        fill.run(); watch(search, fill);
-        LinearLayout details = panel(10); section(details, "Bite score " + bite(0), "");
-        details.addView(text(assessmentText(0), 15, INK, false));
-        section(details, "Recommendations", "Planning guide");
-        details.addView(infoRow(R.drawable.ic_droplet, "Depth", "Observe local conditions", null));
-        details.addView(infoRow(R.drawable.ic_fish_hook, "Lures", "Choose for species and water", null));
-        details.addView(infoRow(R.drawable.ic_waves, "Water conditions", "Not measured", null));
-        details.addView(text("The forecast uses air weather only. Depth, water temperature and hourly bite predictions are not measured by this version.", 13, MUTED, false)); body.addView(details, gap(14));
-        body.addView(button("ADD TO PLAN", R.drawable.ic_bookmark, true, () -> host.go("tripSetup")), gap(8));
-        body.addView(button("COMPARE SPECIES", R.drawable.ic_fish, false, () -> soon("Species comparison")), gap(0)); return root;
+    public void openForecastFishPicker() {
+        if (fishFilterButton != null) showFishPicker(fishFilterButton, s.species);
     }
+
+    public void dismissFishPicker() {
+        if (fishPopup != null) fishPopup.dismiss();
+    }
+
+    public boolean isFishPickerShowing() {
+        return fishPopup != null && fishPopup.isShowing();
+    }
+
+    public void showFishPicker(View anchor, String selected) {
+        if (isFishPickerShowing() || !anchor.isAttachedToWindow() || a.isFinishing() || a.isDestroyed()) return;
+        String[] names = FishingAdvisor.SPECIES.clone();
+        Arrays.sort(names, String.CASE_INSENSITIVE_ORDER);
+        ListPopupWindow popup = new ListPopupWindow(a);
+        fishPopup = popup;
+        popup.setAnchorView(anchor);
+        popup.setModal(true);
+        popup.setDropDownGravity(Gravity.END);
+        popup.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
+        int width = Math.round(anchor.getRootView().getWidth() * 0.76f);
+        popup.setWidth(Math.min(dp(360), width));
+        popup.setBackgroundDrawable(shape(PANEL, LINE, 6));
+        popup.setAdapter(new ArrayAdapter<String>(a, android.R.layout.simple_list_item_single_choice, names) {
+            @Override public View getView(int position, View recycled, ViewGroup parent) {
+                FishChoice choice = recycled != null ? (FishChoice) recycled : new FishChoice();
+                String fish = getItem(position);
+                choice.bind(fish, fish.equals(selected));
+                return choice;
+            }
+        });
+        popup.setOnItemClickListener((parent, item, position, id) -> {
+            String fish = names[position];
+            if (!fish.equals(selected)) host.species(fish);
+            popup.dismiss();
+        });
+        View.OnAttachStateChangeListener attachment = new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { }
+            @Override public void onViewDetachedFromWindow(View v) { popup.dismiss(); }
+        };
+        anchor.addOnAttachStateChangeListener(attachment);
+        popup.setOnDismissListener(() -> {
+            anchor.removeOnAttachStateChangeListener(attachment);
+            if (fishPopup == popup) {
+                fishPopup = null;
+                host.fishPickerClosed();
+            }
+        });
+        popup.show();
+        ListView list = popup.getListView();
+        list.setContentDescription("Fish species");
+        list.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
+        int current = Arrays.asList(names).indexOf(selected);
+        if (current >= 0) {
+            list.setItemChecked(current, true);
+            list.setSelection(current);
+        }
+    }
+
+    private final class FishChoice extends LinearLayout implements Checkable {
+        private final ImageView thumbnail;
+        private final TextView label;
+        private final ImageView check;
+        private boolean checked;
+
+        FishChoice() {
+            super(a);
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setMinimumHeight(dp(52));
+            setPadding(dp(10), dp(4), dp(10), dp(4));
+            thumbnail = new ImageView(a);
+            thumbnail.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            thumbnail.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(thumbnail, new LinearLayout.LayoutParams(dp(58), dp(40)));
+            label = text("", 16, INK, false);
+            label.setPadding(dp(10), 0, dp(6), 0);
+            label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+            check = icon(R.drawable.ic_check, BLUE, 18);
+            addView(check);
+        }
+
+        void bind(String name, boolean selected) {
+            thumbnail.setImageResource(fishThumbnail(name));
+            label.setText(name);
+            setContentDescription(name);
+            setChecked(selected);
+        }
+
+        @Override public boolean isChecked() { return checked; }
+
+        @Override public void setChecked(boolean value) {
+            checked = value;
+            check.setVisibility(value ? VISIBLE : INVISIBLE);
+            setBackgroundColor(value ? 0xff073049 : Color.TRANSPARENT);
+        }
+
+        @Override public void toggle() { setChecked(!checked); }
+
+        @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setClassName(CheckedTextView.class.getName());
+            info.setCheckable(true);
+            info.setChecked(checked);
+        }
+    }
+
+    private static int fishThumbnail(String name) {
+        switch (name) {
+            case "Asp": return R.drawable.fish_asp;
+            case "Atlantic cod": return R.drawable.fish_atlantic_cod;
+            case "Atlantic herring": return R.drawable.fish_atlantic_herring;
+            case "Atlantic mackerel": return R.drawable.fish_atlantic_mackerel;
+            case "Atlantic salmon": return R.drawable.fish_atlantic_salmon;
+            case "Barbel": return R.drawable.fish_barbel;
+            case "Burbot": return R.drawable.fish_burbot;
+            case "Carp": return R.drawable.fish_carp;
+            case "Chub": return R.drawable.fish_chub;
+            case "Common bream": return R.drawable.fish_common_bream;
+            case "Common dab": return R.drawable.fish_common_dab;
+            case "Common dace": return R.drawable.fish_common_dace;
+            case "Crucian carp": return R.drawable.fish_crucian_carp;
+            case "European flounder": return R.drawable.fish_european_flounder;
+            case "European grayling": return R.drawable.fish_european_grayling;
+            case "European plaice": return R.drawable.fish_european_plaice;
+            case "European seabass": return R.drawable.fish_european_seabass;
+            case "Garfish": return R.drawable.fish_garfish;
+            case "Perch": return R.drawable.fish_perch;
+            case "Pike": return R.drawable.fish_pike;
+            case "Pollack": return R.drawable.fish_pollack;
+            case "Roach": return R.drawable.fish_roach;
+            case "Rudd": return R.drawable.fish_rudd;
+            case "Sea trout": return R.drawable.fish_sea_trout;
+            case "Tench": return R.drawable.fish_tench;
+            case "Trout": return R.drawable.fish_trout;
+            case "Turbot": return R.drawable.fish_turbot;
+            case "Wels catfish": return R.drawable.fish_wels_catfish;
+            case "Zander": return R.drawable.fish_zander;
+            default: return R.drawable.ic_fish;
+        }
+    }
+    private void showForecastDay(ForecastDay day) {
+        StringBuilder details = new StringBuilder(weatherCondition(day.weatherCode));
+        details.append("\nLow ").append(temperature(day.minTemperatureC)).append(" · High ").append(temperature(day.maxTemperatureC));
+        details.append("\nPrecipitation ").append(percent(day.precipitationProbabilityPercent)).append(" · ").append(rainAmount(day.precipitationMm));
+        details.append("\nMax wind ").append(windSpeed(day.maxWindSpeedKmh));
+        if (day.sunrise.length() >= 16) details.append("\nSunrise ").append(day.sunrise.substring(11, 16));
+        if (day.sunset.length() >= 16) details.append("\nSunset ").append(day.sunset.substring(11, 16));
+        details.append("\n\n").append(s.species).append(" · Conditions guide\n").append(guidanceFor(day));
+        message(shortDate(day.date), details.toString());
+    }
+
+    private View forecastLoadAction(boolean fullButton) {
+        boolean needsLocation = !s.gps || !s.gpsEnabled;
+        String label = needsLocation ? (s.gps ? "TURN ON LOCATION" : "ALLOW LOCATION")
+                : (s.forecastLoading ? "LOADING…" : "LOAD FORECAST");
+        Runnable action = () -> host.command(needsLocation ? "weatherLocation" : "refresh");
+        View view = fullButton ? button(label, R.drawable.ic_refresh, true, action)
+                : actionLink(R.drawable.ic_refresh, label, BLUE, action);
+        view.setEnabled(!s.forecastLoading);
+        return view;
+    }
+
+    private String forecastCaption() {
+        if (s.forecast == null) return s.forecastStatus.isEmpty() ? "Forecast not loaded" : s.forecastStatus;
+        String stamp = weatherTime(s.forecast.fetchedAt, "MMM d, HH:mm");
+        if (s.forecastLoading) return "Updating…";
+        if (s.forecastStatus.startsWith("Offline")) return "Offline · " + stamp;
+        return (s.forecastStatus.toLowerCase(Locale.US).contains("saved") ? "Saved · " : "Open-Meteo · ") + stamp;
+    }
+
+    private void showForecastSource() {
+        String source = s.forecast == null ? "Open-Meteo forecast has not been loaded."
+                : String.format(Locale.US, "Open-Meteo · %.3f°, %.3f°\nUpdated %s",
+                        s.forecast.latitude, s.forecast.longitude, weatherTime(s.forecast.fetchedAt, "MMM d, yyyy · HH:mm z"));
+        String notes = "Pressure change compares consecutive hourly forecasts. Times are local to the forecast location.";
+        String guideSource = FishingAdvisor.guideSource(s.species);
+        if (guideSource != null && !guideSource.isEmpty()) notes += "\n\n" + guideSource;
+        AlertDialog dialog = new AlertDialog.Builder(a).setTitle("Weather data")
+                .setMessage(source + "\n" + s.forecastStatus + "\n\n" + notes)
+                .setNeutralButton("IMAGE CREDITS", (d, button) -> showFishImageCredits())
+                .setPositiveButton("OK", null).show();
+        linkDialogUrls(dialog);
+    }
+
+    private void showFishImageCredits() {
+        String credits;
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                a.getAssets().open("fish-image-credits.txt"), StandardCharsets.UTF_8))) {
+            StringBuilder text = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) text.append(line).append('\n');
+            credits = text.toString().trim();
+        } catch (IOException unavailable) {
+            credits = "Image credits are unavailable.";
+        }
+        AlertDialog dialog = new AlertDialog.Builder(a).setTitle("Fish image credits")
+                .setMessage(credits).setPositiveButton("OK", null).show();
+        linkDialogUrls(dialog);
+    }
+
+    private static void linkDialogUrls(AlertDialog dialog) {
+        TextView detail = dialog.findViewById(android.R.id.message);
+        if (detail != null && Linkify.addLinks(detail, Linkify.WEB_URLS)) {
+            detail.setMovementMethod(LinkMovementMethod.getInstance());
+        }
+    }
+
+    private View hourlyStrip(boolean detailed) {
+        long now = System.currentTimeMillis();
+        List<ForecastHour> hours = s.forecast == null ? Collections.emptyList() : s.forecast.upcomingHours(now);
+        int range = detailed ? (forecastHourRange == 0 ? 6 : forecastHourRange) : 4;
+        LinearLayout strip = row();
+        long slotMillis = 3_600_000L;
+        long first = hours.isEmpty() ? now : now - Math.floorMod(now - hours.get(0).timeMillis, slotMillis);
+        int firstIndex = hours.isEmpty() ? 0 : s.forecast.hours.indexOf(hours.get(0));
+        ForecastHour previous = firstIndex > 0 ? s.forecast.hours.get(firstIndex - 1) : null;
+        for (ForecastHour hour : hours) {
+            if (hour.timeMillis >= first + range * slotMillis) break;
+            strip.addView(hourCell(hour, FishingAdvisor.pressureChangeHpa(previous, hour), detailed), weight());
+            previous = hour;
+        }
+        if (strip.getChildCount() == 0) {
+            for (int i = 0; i < Math.min(range, 6); i++) strip.addView(hourCell(null, Double.NaN, detailed), weight());
+        }
+        return scrollColumns(strip, 6);
+    }
+
+    private View hourCell(ForecastHour hour, double pressureChange, boolean detailed) {
+        LinearLayout cell = col();
+        cell.setGravity(Gravity.CENTER);
+        cell.addView(text(hour == null ? "—" : weatherTime(hour.timeMillis, "HH:mm"), detailed ? 11 : 13, BLUE, false));
+        cell.addView(conditionIcon(hour == null ? -1 : hour.weatherCode, MUTED, detailed ? 26 : 28));
+        String temperature = hour == null ? "—" : temperature(hour.temperatureC);
+        String speed = hour == null ? "—" : windSpeed(hour.windSpeedKmh);
+        if (detailed) {
+            cell.addView(text(temperature, 16, INK, false));
+            hourValue(cell, R.drawable.ic_wind, speed);
+            hourValue(cell, R.drawable.ic_droplet, hour == null ? "—" : percent(hour.precipitationProbabilityPercent));
+            hourValue(cell, R.drawable.ic_gauge, pressureDelta(pressureChange));
+        } else {
+            TextView summary = text(hour == null ? "—" : temperature + " · " + speed, 11, MUTED, false);
+            summary.setGravity(Gravity.CENTER);
+            summary.setSingleLine(true);
+            summary.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+            cell.addView(summary, new LinearLayout.LayoutParams(-1, dp(19)));
+        }
+        if (hour != null) {
+            String time = weatherTime(hour.timeMillis, "EEE, MMM d · HH:mm z");
+            String details = weatherCondition(hour.weatherCode) + " · " + temperature
+                    + "\nWind " + speed + "\nPrecipitation probability "
+                    + percent(hour.precipitationProbabilityPercent) + "\nPressure " + pressure(hour.pressureHpa)
+                    + "\nPressure change over 1 hour " + pressureDelta(pressureChange);
+            cell.setContentDescription(time + ", " + details);
+            cell.setOnClickListener(v -> message(time, details));
+        }
+        return cell;
+    }
+
+    private void hourValue(LinearLayout cell, int iconId, String value) {
+        LinearLayout metric = row();
+        metric.setGravity(Gravity.CENTER);
+        metric.addView(icon(iconId, MUTED, 15));
+        metric.addView(text(" " + value, 11, MUTED, false));
+        cell.addView(metric, gap(3));
+    }
+
+    private View scrollColumns(LinearLayout columns, int visibleCount) {
+        if (columns.getChildCount() <= visibleCount) return columns;
+        HorizontalScrollView scroll = new HorizontalScrollView(a);
+        scroll.setFillViewport(true);
+        scroll.addView(columns);
+        scroll.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            int width = right - left;
+            if (width == oldRight - oldLeft) return;
+            for (int i = 0; i < columns.getChildCount(); i++) {
+                columns.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(
+                        (width + visibleCount - 1) / visibleCount, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+        });
+        return scroll;
+    }
+
+    private String wind(WeatherSnapshot observation) {
+        String speed = windSpeed(observation.windSpeedKmh);
+        return observation.windDirectionDegrees < 0 || !Double.isFinite(observation.windSpeedKmh)
+                ? speed : observation.windDirection() + " " + speed;
+    }
+
     private View tripSetup() {
         LinearLayout root = base(true, false), body = scrollBody(root, 12);
         body.addView(infoCard(R.drawable.ic_map_pin, "Selected spot", coords(), () -> host.go("map")), gap(7));
         body.addView(infoCard(R.drawable.ic_calendar, "Planned time", date(System.currentTimeMillis(), "EEE, MMM d, yyyy") + " · Start when ready", () -> soon("Scheduled trips")), gap(7));
         body.addView(infoCard(R.drawable.ic_route, "Route", "Choose on the map", () -> host.go("map")), gap(7));
         body.addView(infoCard(R.drawable.ic_map, "Offline map", "Downloads not available yet", () -> host.go("mapTools")), gap(7));
-        body.addView(infoCard(R.drawable.ic_alert_triangle, "Forecast & risks", assessmentText(0), () -> host.go("forecastDetail")), gap(7));
+        body.addView(infoCard(R.drawable.ic_cloud_sun, "Conditions guide", s.species, () -> host.go("forecastDetail")), gap(7));
         body.addView(infoCard(R.drawable.ic_list_check, "Gear checklist", "Review before leaving", () -> checklist()), gap(7));
         LinearLayout status = panel(5); status.addView(infoRow(R.drawable.ic_bluetooth, "Flic 2", s.connected ? "Connected" : "Not connected", () -> host.go("device")));
         status.addView(infoRow(R.drawable.ic_map_pin, "GPS & location", gps(), () -> host.command("permissions")));
-        status.addView(infoRow(R.drawable.ic_cloud, "Cloud sync", s.pending == 0 ? a.getString(R.string.data_no_cloud_operations) : s.pending + " queued", () -> host.command("sync")));
+        status.addView(infoRow(R.drawable.ic_cloud, a.getString(R.string.cloud_points_title), pointSyncStatus(), this::openPointSync));
         body.addView(status, gap(8));
         body.addView(toggle(R.drawable.ic_volume, "Voice guidance", false, null), gap(5));
         body.addView(infoRow(R.drawable.ic_route, "Track recording", "Enabled during trip", null), gap(10));
@@ -346,7 +630,7 @@ public final class DesignScreens {
             sheet.addView(toggle(R.drawable.ic_map_pin,"My points",showPoints,()->{showPoints=!showPoints;map.setOverlayVisibility(showPoints,showTrack);}));
             sheet.addView(toggle(R.drawable.ic_route,"Recorded track",showTrack,()->{showTrack=!showTrack;map.setOverlayVisibility(showPoints,showTrack);}));
             section(sheet,"Tools","");LinearLayout tools1=row();tools1.addView(tool(R.drawable.ic_ruler,"Ruler",()->soon("Map ruler")),weight());tools1.addView(tool(R.drawable.ic_current_location,"Coordinates",()->message("Coordinates",coords())),weight());tools1.addView(tool(R.drawable.ic_upload,"Import GPX",()->soon("GPX import")),weight());sheet.addView(tools1,gap(5));
-            LinearLayout tools2=row();tools2.addView(tool(R.drawable.ic_download,"Export GPX",()->host.command("exportGpx")),weight());tools2.addView(tool(R.drawable.ic_map,"Download area",()->host.go("offlineMaps")),weight());tools2.addView(tool(R.drawable.ic_microphone,"Voice",()->soon("Voice navigation")),weight());sheet.addView(tools2,gap(8));
+            LinearLayout tools2=row();tools2.addView(tool(R.drawable.ic_download,"Export GPX",()->host.command("exportGpx")),weight());tools2.addView(tool(R.drawable.ic_map,"Offline maps",()->host.go("offlineMaps")),weight());tools2.addView(tool(R.drawable.ic_microphone,"Voice",()->soon("Voice navigation")),weight());sheet.addView(tools2,gap(8));
             ScrollView scroll=new ScrollView(a);scroll.addView(sheet);LinearLayout dock=col();dock.setBackgroundColor(BG);dock.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));View done=button("DONE",0,true,()->host.go("map"));LinearLayout.LayoutParams doneLp=new LinearLayout.LayoutParams(-1,dp(44));doneLp.setMargins(dp(8),dp(4),dp(8),dp(6));dock.addView(done,doneLp);FrameLayout.LayoutParams sp=new FrameLayout.LayoutParams(-1,dp(410),Gravity.BOTTOM);field.addView(dock,sp);
         }else if(active){LinearLayout actions=col();actions.setPadding(dp(8),dp(6),dp(8),dp(6));actions.addView(fieldButton("WAYPOINT","1 PRESS",R.drawable.ic_map_pin,AMBER,()->host.command("save:Waypoint")),gap(5));actions.addView(fieldButton("CATCH","2 PRESSES",R.drawable.ic_fish,LIME,()->host.command("save:Catch")),gap(5));actions.addView(fieldButton(s.paused?"RESUME TRACK":"PAUSE TRACK","HOLD",R.drawable.ic_route,PURPLE,()->host.command("toggleTrack")),gap(5));TextView background=text(s.paused?"● Track recording paused":"● Route recording continues with the screen locked",11,s.paused?AMBER:LIME,false);background.setGravity(Gravity.CENTER);actions.addView(background,gap(5));LinearLayout bottom=row();bottom.addView(tool(R.drawable.ic_player_pause,s.paused?"Resume":"Pause",()->host.command("toggleTrack")),weight());bottom.addView(tool(R.drawable.ic_alert_triangle,"SOS / Share",()->soon("SOS sharing")),weight());bottom.addView(tool(R.drawable.ic_player_stop,"Finish",()->host.command("finishTrip")),weight());actions.addView(bottom);root.addView(actions);
         }else{LinearLayout destination=panel(8);LinearLayout detail=row();detail.addView(icon(R.drawable.ic_navigation,BLUE,32));LinearLayout label=col();label.setPadding(dp(8),0,0,0);label.addView(text(s.selected!=null?"Selected point":s.location!=null?"Your position":"Recent saved area · "+gps(),13,MUTED,false));label.addView(text(coords(),17,INK,false));detail.addView(label);destination.addView(detail,gap(8));destination.addView(button(s.active?"ACTIVE TRIP":"START TRIP",R.drawable.ic_navigation,true,()->host.go(s.active?"tripActive":"tripSetup")),gap(6));destination.addView(button("SAVE POINT",R.drawable.ic_map_pin,false,()->host.command("save:Waypoint")));root.addView(destination,gap(0));}
@@ -382,35 +666,23 @@ public final class DesignScreens {
     }
     private View chip(String label,boolean selected,Runnable action){TextView t=text(label,12,selected?INK:MUTED,false);t.setSingleLine(true);t.setAutoSizeTextTypeUniformWithConfiguration(10,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);t.setGravity(Gravity.CENTER);t.setPadding(dp(3),dp(5),dp(3),dp(5));t.setMinimumHeight(dp(30));t.setBackground(shape(selected?BUTTON:BG,LINE,4));t.setOnClickListener(v->action.run());return t;}
     private void journalFilterDialog(){new AlertDialog.Builder(a).setTitle("Journal filter").setItems(new String[]{"All","Catches","Trips","Notes"},(d,w)->{journalFilter=new String[]{"All","Catches","Trips","Notes"}[w];host.go("log");}).show();}
-    private View buildSaved(){LinearLayout root=base(false,false),body=scrollBody(root,8);section(body,"Saved",s.points.size()+" moments");EditText query=field("Search saved items",savedQuery,false);body.addView(query,gap(6));LinearLayout filters=row();for(String f:new String[]{"All","Catch","Waypoint","Tackle","Camp","Hazard"})filters.addView(chip(f,savedFilter.equals(f),()->{savedFilter=f;savedQuery=query.getText().toString();host.go("saved");}),weight());body.addView(filters,gap(6));LinearLayout sync=panel(5),syncRow=row();syncRow.setGravity(Gravity.CENTER_VERTICAL);syncRow.addView(icon(R.drawable.ic_cloud,INK,24));LinearLayout syncCopy=col();syncCopy.setPadding(dp(6),0,0,0);syncCopy.addView(text(s.pending==0?a.getString(R.string.data_saved_device):a.getString(R.string.data_pending_sync),14,INK,false));syncCopy.addView(text(s.pending==0?a.getString(R.string.data_no_cloud_operations):s.pending+" pending operations",11,MUTED,false));syncRow.addView(syncCopy,new LinearLayout.LayoutParams(0,-2,1));syncRow.addView(button("SYNC",0,true,()->host.command("sync")),new LinearLayout.LayoutParams(dp(76),dp(36)));sync.addView(syncRow);body.addView(sync,gap(6));LinearLayout items=col();body.addView(items);Runnable fill=()->{savedQuery=query.getText().toString();items.removeAllViews();int count=0;for(SavedPoint p:s.points){if(!savedFilter.equals("All")&&!p.type.startsWith(savedFilter))continue;String match=(pointName(p)+" "+p.note+" "+p.latitude+" "+p.longitude+" "+(p.catchDetails==null?"":p.catchDetails.notes)).toLowerCase(Locale.US);if(!match.contains(savedQuery.toLowerCase(Locale.US)))continue;items.addView(savedItem(p),gap(6));count++;}if(count==0)items.addView(infoCard(R.drawable.ic_search,"No saved items","Try another search or filter",null));};fill.run();watch(query,fill);return root;}
+    private View buildSaved(){LinearLayout root=base(false,false),body=scrollBody(root,8);section(body,"Saved",s.points.size()+" moments");EditText query=field("Search saved items",savedQuery,false);body.addView(query,gap(6));LinearLayout filters=row();for(String f:new String[]{"All","Catch","Waypoint","Tackle","Camp","Hazard"})filters.addView(chip(f,savedFilter.equals(f),()->{savedFilter=f;savedQuery=query.getText().toString();host.go("saved");}),weight());body.addView(filters,gap(6));LinearLayout sync=panel(5),syncRow=row();syncRow.setGravity(Gravity.CENTER_VERTICAL);syncRow.addView(icon(R.drawable.ic_cloud,INK,24));LinearLayout syncCopy=col();syncCopy.setPadding(dp(6),0,0,0);syncCopy.addView(text(a.getString(R.string.cloud_points_title),14,INK,false));syncCopy.addView(text(pointSyncSummary(),11,MUTED,false));syncRow.addView(syncCopy,new LinearLayout.LayoutParams(0,-2,1));syncRow.addView(button(a.getString(R.string.cloud_points_sync_action),0,true,this::openPointSync),new LinearLayout.LayoutParams(dp(76),dp(36)));sync.addView(syncRow);body.addView(sync,gap(6));LinearLayout items=col();body.addView(items);Runnable fill=()->{savedQuery=query.getText().toString();items.removeAllViews();int count=0;for(SavedPoint p:s.points){if(!savedFilter.equals("All")&&!p.type.startsWith(savedFilter))continue;String match=(pointName(p)+" "+p.note+" "+p.latitude+" "+p.longitude+" "+(p.catchDetails==null?"":p.catchDetails.notes)).toLowerCase(Locale.US);if(!match.contains(savedQuery.toLowerCase(Locale.US)))continue;items.addView(savedItem(p),gap(6));count++;}if(count==0)items.addView(infoCard(R.drawable.ic_search,"No saved items","Try another search or filter",null));};fill.run();watch(query,fill);return root;}
     private View savedItem(SavedPoint p){LinearLayout card=panel(7),head=row();head.setGravity(Gravity.TOP);head.addView(icon(pointIcon(p.type),pointColor(p.type),30));LinearLayout copy=col();copy.setPadding(dp(7),0,0,0);copy.addView(text(pointName(p),17,INK,true));copy.addView(text(date(p.timestamp,"MM.dd.yyyy HH:mm")+(p.catchDetails!=null&&p.catchDetails.weightKg>0?String.format(Locale.US," · %.2f kg",p.catchDetails.weightKg):""),12,MUTED,false));copy.addView(text(pointCoordinates(p),12,MUTED,false));if(p.title!=null&&!p.title.isEmpty())copy.addView(text("Custom name · this phone",11,MUTED,false));if(p.weather!=null)copy.addView(text(temperature(p.weather.temperatureC)+" · "+p.weather.condition(),12,MUTED,false));if(p.note!=null&&!p.note.isEmpty())copy.addView(text(p.note,12,INK,false));if(p.catchDetails!=null&&!p.catchDetails.notes.isEmpty()&&!p.catchDetails.notes.equals(p.note))copy.addView(text(p.catchDetails.notes,12,INK,false));copy.addView(text(host.syncLabel(p),12,host.syncColor(p),false));head.addView(copy,new LinearLayout.LayoutParams(0,-2,1));head.addView(iconButton(R.drawable.ic_dots,"Point actions",()->pointMenu(p)));card.addView(head);card.addView(divider());LinearLayout actions=row();actions.addView(actionLink(R.drawable.ic_map_pin,p.hasLocation()?"ON MAP":a.getString(R.string.data_set_location),BLUE,()->host.point(p,"map")),weight());actions.addView(actionLink(R.drawable.ic_edit,"EDIT",BLUE,()->host.point(p,"edit")),weight());actions.addView(actionLink(R.drawable.ic_trash,"DELETE",RED,()->host.point(p,"delete")),weight());card.addView(actions);return card;}
     private View actionLink(int id,String label,int color,Runnable run){LinearLayout r=row();r.setGravity(Gravity.CENTER);r.setMinimumHeight(dp(34));r.addView(icon(id,color,17));TextView t=text(label,12,color,false);t.setPadding(dp(4),0,0,0);r.addView(t);r.setContentDescription(label);r.setOnClickListener(v->run.run());return r;}
     private void pointMenu(SavedPoint p){List<String> labels=new ArrayList<>(),actions=new ArrayList<>();labels.add("Open map");actions.add("map");labels.add("Edit name, type & note");actions.add("edit");if("Catch".equals(p.type)){labels.add("Edit catch details");actions.add("catchEdit");labels.add("Add photo");actions.add("photo");}labels.add("Refresh weather");actions.add("weather");labels.add("Delete");actions.add("delete");new AlertDialog.Builder(a).setTitle(pointName(p)).setItems(labels.toArray(new String[0]),(d,w)->host.point(p,actions.get(w))).show();}
 
     private View buildOfflineMaps(){
-        LinearLayout root=base(true,false),body=scrollBody(root,10);section(body,"Offline maps",s.offlinePacks==0?"No saved area":s.offlinePacks+" saved");
-        body.addView(text("Download the current fishing area before leaving coverage. Saved points, GPS and trip recording already work without internet.",15,MUTED,false),gap(10));
-        LinearLayout status=panel(7);status.addView(infoRow(R.drawable.ic_map,s.offlineAvailable?s.offlineComplete?"Area ready":"Offline area":"No offline area",s.offlineStatus,null));
-        if(s.offlineAvailable){ProgressBar progress=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setProgress(s.offlineProgress);progress.setProgressTintList(ColorStateList.valueOf(s.offlineComplete?LIME:BLUE));status.addView(progress,new LinearLayout.LayoutParams(-1,dp(8)));status.addView(text(s.offlineComplete?"100% · available without internet":s.offlineProgress+"% · "+formatBytes(s.offlineBytes)+" downloaded",12,MUTED,false));}
-        body.addView(status,gap(8));
-        if(s.offlineAvailable){
-            LinearLayout details=panel(4);details.addView(infoRow(R.drawable.ic_map_pin,"Area centre",String.format(Locale.US,"%.4f, %.4f",s.offlineLatitude,s.offlineLongitude),null));details.addView(divider());details.addView(infoRow(R.drawable.ic_ruler,"Radius",String.format(Locale.US,"%.0f km",s.offlineRadiusKm),null));details.addView(divider());details.addView(infoRow(R.drawable.ic_layers,"Map style",s.offlineStyle,null));details.addView(divider());details.addView(infoRow(R.drawable.ic_download,"Downloaded",formatBytes(s.offlineBytes),null));body.addView(details,gap(8));
-            if(s.offlineComplete)body.addView(button("OPEN DOWNLOADED AREA",R.drawable.ic_map,true,()->host.command("offlineOpen")),gap(7));
-            if(!s.offlineComplete)body.addView(button(s.offlineDownloading?"PAUSE DOWNLOAD":"RESUME DOWNLOAD",s.offlineDownloading?R.drawable.ic_player_pause:R.drawable.ic_download,true,()->host.command(s.offlineDownloading?"offlinePause":"offlineResume")),gap(7));
-            body.addView(button("DELETE OFFLINE AREA",R.drawable.ic_trash,false,()->host.command("offlineDelete")),gap(10));
-            body.addView(text("Changing map style requires deleting this area and downloading it again.",12,MUTED,false));
-        }else{
-            section(body,"Download around selected center","Choose radius");LinearLayout choices=row();for(int radius:new int[]{2,5,10}){final int value=radius;choices.addView(chip(radius+" km",offlineRadiusKm==radius,()->{offlineRadiusKm=value;host.go("offlineMaps");}),weight());}body.addView(choices,gap(9));
-            LinearLayout details=panel(4);details.addView(infoRow(R.drawable.ic_map_pin,"Download center",s.location==null?"Choose an area on Map":String.format(Locale.US,"%.4f, %.4f",s.location.getLatitude(),s.location.getLongitude()),null));details.addView(divider());details.addView(infoRow(R.drawable.ic_layers,"Map style",MapTilerMapView.styleName(s.mapStyle),null));details.addView(divider());details.addView(infoRow(R.drawable.ic_download,"Zoom range","8–16",null));body.addView(details,gap(8));
-            body.addView(text("Download size depends on map detail and style. Wi-Fi is recommended. You can pause and resume later.",12,MUTED,false),gap(9));View download=button("DOWNLOAD CURRENT AREA",R.drawable.ic_download,true,()->host.command("offlineDownload:"+offlineRadiusKm));boolean canDownload=s.location!=null&&s.offlineChecked&&!s.offlineDownloading;download.setEnabled(canDownload);download.setAlpha(canDownload?1f:.45f);body.addView(download,gap(8));
-        }
+        LinearLayout root=base(true,false),body=scrollBody(root,10);
+        section(body,"Offline maps","Google Maps");
+        body.addView(text("Map area downloads are unavailable with Google Maps in Fiskentra. Previously downloaded MapTiler areas cannot be displayed on this map.",15,MUTED,false),gap(10));
+        body.addView(text("Saved points, GPS positions, trip recording and boat distance/bearing guidance work locally. The basemap may be unavailable without internet.",15,MUTED,false),gap(10));
+        body.addView(button("BACK TO MAP",R.drawable.ic_map,true,()->host.go("map")),gap(8));
         return root;
     }
-
     private String formatBytes(long value){if(value<=0)return "0 MB";double mb=value/(1024d*1024d);return mb<1024?String.format(Locale.US,"%.1f MB",mb):String.format(Locale.US,"%.2f GB",mb/1024d);}
 
-private View buildDevices(){LinearLayout root=base(false,false),body=scrollBody(root,10);LinearLayout device=panel(8);device.addView(infoRow(R.drawable.ic_bluetooth,s.device.isEmpty()?"Flic 2":s.device,s.connected?"Connected":"Not connected",null));LinearLayout buttons=row();buttons.addView(button("CONFIGURE",0,false,()->host.go("flicSetup")),weight());buttons.addView(button("ADD DEVICE",0,false,()->host.command("pair")),weight());device.addView(buttons);body.addView(device,gap(8));section(body,"Flic 2 button mapping","");LinearLayout mapping=panel(4);mapping.addView(infoRow(R.drawable.ic_map_pin,"1 press","Waypoint",()->soon("Button remapping")));mapping.addView(divider());mapping.addView(infoRow(R.drawable.ic_fish,"2 presses","Catch",()->soon("Button remapping")));mapping.addView(divider());mapping.addView(infoRow(R.drawable.ic_route,"Hold","Start / pause / resume track",null));mapping.addView(button("TEST PRESSES",0,false,()->host.command("testFlic")));body.addView(mapping,gap(7));section(body,"App settings","");LinearLayout settings=panel(3);settings.addView(infoRow(R.drawable.ic_map,"Offline maps",s.offlineComplete?"Ready":s.offlineDownloading?s.offlineProgress+"%":s.offlineAvailable?"Paused":"Set up",()->host.go("offlineMaps")));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_cloud,"Cloud backup",s.pending==0?"Synced":s.pending+" queued",()->host.command("sync")));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_user,"Profile & sign-in",s.signedIn?s.name:"Local mode",()->host.go("profile")));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_world,"Units & language",s.imperial?"Imperial · English":"Metric · English",()->unitDialog()));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_map_pin,"GPS / Bluetooth permissions",s.gps&&s.bluetooth?"Allowed":"Review",()->host.command("permissions")));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_sun,"Forecast providers","Open-Meteo",()->host.go("forecastDetail")));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_gauge,"Barometer offset","Coming soon",()->soon("Barometer calibration")));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_alert_triangle,"Safety & SOS","Configure",()->soon("Safety & SOS")));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_notebook,"News & offline library","Coming soon",()->soon("Offline library")));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_help,"Help & tutorials","",()->host.go("flicSetup")));body.addView(settings,gap(8));body.addView(infoCard(R.drawable.ic_shield_check,"Field readiness",s.gps&&s.bluetooth?"Permissions ready":"Review permissions",()->host.go("beta")),gap(5));body.addView(text(s.status,12,MUTED,false));return root;}
-    private void unitDialog(){new AlertDialog.Builder(a).setTitle("Units · interface language: English").setSingleChoiceItems(new String[]{"Metric","Imperial"},s.imperial?1:0,(d,w)->{host.command(w==0?"metric":"imperial");d.dismiss();}).setNegativeButton("Cancel",null).show();}
+private View buildDevices(){LinearLayout root=base(false,false),body=scrollBody(root,10);LinearLayout device=panel(8);device.addView(infoRow(R.drawable.ic_bluetooth,s.device.isEmpty()?"Flic 2":s.device,s.connected?"Connected":"Not connected",null));LinearLayout buttons=row();buttons.addView(button("CONFIGURE",0,false,()->host.go("flicSetup")),weight());buttons.addView(button("ADD DEVICE",0,false,()->host.command("pair")),weight());device.addView(buttons);body.addView(device,gap(8));section(body,"Flic 2 button mapping","");LinearLayout mapping=panel(4);mapping.addView(infoRow(R.drawable.ic_map_pin,"1 press","Waypoint",()->soon("Button remapping")));mapping.addView(divider());mapping.addView(infoRow(R.drawable.ic_fish,"2 presses","Catch",()->soon("Button remapping")));mapping.addView(divider());mapping.addView(infoRow(R.drawable.ic_route,"Hold","Start / pause / resume track",null));mapping.addView(button("TEST PRESSES",0,false,()->host.command("testFlic")));body.addView(mapping,gap(7));section(body,"App settings","");LinearLayout settings=panel(3);settings.addView(infoRow(R.drawable.ic_map,"Offline maps","Unavailable with Google Maps",()->host.go("offlineMaps")));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_cloud,a.getString(R.string.cloud_points_title),pointSyncStatus(),this::openPointSync));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_user,"Profile & sign-in",s.signedIn?s.name:"Local mode",()->host.go("profile")));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_world,"Measurement units",s.imperial?"Imperial - mil/h":"Metric - km/h",()->unitDialog()));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_map_pin,"GPS / Bluetooth permissions",s.gps&&s.bluetooth?"Allowed":"Review",()->host.command("permissions")));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_sun,"Forecast providers","Open-Meteo",()->host.go("forecastDetail")));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_gauge,"Barometer offset","Coming soon",()->soon("Barometer calibration")));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_alert_triangle,"Safety & SOS","Configure",()->soon("Safety & SOS")));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_notebook,"News & offline library","Coming soon",()->soon("Offline library")));settings.addView(divider());settings.addView(infoRow(R.drawable.ic_help,"Help & tutorials","",()->host.go("flicSetup")));body.addView(settings,gap(8));body.addView(infoCard(R.drawable.ic_shield_check,"Field readiness",s.gps&&s.bluetooth?"Permissions ready":"Review permissions",()->host.go("beta")),gap(5));body.addView(text(s.status,12,MUTED,false));return root;}
+    private void unitDialog(){new AlertDialog.Builder(a).setTitle("Measurement units").setSingleChoiceItems(new String[]{"Metric - km/h, km, °C","Imperial - mil/h, mi, °F"},s.imperial?1:0,(d,w)->{host.command(w==0?"metric":"imperial");d.dismiss();}).setNegativeButton("Cancel",null).show();}
     private List<SavedPoint> summaryCatches(){
         long end=s.active||s.tripStopped==0?System.currentTimeMillis():s.tripStopped;List<SavedPoint> catches=new ArrayList<>();
         for(SavedPoint point:s.points)if("Catch".equals(point.type)&&TripStatistics.includes(point.timestamp,s.tripStarted,end))catches.add(point);
@@ -465,9 +737,12 @@ private View buildDevices(){LinearLayout root=base(false,false),body=scrollBody(
         }
     }
     private final class LureChart extends View {
-        private final Map<String,Integer> values;private final int total;private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        LureChart(Map<String,Integer> values,int total){super(a);this.values=values;this.total=total;setContentDescription("Recorded catches by lure: "+values.toString());}
-        @Override protected void onDraw(Canvas canvas){super.onDraw(canvas);float size=Math.min(getWidth(),getHeight())-dp(18),left=(getWidth()-size)/2f,top=dp(9);android.graphics.RectF bounds=new android.graphics.RectF(left,top,left+size,top+size);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(13));int[] colors={BLUE,LIME,AMBER,PURPLE};float angle=-90;int index=0;if(total==0){paint.setColor(LINE);canvas.drawArc(bounds,0,360,false,paint);}else for(int value:values.values()){float sweep=value*360f/total;paint.setColor(colors[index++%colors.length]);canvas.drawArc(bounds,angle,sweep,false,paint);angle+=sweep;}paint.setStyle(Paint.Style.FILL);paint.setColor(INK);paint.setTypeface(semibold);paint.setTextSize(dp(19));String label=String.valueOf(total);canvas.drawText(label,(getWidth()-paint.measureText(label))/2f,getHeight()/2f+dp(7),paint);}
+        private final int total;private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF bounds=new android.graphics.RectF();
+        private final int[] colors={BLUE,LIME,AMBER,PURPLE};
+        private final float[] sweeps;private final String totalLabel;
+        LureChart(Map<String,Integer> values,int total){super(a);this.total=total;sweeps=new float[values.size()];int index=0;for(int value:values.values())sweeps[index++]=total==0?0:value*360f/total;totalLabel=java.text.NumberFormat.getIntegerInstance().format(total);setContentDescription("Recorded catches by lure: "+values.toString());}
+        @Override protected void onDraw(Canvas canvas){super.onDraw(canvas);float size=Math.min(getWidth(),getHeight())-dp(18),left=(getWidth()-size)/2f,top=dp(9);bounds.set(left,top,left+size,top+size);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(13));float angle=-90;if(total==0){paint.setColor(LINE);canvas.drawArc(bounds,0,360,false,paint);}else for(int index=0;index<sweeps.length;index++){paint.setColor(colors[index%colors.length]);canvas.drawArc(bounds,angle,sweeps[index],false,paint);angle+=sweeps[index];}paint.setStyle(Paint.Style.FILL);paint.setColor(INK);paint.setTypeface(semibold);paint.setTextSize(dp(19));canvas.drawText(totalLabel,(getWidth()-paint.measureText(totalLabel))/2f,getHeight()/2f+dp(7),paint);}
     }
     private String duration(){if(s.tripStarted==0)return "00:00";long mins=(Math.max(s.tripStarted,s.active?System.currentTimeMillis():s.tripStopped)-s.tripStarted)/60000;return String.format(Locale.US,"%02d:%02d",mins/60,mins%60);}
 
@@ -593,8 +868,9 @@ private View buildDevices(){LinearLayout root=base(false,false),body=scrollBody(
         body.addView(text("Display name",17,INK,false),gap(6));EditText name=field("Set your display name",s.name,false);name.setFocusable(false);name.setContentDescription("Edit display name");name.setOnClickListener(v->{if(s.signedIn)host.command("editName");else host.go("auth:signin");});body.addView(name,gap(16));
         body.addView(text("Home region",17,INK,false),gap(6));LinearLayout region=row();region.setGravity(Gravity.CENTER_VERTICAL);region.setPadding(dp(10),dp(10),dp(6),dp(10));region.setBackground(shape(PANEL,LINE,4));region.addView(text("Coming soon",16,MUTED,false),new LinearLayout.LayoutParams(0,-2,1));region.addView(icon(R.drawable.ic_chevron_down,INK,22));region.setContentDescription("Home region");region.setOnClickListener(v->soon("Home region"));body.addView(region,gap(16));
         body.addView(text("Primary activity",17,INK,false),gap(7));LinearLayout activities=row();View fishing=tool(R.drawable.ic_fish,"Fishing",()->message("Fishing","Fishing is the supported activity for this Android release."));fishing.setBackground(shape(BUTTON,BLUE,4));activities.addView(fishing,weight());activities.addView(tool(R.drawable.ic_route,"Hiking",()->soon("Hiking mode")),weight());activities.addView(tool(R.drawable.ic_current_location,"Hunting",()->soon("Hunting mode")),weight());body.addView(activities,gap(16));
-        LinearLayout units=row();for(String unit:new String[]{"Metric","Imperial"}){TextView choice=(TextView)chip(unit,unit.equals("Imperial")==s.imperial,()->host.command(unit.toLowerCase(Locale.US)));choice.setAutoSizeTextTypeUniformWithConfiguration(14,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);units.addView(choice,new LinearLayout.LayoutParams(0,dp(42),1));}body.addView(units,gap(16));
-        body.addView(infoRow(R.drawable.ic_lock,"Catch locations","Private",()->message("Private locations","Your locations are not published publicly. Sharing controls are coming later.")),gap(8));body.addView(infoRow(R.drawable.ic_cloud,"Cloud backup",s.pending==0?"Up to date":s.pending+" queued",()->host.command("sync")),gap(20));
+        body.addView(infoRow(R.drawable.ic_world,"Measurement units",s.imperial?"Imperial - mil/h":"Metric - km/h",null),gap(5));
+        body.addView(text("Change measurement units in App settings.",13,MUTED,false),gap(16));
+        body.addView(infoRow(R.drawable.ic_lock,"Catch locations",a.getString(R.string.cloud_points_location_storage),this::openPointSync),gap(8));body.addView(infoRow(R.drawable.ic_cloud,a.getString(R.string.cloud_points_title),pointSyncStatus(),this::openPointSync),gap(20));
         View next=button("CONTINUE",0,true,()->host.go("flicRequired"));next.setMinimumHeight(dp(52));body.addView(next,gap(16));body.addView(actionLink(R.drawable.ic_arrow_left,"BACK",BLUE,()->host.go("profile")));return root;
     }
     private View flicRequired(){LinearLayout root=authBase(),body=scrollBody(root,18);section(body,"Device setup","Flic 2");ImageView device=new ImageView(a);device.setImageResource(R.drawable.flic2_setup_hero);device.setScaleType(ImageView.ScaleType.FIT_CENTER);body.addView(device,new LinearLayout.LayoutParams(-1,dp(180)));body.addView(text("Connect your field button",27,INK,false),gap(12));body.addView(text("Pair and test Flic 2 for instant field capture on the water.",16,MUTED,false),gap(16));body.addView(infoCard(R.drawable.ic_map_pin,"1 press","Save a waypoint",null),gap(10));body.addView(infoCard(R.drawable.ic_fish,"2 presses","Log a catch",null),gap(10));body.addView(infoCard(R.drawable.ic_fish_hook,"Hold","Start / pause / resume track",null),gap(16));body.addView(text("Bluetooth and location access are needed for field capture.",13,MUTED,false),gap(16));body.addView(button("SET UP FLIC 2",0,true,()->host.go("flicSetup")),gap(10));body.addView(actionLink(R.drawable.ic_arrow_right,"SET UP LATER",BLUE,()->host.command("continueLocal")));return root;}
@@ -620,7 +896,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         boolean catchLocked="Catch".equals(p.type)&&p.catchDetails!=null;typeRow.setContentDescription(catchLocked?"Type Catch. Catch type is locked while details exist":"Choose point type");typeRow.setOnClickListener(v->{if(catchLocked){message("Catch type is protected","Catch details are attached to this point. Editing or removing those details will be supported separately.");return;}int checked=Math.max(0,PointMetadata.TYPES.indexOf(selectedType[0]));String[] choices=PointMetadata.TYPES.toArray(new String[0]);new AlertDialog.Builder(a).setTitle("Point type").setSingleChoiceItems(choices,checked,(dialog,which)->{selectedType[0]=choices[which];typeValue.setText(choices[which]);dialog.dismiss();}).setNegativeButton("Cancel",null).show();});form.addView(typeRow);form.addView(divider());
         form.addView(infoRow(R.drawable.ic_map_pin,p.hasLocation()?"Location":a.getString(R.string.data_set_location),pointCoordinates(p),()->host.point(p,"map")));form.addView(divider());form.addView(infoRow(R.drawable.ic_cloud,"Weather",p.weather==null?"Not captured":temperature(p.weather.temperatureC)+", "+p.weather.condition(),()->host.point(p,"weather")));form.addView(divider());
         LinearLayout noteBox=col();noteBox.setPadding(dp(8),dp(8),dp(8),dp(8));noteBox.addView(text("NOTE",12,MUTED,true),gap(4));noteBox.addView(note,new LinearLayout.LayoutParams(-1,dp(88)));form.addView(noteBox);body.addView(form,gap(8));
-        body.addView(infoCard(R.drawable.ic_cloud,"Cloud sync","Type and note sync when a connection is available",null),gap(6));
+        body.addView(infoCard(R.drawable.ic_cloud,a.getString(R.string.cloud_points_title),pointSyncSummary(),this::openPointSync),gap(6));
         body.addView(infoCard(R.drawable.ic_lock,"Custom name","Stored on this phone in v0.17",null),gap(10));
         if("Catch".equals(p.type))body.addView(button("EDIT CATCH DETAILS",R.drawable.ic_fish,false,()->host.point(p,"catchEdit")),gap(8));
         LinearLayout footer=col();footer.setPadding(dp(10),dp(4),dp(10),dp(8));footer.addView(button("SAVE CHANGES",R.drawable.ic_check,true,()->{String error=PointMetadata.validate(name.getText().toString(),selectedType[0],note.getText().toString());if(!error.isEmpty()){message("Check point details",error);return;}host.savePoint(p,name.getText().toString(),selectedType[0],note.getText().toString());}),gap(6));footer.addView(button("KEEP WITHOUT CHANGES",0,false,()->host.go("saved")));root.addView(footer);return root;
@@ -634,7 +910,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         View add=tool(R.drawable.ic_camera,"Add photo",()->host.point(p,"photo"));LinearLayout.LayoutParams addLp=new LinearLayout.LayoutParams(0,dp(92),1);addLp.leftMargin=dp(8);photos.addView(add,addLp);body.addView(photos,gap(8));
         EditText species=field("Species",d==null?"":d.species,false),length=field("cm",d==null||d.lengthCm==0?"":String.valueOf(d.lengthCm),true),weight=field("kg",d==null||d.weightKg==0?"":String.valueOf(d.weightKg),true),lure=field("Lure / bait",d==null?"":d.lure,false),notes=field("Add a note…",d==null?"":d.notes,false);
         LinearLayout form=panel(4);form.addView(editorRow(R.drawable.ic_fish,"Species",species));form.addView(divider());form.addView(editorRow(R.drawable.ic_ruler,"Weight (kg)",weight));form.addView(divider());form.addView(editorRow(R.drawable.ic_ruler,"Length (cm)",length));form.addView(divider());form.addView(infoRow(R.drawable.ic_clock,"Time",date(p.timestamp,"HH:mm"),null));form.addView(divider());form.addView(infoRow(R.drawable.ic_map_pin,p.hasLocation()?"Location":a.getString(R.string.data_set_location),pointCoordinates(p),()->host.point(p,"map")));form.addView(divider());form.addView(infoRow(R.drawable.ic_droplet,"Depth","Coming soon",()->soon("Depth logging")));form.addView(divider());form.addView(editorRow(R.drawable.ic_fish_hook,"Lure",lure));form.addView(divider());form.addView(infoRow(R.drawable.ic_fish_hook,"Tackle","Coming soon",()->soon("Tackle details")));form.addView(divider());form.addView(infoRow(R.drawable.ic_cloud,"Weather (auto)",p.weather==null?"Not captured":temperature(p.weather.temperatureC)+", "+p.weather.condition(),()->host.point(p,"weather")));form.addView(divider());form.addView(editorRow(R.drawable.ic_notebook,"Note",notes));form.addView(button("AUDIO NOTE",R.drawable.ic_microphone,false,()->soon("Audio notes")));body.addView(form,gap(8));
-        CheckBox released=new CheckBox(a);released.setText("Released");released.setTextColor(INK);released.setTypeface(regular);released.setChecked(d!=null&&d.released);body.addView(released,gap(4));
+        CheckBox released=new CheckBox(a);released.setText(R.string.catch_released);released.setTextColor(INK);released.setTypeface(regular);released.setChecked(d!=null&&d.released);body.addView(released,gap(4));
         body.addView(infoRow(R.drawable.ic_lock,"Location sharing","Coming soon",()->soon("Location sharing controls")),gap(6));
         LinearLayout footer=col();footer.setPadding(dp(10),dp(4),dp(10),dp(8));
         footer.addView(button("SAVE CATCH",R.drawable.ic_check,true,()->{try{double cm=number(length),kg=number(weight);if(cm>1000||kg>10000)throw new IllegalArgumentException();host.saveCatch(p,new CatchDetails(species.getText().toString(),cm,kg,lure.getText().toString(),notes.getText().toString(),released.isChecked(),d==null?"":d.localPhotoPath));}catch(Exception e){message("Check measurements","Use positive numbers for length and weight.");}}),gap(6));
@@ -675,28 +951,204 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
     private View toggle(int id,String title,boolean enabled,Runnable action) { LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(5),dp(4),dp(5),dp(4));r.addView(icon(id,MUTED,22));TextView label=text(title,14,INK,false);label.setPadding(dp(8),0,0,0);r.addView(label,new LinearLayout.LayoutParams(0,-2,1));Switch sw=new Switch(a);sw.setChecked(enabled);sw.setContentDescription(title);sw.setButtonTintList(ColorStateList.valueOf(BLUE));final boolean[] reverting={false};sw.setOnCheckedChangeListener((b,c)->{if(reverting[0])return;if(action==null){reverting[0]=true;sw.setChecked(enabled);reverting[0]=false;soon(title);}else action.run();});r.addView(sw);return r; }
     private EditText field(String hint,String value,boolean number) { EditText e=new EditText(a);e.setText(value);e.setHint(hint);e.setTextColor(INK);e.setHintTextColor(MUTED);e.setTextSize(16);e.setTypeface(regular);e.setSingleLine(true);e.setPadding(dp(10),dp(9),dp(10),dp(9));e.setBackground(shape(PANEL,LINE,4));e.setInputType(number?InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL:InputType.TYPE_CLASS_TEXT);e.setMinimumHeight(dp(44));return e; }
     private void watch(EditText edit,Runnable action) {edit.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence x,int st,int c,int af){}public void onTextChanged(CharSequence x,int st,int b,int c){action.run();}public void afterTextChanged(Editable e){}});}
+    private void openPointSync() { host.command("sync"); }
+    private String pointSyncStatus() { return s.cloudStatus.isEmpty()?a.getString(s.signedIn?R.string.cloud_points_ready:R.string.cloud_sign_in_to_sync):s.cloudStatus; }
+    private String pointSyncSummary() { return a.getString(R.string.ui_two_lines,pointSyncStatus(),a.getString(R.string.cloud_points_scope_notice)); }
     private void message(String title,String body) {new AlertDialog.Builder(a).setTitle(title).setMessage(body).setPositiveButton("OK",null).show();}
     private void soon(String feature) {message(feature,"Coming soon. This feature is shown in the design but is not available yet.");}
     private void checklist() {String[] items={"Fishing licence","Rod & reel","Tackle","Landing net","Life jacket","First-aid kit","Water","Charged phone","Flic 2"};boolean[] checked=new boolean[items.length];new AlertDialog.Builder(a).setTitle("Gear checklist").setMultiChoiceItems(items,checked,(d,w,c)->checked[w]=c).setPositiveButton("Done",null).show();}
     private String gps(){return !s.gpsEnabled?"Location is off":s.location==null?"Waiting for GPS":"GPS ±"+Math.round(s.location.getAccuracy())+" m";}
     private String coords(){return s.selected==null&&s.location==null&&!s.points.isEmpty()?pointCoordinates(s.points.get(0)):s.selected!=null?pointCoordinates(s.selected):s.location==null?"Waiting for location":String.format(Locale.US,"%.5f, %.5f",s.location.getLatitude(),s.location.getLongitude());}
-    private String temperature(double c){return Math.round(s.imperial?c*9/5+32:c)+(s.imperial?"°F":"°C");}
+    private String temperature(double c) {
+        if (!Double.isFinite(c)) return "—";
+        return Math.round(s.imperial ? c * 9 / 5 + 32 : c) + (s.imperial ? "°F" : "°C");
+    }
+
+    private String windSpeed(double kmh) {
+        if (!Double.isFinite(kmh) || kmh < 0) return "—";
+        return Math.round(displayWind(kmh)) + " " + windUnit();
+    }
+
+    private double displayWind(double kmh) {
+        return s.imperial ? kmh * 0.621371 : kmh;
+    }
+
+    private String windUnit() {
+        return s.imperial ? "mph" : "km/h";
+    }
+
+    private String rainAmount(double mm) {
+        if (!Double.isFinite(mm) || mm < 0) return "—";
+        return s.imperial ? String.format(Locale.US, "%.2f in", mm / 25.4) : String.format(Locale.US, "%.1f mm", mm);
+    }
+
+    private String pressure(double hpa) {
+        if (!Double.isFinite(hpa) || hpa <= 0) return "—";
+        return s.imperial ? String.format(Locale.US, "%.2f inHg", hpa * 0.02953) : Math.round(hpa) + " hPa";
+    }
+
+    private String pressureDelta(double hpa) {
+        if (!Double.isFinite(hpa)) return "—";
+        if (hpa == 0) return s.imperial ? "0 inHg" : "0 hPa";
+        return s.imperial ? String.format(Locale.US, "%+.3f inHg", hpa * 0.02953)
+                : String.format(Locale.US, "%+.1f hPa", hpa);
+    }
+
+    private String percent(int value) {
+        return value < 0 || value > 100 ? "—" : value + "%";
+    }
+
+    private String weatherCondition(int code) {
+        return code < 0 ? "Conditions unavailable" : WeatherSnapshot.conditionForCode(code);
+    }
+
+    private TimeZone weatherZone() {
+        return s.forecast == null || s.forecast.timezone.isEmpty()
+                ? TimeZone.getDefault() : TimeZone.getTimeZone(s.forecast.timezone);
+    }
+
+    private String weatherTime(long millis, String pattern) {
+        SimpleDateFormat format = new SimpleDateFormat(pattern, Locale.US);
+        format.setTimeZone(weatherZone());
+        return format.format(new Date(millis));
+    }
+
+    private List<ForecastDay> remainingForecastDays(int count) {
+        List<ForecastDay> days = new ArrayList<>();
+        if (s.forecast == null) return days;
+        LocalDate today = LocalDate.now(weatherZone().toZoneId());
+        String start = today.toString(), end = today.plusDays(count).toString();
+        for (ForecastDay day : s.forecast.days) {
+            if (day.date.compareTo(start) >= 0 && day.date.compareTo(end) < 0) days.add(day);
+        }
+        return days;
+    }
+
+    private ForecastDay forecastForToday() {
+        if (s.forecast == null) return null;
+        String today = weatherTime(System.currentTimeMillis(), "yyyy-MM-dd");
+        for (ForecastDay day : s.forecast.days) {
+            if (today.equals(day.date)) return day;
+        }
+        return null;
+    }
+
+    private String guidanceFor(ForecastDay day) {
+        return FishingAdvisor.guidance(s.species, day, LocalDateTime.now(weatherZone().toZoneId()));
+    }
+
+    private String todayOutlook() {
+        return guidanceFor(forecastForToday());
+    }
     private String date(long time,String pattern){return new SimpleDateFormat(pattern,Locale.US).format(new Date(time));}
     private String shortDate(String iso){try{return new SimpleDateFormat("EEE d",Locale.US).format(new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(iso));}catch(Exception ignored){return iso;}}
-    private int score(int i){return s.forecast==null||s.forecast.days.size()<=i?-1:FishingAdvisor.assess(s.forecast.days.get(i),s.species).score;}
-    private String bite(int i){int score=score(i);return score<0?"Not loaded":"Bite "+Math.max(1,Math.min(5,(score+19)/20))+" of 5";}
-    private String assessmentText(int i){return s.forecast==null||s.forecast.days.size()<=i?"Load weather for a fishing estimate":FishingAdvisor.assess(s.forecast.days.get(i),s.species).reason;}
-    private int scoreColor(int score){return score<0?MUTED:score>=65?LIME:score>=45?AMBER:RED;}
-    private int weatherIcon(int code){if(code==0||code==1)return R.drawable.ic_sun;if(code==2)return R.drawable.ic_cloud_sun;if(code==45||code==48)return R.drawable.ic_cloud_fog;if(code>=95)return R.drawable.ic_cloud_storm;if(code>=71&&code<=86)return R.drawable.ic_snowflake;if(code>=51)return R.drawable.ic_cloud_rain;return R.drawable.ic_cloud;}
+    private int weatherIcon(int code) {
+        if (code == 0 || code == 1) return R.drawable.ic_sun;
+        if (code == 2) return R.drawable.ic_cloud_sun;
+        if (code == 45 || code == 48) return R.drawable.ic_cloud_fog;
+        if (code >= 95) return R.drawable.ic_cloud_storm;
+        if (code >= 71 && code <= 77 || code == 85 || code == 86) return R.drawable.ic_snowflake;
+        if (code >= 51 && code <= 67 || code >= 80 && code <= 82) return R.drawable.ic_cloud_rain;
+        return R.drawable.ic_cloud;
+    }
+    private ImageView conditionIcon(int code, int color, int size) {
+        ImageView image = icon(weatherIcon(code), color, size);
+        if (code < 0) image.setVisibility(View.INVISIBLE);
+        return image;
+    }
     private int pointIcon(String type){if("Catch".equals(type))return R.drawable.ic_fish;if("Tackle change".equals(type))return R.drawable.ic_fish_hook;if("Camp".equals(type))return R.drawable.ic_tent;if("Hazard".equals(type))return R.drawable.ic_alert_triangle;return R.drawable.ic_map_pin;}
     private int pointColor(String type){if("Catch".equals(type))return LIME;if("Tackle change".equals(type))return PURPLE;if("Hazard".equals(type))return RED;if("Camp".equals(type))return BLUE;return AMBER;}
     private int dp(float v){return Math.round(v*a.getResources().getDisplayMetrics().density);}
 
-    /** Data visualization only: no invented hourly measurements or decorative image drawing. */
-    private final class ForecastChart extends View {
-        private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        ForecastChart(){super(a);setContentDescription("Daily weather-based fishing scores");}
-        @Override protected void onDraw(Canvas c){super.onDraw(c);float left=dp(24),right=getWidth()-dp(8),top=dp(8),bottom=getHeight()-dp(20);paint.setTypeface(regular);paint.setTextSize(dp(11));paint.setColor(LINE);paint.setStrokeWidth(dp(0.5f));for(int i=0;i<3;i++){float y=top+(bottom-top)*i/2;c.drawLine(left,y,right,y,paint);}if(s.forecast==null||s.forecast.days.isEmpty()){paint.setColor(MUTED);c.drawText("Load forecast to see activity",dp(40),(top+bottom)/2,paint);return;}int n=Math.min(5,s.forecast.days.size());Path line=new Path();for(int i=0;i<n;i++){float x=left+(right-left)*i/Math.max(1,n-1),y=bottom-(bottom-top)*score(i)/100f;if(i==0)line.moveTo(x,y);else line.lineTo(x,y);paint.setColor(MUTED);c.drawText(shortDate(s.forecast.days.get(i).date),Math.min(x,right-dp(25)),getHeight()-dp(4),paint);}paint.setColor(Color.rgb(24,225,196));paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1.5f));c.drawPath(line,paint);paint.setStyle(Paint.Style.FILL);}
+    private void addWindChart(LinearLayout body, boolean detailed) {
+        List<ForecastDay> days = s.forecast == null ? Collections.emptyList() : s.forecast.days;
+        WindChart chart = new WindChart(days);
+        section(body, "Daily max wind", "Next 5 days · " + windUnit());
+        body.addView(chart, new LinearLayout.LayoutParams(-1, dp(detailed ? 110 : 74)));
+        if (detailed && Double.isFinite(chart.axisMax)) body.addView(chart.dailyValues(), gap(10));
+    }
+
+    private final class WindChart extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path line = new Path();
+        private final double[] speeds = new double[5];
+        private final String[] dates = new String[speeds.length];
+        private final double axisMax;
+
+        WindChart(List<ForecastDay> days) {
+            super(a);
+            LocalDate today = LocalDate.now(weatherZone().toZoneId());
+            Map<String, ForecastDay> byDate = new HashMap<>();
+            for (ForecastDay day : days) byDate.put(day.date, day);
+            StringBuilder description = new StringBuilder("Daily maximum wind");
+            double max = -1;
+            for (int i = 0; i < speeds.length; i++) {
+                String isoDate = today.plusDays(i).toString();
+                dates[i] = shortDate(isoDate);
+                ForecastDay day = byDate.get(isoDate);
+                double kmh = day == null ? Double.NaN : day.maxWindSpeedKmh;
+                speeds[i] = Double.isFinite(kmh) && kmh >= 0 ? displayWind(kmh) : Double.NaN;
+                if (Double.isFinite(speeds[i])) max = Math.max(max, speeds[i]);
+                description.append(", ").append(dates[i]).append(" ")
+                        .append(Double.isFinite(speeds[i]) ? windSpeed(kmh) : "unavailable");
+            }
+            axisMax = max < 0 ? Double.NaN : Math.max(10, Math.ceil(max / 10) * 10);
+            setContentDescription(Double.isFinite(axisMax) ? description.toString() : a.getString(R.string.forecast_wind_empty));
+        }
+
+        private View dailyValues() {
+            LinearLayout values = row();
+            for (int i = 0; i < speeds.length; i++) {
+                String value = Double.isFinite(speeds[i]) ? Math.round(speeds[i]) + " " + windUnit() : "—";
+                TextView label = text(value, 12, INK, false);
+                label.setGravity(Gravity.CENTER);
+                label.setContentDescription(dates[i] + ", maximum wind " + value);
+                values.addView(label, weight());
+            }
+            return values;
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float left = dp(26), right = getWidth() - dp(8), top = dp(8), bottom = getHeight() - dp(20);
+            paint.setTypeface(regular);
+            paint.setTextSize(dp(11));
+            paint.setStyle(Paint.Style.FILL);
+            paint.setStrokeWidth(dp(0.5f));
+            paint.setTextAlign(Paint.Align.RIGHT);
+            for (int i = 0; i < 3; i++) {
+                float y = top + (bottom - top) * i / 2;
+                paint.setColor(LINE);
+                canvas.drawLine(left, y, right, y, paint);
+                if (Double.isFinite(axisMax)) {
+                    paint.setColor(MUTED);
+                    canvas.drawText(String.valueOf(Math.round(axisMax * (2 - i) / 2)), left - dp(5), y + dp(3), paint);
+                }
+            }
+            paint.setColor(MUTED);
+            paint.setTextAlign(Paint.Align.CENTER);
+            if (!Double.isFinite(axisMax)) {
+                canvas.drawText(a.getString(R.string.forecast_wind_empty), (left + right) / 2, (top + bottom) / 2, paint);
+                return;
+            }
+            line.reset();
+            for (int i = 0; i < speeds.length; i++) {
+                float x = left + (right - left) * i / (speeds.length - 1);
+                float halfLabel = paint.measureText(dates[i]) / 2;
+                paint.setColor(MUTED);
+                canvas.drawText(dates[i], Math.min(x, getWidth() - halfLabel), getHeight() - dp(4), paint);
+                if (!Double.isFinite(speeds[i])) continue;
+                float y = bottom - (bottom - top) * (float) (speeds[i] / axisMax);
+                if (i == 0 || !Double.isFinite(speeds[i - 1])) line.moveTo(x, y);
+                else line.lineTo(x, y);
+                paint.setColor(Color.rgb(24, 225, 196));
+                canvas.drawCircle(x, y, dp(2), paint);
+            }
+            paint.setColor(Color.rgb(24, 225, 196));
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1.5f));
+            canvas.drawPath(line, paint);
+        }
     }
     private String pointCoordinates(SavedPoint point) {
         return point != null && point.hasLocation() ? String.format(Locale.US,"%.5f, %.5f",point.latitude,point.longitude) : a.getString(R.string.data_no_location);

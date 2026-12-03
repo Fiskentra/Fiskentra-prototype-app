@@ -2,6 +2,9 @@ package com.fiskentra.app.model;
 
 import org.json.JSONObject;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
+
 /** One local calendar day returned by the weather forecast provider. */
 public final class ForecastDay {
     public final String date;
@@ -20,15 +23,34 @@ public final class ForecastDay {
             double precipitationMm, double maxWindSpeedKmh,
             int dominantWindDirectionDegrees, String sunrise, String sunset) {
         this.date = date == null ? "" : date;
-        this.weatherCode = weatherCode;
+        this.weatherCode = weatherCode >= 0 ? weatherCode : -1;
         this.minTemperatureC = minTemperatureC;
         this.maxTemperatureC = maxTemperatureC;
-        this.precipitationProbabilityPercent = precipitationProbabilityPercent;
-        this.precipitationMm = precipitationMm;
-        this.maxWindSpeedKmh = maxWindSpeedKmh;
-        this.dominantWindDirectionDegrees = dominantWindDirectionDegrees;
-        this.sunrise = sunrise == null ? "" : sunrise;
-        this.sunset = sunset == null ? "" : sunset;
+        this.precipitationProbabilityPercent = precipitationProbabilityPercent >= 0
+                && precipitationProbabilityPercent <= 100 ? precipitationProbabilityPercent : -1;
+        this.precipitationMm = precipitationMm >= 0 ? precipitationMm : Double.NaN;
+        this.maxWindSpeedKmh = maxWindSpeedKmh >= 0 ? maxWindSpeedKmh : Double.NaN;
+        this.dominantWindDirectionDegrees = dominantWindDirectionDegrees >= 0
+                && dominantWindDirectionDegrees <= 360 ? dominantWindDirectionDegrees : -1;
+        this.sunrise = localSolarTime(sunrise);
+        this.sunset = localSolarTime(sunset);
+    }
+
+    private static String localSolarTime(String time) {
+        if (time == null || time.isEmpty()) return "";
+        try {
+            LocalDateTime.parse(time);
+            return time;
+        } catch (DateTimeParseException invalid) {
+            return "";
+        }
+    }
+
+    public boolean hasValues() {
+        return Double.isFinite(minTemperatureC) || Double.isFinite(maxTemperatureC)
+                || Double.isFinite(maxWindSpeedKmh) || dominantWindDirectionDegrees >= 0
+                || precipitationProbabilityPercent >= 0 || Double.isFinite(precipitationMm)
+                || weatherCode >= 0 || !sunrise.isEmpty() || !sunset.isEmpty();
     }
 
     public double meanTemperatureC() {
@@ -47,11 +69,11 @@ public final class ForecastDay {
         JSONObject value = new JSONObject();
         value.put("date", date);
         value.put("weather_code", weatherCode);
-        value.put("min_temperature_c", minTemperatureC);
-        value.put("max_temperature_c", maxTemperatureC);
+        if (Double.isFinite(minTemperatureC)) value.put("min_temperature_c", minTemperatureC);
+        if (Double.isFinite(maxTemperatureC)) value.put("max_temperature_c", maxTemperatureC);
         value.put("precipitation_probability_percent", precipitationProbabilityPercent);
-        value.put("precipitation_mm", precipitationMm);
-        value.put("max_wind_speed_kmh", maxWindSpeedKmh);
+        if (Double.isFinite(precipitationMm)) value.put("precipitation_mm", precipitationMm);
+        if (Double.isFinite(maxWindSpeedKmh)) value.put("max_wind_speed_kmh", maxWindSpeedKmh);
         value.put("dominant_wind_direction_degrees", dominantWindDirectionDegrees);
         value.put("sunrise", sunrise);
         value.put("sunset", sunset);
@@ -59,17 +81,18 @@ public final class ForecastDay {
     }
 
     public static ForecastDay fromJson(JSONObject value) {
-        if (value == null) return null;
-        return new ForecastDay(
+        if (value == null || value.isNull("date") || value.optString("date", "").isEmpty()) return null;
+        ForecastDay day = new ForecastDay(
                 value.optString("date", ""),
                 value.optInt("weather_code", -1),
-                value.optDouble("min_temperature_c", 0d),
-                value.optDouble("max_temperature_c", 0d),
-                value.optInt("precipitation_probability_percent", 0),
-                value.optDouble("precipitation_mm", 0d),
-                value.optDouble("max_wind_speed_kmh", 0d),
-                value.optInt("dominant_wind_direction_degrees", 0),
+                value.optDouble("min_temperature_c", Double.NaN),
+                value.optDouble("max_temperature_c", Double.NaN),
+                value.optInt("precipitation_probability_percent", -1),
+                value.optDouble("precipitation_mm", Double.NaN),
+                value.optDouble("max_wind_speed_kmh", Double.NaN),
+                value.optInt("dominant_wind_direction_degrees", -1),
                 value.optString("sunrise", ""),
                 value.optString("sunset", ""));
+        return day.hasValues() ? day : null;
     }
 }

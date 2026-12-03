@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="map_hazards">Danger points &amp; zones</string>
+    <string name="map_hazard_add_point">Add danger point</string>
+    <string name="map_hazard_add_zone">Add danger zone</string>
+    <string name="map_hazard_list_point">Point · %1$s</string>
+    <string name="map_hazard_list_zone">Zone · %1$s</string>
+    <string name="map_hazard_place_point">Tap the map to place the danger point.</string>
+    <string name="map_hazard_draw_zone">Trace the zone with one finger. Lift to close the outline.</string>
+    <string name="map_hazard_review_zone">Check the shaded area, then choose Done or Redraw.</string>
+    <string name="map_hazard_redraw">Redraw</string>
+    <string name="map_hazard_finish">Done</string>
+    <string name="map_hazard_invalid_boundary">Trace the area again in one clear loop, keeping the outline from crossing itself.</string>
+    <string name="map_hazard_name">Name</string>
+    <string name="map_hazard_name_required">Enter a name</string>
+    <string name="map_hazard_point_details">Danger point. Warns within %1$d m.</string>
+    <string name="map_hazard_zone_details">Danger zone with a %1$d m radius. Warns within %2$d m of the boundary or inside the zone.</string>
+    <string name="map_hazard_polygon_details">Danger zone drawn on the map. Warns within %1$d m of its boundary or inside the zone.</string>
+    <string name="map_hazard_alert_permissions">To receive vibration alerts, allow precise location and notifications and enable vibration for danger alerts in Android settings.</string>
+    <string name="map_hazard_delete">Delete danger marker</string>
+    <string name="map_hazard_delete_action">Delete</string>
+    <string name="map_hazard_confirm_delete">Delete “%1$s” and its proximity alert?</string>
+    <string name="map_hazard_delete_failed">Could not delete the danger marker. Please try again.</string>
+</resources>
