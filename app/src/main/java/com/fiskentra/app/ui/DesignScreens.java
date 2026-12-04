@@ -24,6 +24,7 @@ import com.fiskentra.app.R;
 import com.fiskentra.app.model.*;
 import com.fiskentra.app.weather.BiteOutlook;
 import com.fiskentra.app.weather.FishingAdvisor;
+import com.fiskentra.app.weather.PressureTrend;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -85,6 +86,7 @@ public final class DesignScreens {
     private boolean journalFeed, showPoints = true, showTrack = true;
     private int offlineRadiusKm = 5;
     private int forecastHourRange;
+    private boolean homePressureChart;
     private View fishFilterButton;
     private ListPopupWindow fishPopup;
     private final Calendar month = Calendar.getInstance(Locale.US);
@@ -228,6 +230,7 @@ public final class DesignScreens {
         }
         heading.addView(range);body.addView(heading,gap(8));
         addWindChart(body, true);
+        addPressureChart(body, true);
         section(body, "Weather by hour", s.forecast == null ? "Not loaded" : weatherTime(System.currentTimeMillis(), "z"));
         View hourly = hourlyStrip(true);
         body.addView(hourly, gap(6));
@@ -272,7 +275,7 @@ public final class DesignScreens {
         body.addView(hourlyStrip(false), gap(4));
         body.addView(bestWindowLine(), gap(8));
         LinearLayout connection=row();connection.addView(tinyStatus(R.drawable.ic_bluetooth,s.connected?"Flic connected":"Flic offline",BLUE),weight());connection.addView(tinyStatus(R.drawable.ic_map_pin,gps(),MUTED),weight());connection.addView(tinyStatus(R.drawable.ic_download,"Local capture",BLUE),weight());body.addView(connection,gap(3));
-        addWindChart(body, false);
+        if (homePressureChart) addPressureChart(body, false); else addWindChart(body, false);
         section(body,"Next 5 days",forecastCaption());body.addView(dailyStrip(false),gap(5));
         if(s.forecast==null)body.addView(forecastLoadAction(false),gap(4));else body.addView(actionLink(R.drawable.ic_cloud_sun,"DETAILED FORECAST",BLUE,()->host.go("forecastDetail")),gap(4));
         LinearLayout footer=col();footer.setPadding(dp(10),dp(6),dp(10),dp(8));footer.addView(button("START TRIP",R.drawable.ic_navigation,true,()->host.go("tripSetup")));root.addView(footer);
@@ -1144,9 +1147,159 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
     private void addWindChart(LinearLayout body, boolean detailed) {
         List<ForecastDay> days = s.forecast == null ? Collections.emptyList() : s.forecast.days;
         WindChart chart = new WindChart(days);
-        section(body, "Daily max wind", "Next 5 days · " + windUnit());
+        if (detailed) section(body, "Daily max wind", "Next 5 days · " + windUnit());
+        else chartHeader(body, "Daily max wind", "5 days · " + windUnit());
         body.addView(chart, new LinearLayout.LayoutParams(-1, dp(detailed ? 110 : 74)));
         if (detailed && Double.isFinite(chart.axisMax)) body.addView(chart.dailyValues(), gap(10));
+    }
+
+    /** Home-screen chart title with a Wind / Pressure switch. */
+    private void chartHeader(LinearLayout body, String title, String caption) {
+        LinearLayout line = row();
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setPadding(0, dp(8), 0, dp(8));
+        LinearLayout copy = col();
+        copy.addView(text(title, 15, INK, true));
+        copy.addView(text(caption, 11, MUTED, false));
+        line.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        View wind = chip("Wind", !homePressureChart, () -> { homePressureChart = false; host.go("home"); });
+        View pressure = chip("Pressure", homePressureChart, () -> { homePressureChart = true; host.go("home"); });
+        wind.setSelected(!homePressureChart);
+        pressure.setSelected(homePressureChart);
+        wind.setContentDescription("Show daily max wind chart");
+        pressure.setContentDescription("Show pressure chart");
+        line.addView(wind, new LinearLayout.LayoutParams(dp(58), dp(32)));
+        LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(dp(72), dp(32));
+        second.setMargins(dp(6), 0, 0, 0);
+        line.addView(pressure, second);
+        body.addView(line);
+    }
+
+    private void addPressureChart(LinearLayout body, boolean detailed) {
+        PressureChart chart = new PressureChart();
+        String unit = s.imperial ? "inHg" : "hPa";
+        if (detailed) section(body, "Pressure", "Next 5 days · sea level · " + unit);
+        else chartHeader(body, "Pressure", "5 days · sea level · " + unit);
+        body.addView(chart, new LinearLayout.LayoutParams(-1, dp(detailed ? 110 : 84)));
+        body.addView(text(chart.summary, 12, chart.samples.isEmpty() ? MUTED : INK, false), gap(detailed ? 10 : 4));
+    }
+
+    private final class PressureChart extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path line = new Path();
+        private final List<ForecastHour> samples;
+        private final long start, end, now = System.currentTimeMillis();
+        private final String[] dates = new String[5];
+        private final double low, high;
+        final String summary;
+
+        PressureChart() {
+            super(a);
+            java.time.ZoneId zone = weatherZone().toZoneId();
+            LocalDate today = LocalDate.now(zone);
+            start = today.atStartOfDay(zone).toInstant().toEpochMilli();
+            end = today.plusDays(dates.length).atStartOfDay(zone).toInstant().toEpochMilli();
+            for (int i = 0; i < dates.length; i++) dates[i] = shortDate(today.plusDays(i).toString());
+            samples = PressureTrend.samples(s.forecast == null ? null : s.forecast.hours, start, end);
+            double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
+            for (ForecastHour hour : samples) {
+                min = Math.min(min, hour.pressureHpa);
+                max = Math.max(max, hour.pressureHpa);
+            }
+            if (samples.isEmpty()) {
+                low = high = Double.NaN;
+            } else {
+                double floor = Math.floor(min / 5) * 5, ceiling = Math.ceil(max / 5) * 5;
+                if (ceiling - floor < 10) {
+                    double middle = (floor + ceiling) / 2;
+                    floor = Math.floor((middle - 5) / 5) * 5;
+                    ceiling = floor + 10;
+                }
+                if ((ceiling - floor) % 10 != 0) ceiling += 5; // keep the middle grid line on a round value
+                low = floor;
+                high = ceiling;
+            }
+            summary = describe(min, max);
+            setContentDescription(samples.isEmpty() ? summary : "Sea-level pressure, next 5 days. " + summary
+                    + ". Range " + pressure(min) + " to " + pressure(max));
+        }
+
+        private String describe(double min, double max) {
+            if (s.forecast == null) return "Load the forecast to see pressure.";
+            if (samples.isEmpty()) return "No hourly pressure in the saved forecast. Refresh to load it.";
+            List<ForecastHour> hours = s.forecast.hours;
+            ForecastHour current = PressureTrend.current(hours, now);
+            double change = PressureTrend.change24h(hours, now);
+            PressureTrend.Tendency tendency = PressureTrend.tendency(change);
+            StringBuilder text = new StringBuilder();
+            if (current != null) text.append("Now ").append(pressure(current.pressureHpa));
+            if (tendency != null) {
+                if (text.length() > 0) text.append(" · ");
+                text.append(tendency.label);
+                if (tendency != PressureTrend.Tendency.STEADY) text.append(" ").append(pressureDelta(change));
+                text.append(" in 24 h");
+            }
+            if (text.length() == 0) text.append("Range ").append(pressure(min)).append(" to ").append(pressure(max));
+            return text.toString();
+        }
+
+        private String axisLabel(double hpa) {
+            return s.imperial ? String.format(Locale.US, "%.2f", hpa * 0.02953) : String.valueOf(Math.round(hpa));
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float left = dp(s.imperial ? 34 : 32), right = getWidth() - dp(8), top = dp(8), bottom = getHeight() - dp(20);
+            paint.setTypeface(regular);
+            paint.setTextSize(dp(11));
+            paint.setStyle(Paint.Style.FILL);
+            paint.setStrokeWidth(dp(0.5f));
+            paint.setTextAlign(Paint.Align.RIGHT);
+            for (int i = 0; i < 3; i++) {
+                float y = top + (bottom - top) * i / 2;
+                paint.setColor(LINE);
+                canvas.drawLine(left, y, right, y, paint);
+                if (Double.isFinite(low)) {
+                    paint.setColor(MUTED);
+                    canvas.drawText(axisLabel(high - (high - low) * i / 2), left - dp(5), y + dp(3), paint);
+                }
+            }
+            float span = end - start;
+            paint.setTextAlign(Paint.Align.CENTER);
+            for (int i = 0; i < dates.length; i++) {
+                float dayLeft = left + (right - left) * i / dates.length;
+                if (i > 0) {
+                    paint.setColor(LINE);
+                    canvas.drawLine(dayLeft, top, dayLeft, bottom, paint);
+                }
+                paint.setColor(MUTED);
+                canvas.drawText(dates[i], dayLeft + (right - left) / dates.length / 2, getHeight() - dp(4), paint);
+            }
+            if (!Double.isFinite(low)) {
+                canvas.drawText("No pressure data", (left + right) / 2, (top + bottom) / 2, paint);
+                return;
+            }
+            line.reset();
+            ForecastHour previous = null;
+            float nowX = Float.NaN, nowY = Float.NaN;
+            for (ForecastHour hour : samples) {
+                float x = left + (right - left) * ((hour.timeMillis - start) / span);
+                float y = bottom - (bottom - top) * (float) ((hour.pressureHpa - low) / (high - low));
+                if (previous == null || hour.timeMillis - previous.timeMillis > 3_600_000L) line.moveTo(x, y);
+                else line.lineTo(x, y);
+                if (hour.timeMillis <= now && now < hour.timeMillis + 3_600_000L) { nowX = x; nowY = y; }
+                previous = hour;
+            }
+            paint.setColor(AMBER);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1.5f));
+            canvas.drawPath(line, paint);
+            if (Float.isFinite(nowX)) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(BLUE);
+                canvas.drawCircle(nowX, nowY, dp(3.5f), paint);
+            }
+        }
     }
 
     private final class WindChart extends View {
