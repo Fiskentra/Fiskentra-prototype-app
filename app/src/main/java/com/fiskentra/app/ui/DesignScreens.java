@@ -189,7 +189,7 @@ public final class DesignScreens {
     }
     private View topTabs() {
         LinearLayout tabs = row();
-        String[] labels = {"Forecast", "Map", "To map"};
+        String[] labels = {"Forecast", "Map"};
         for (int i = 0; i < labels.length; i++) {
             final int index = i; boolean selected = i == 0 ? route.equals("home") : i == 1 && !route.equals("home");
             LinearLayout cell = col(); TextView label = text(labels[i], 13, selected ? BLUE : MUTED, false);
