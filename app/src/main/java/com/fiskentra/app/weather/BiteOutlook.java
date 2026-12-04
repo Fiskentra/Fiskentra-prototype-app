@@ -57,7 +57,7 @@ public final class BiteOutlook {
         if (Double.isFinite(change)) {
             if (Math.abs(change) >= 3) {
                 score--;
-                reasons.add(String.format(java.util.Locale.US, "Pressure changing fast (%+.1f hPa in 3 h)", change));
+                reasons.add("Pressure changing fast over 3 h");
             } else if (change <= 1) {
                 score++;
                 reasons.add("Pressure steady or easing");

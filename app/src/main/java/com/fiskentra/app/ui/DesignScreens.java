@@ -26,6 +26,7 @@ import com.fiskentra.app.weather.BiteOutlook;
 import com.fiskentra.app.weather.FishingAdvisor;
 import com.fiskentra.app.weather.MoonCalc;
 import com.fiskentra.app.weather.PressureTrend;
+import com.fiskentra.app.weather.PressureUnit;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -250,7 +251,7 @@ public final class DesignScreens {
         WeatherSnapshot current=s.forecast==null?null:s.forecast.current;
         section(body,"Factors",current==null?"Not loaded":weatherTime(current.observedAt, "MMM d, HH:mm"));
         LinearLayout factors=row(),left=panel(5),right=panel(5);
-        left.addView(factor(R.drawable.ic_gauge,"Pressure",current==null?"Not loaded":pressure(current.pressureHpa)));
+        View pressureFactor=factor(R.drawable.ic_gauge,"Pressure",current==null?"Not loaded":pressure(current.pressureHpa));pressureFactor.setOnClickListener(v->choosePressureUnit());left.addView(pressureFactor);
         left.addView(factor(R.drawable.ic_wind,"Wind",current==null?"Not loaded":wind(current)));
         left.addView(factor(R.drawable.ic_cloud_rain,"Precipitation",current==null?"Not loaded":rainAmount(current.precipitationMm)));
         left.addView(factor(R.drawable.ic_temperature,"Water temperature","Not measured"));
@@ -271,7 +272,7 @@ public final class DesignScreens {
     private View today(){
         LinearLayout root=base(false,true),body=scrollBody(root,10);WeatherSnapshot now=s.forecast==null?null:s.forecast.current;
         LinearLayout hero=panel(7),line=row();line.setGravity(Gravity.CENTER_VERTICAL);line.addView(icon(R.drawable.ic_fish,LIME,40));LinearLayout species=col();species.setPadding(dp(8),0,0,0);species.addView(text(s.species+" · Conditions guide",17,INK,false));species.addView(text(todayOutlook(),12,MUTED,false));line.addView(species,new LinearLayout.LayoutParams(0,-2,1));line.addView(text(now==null?"—":temperature(now.temperatureC),21,INK,false));line.addView(conditionIcon(now==null?-1:now.weatherCode,AMBER,28));hero.addView(line);hero.setOnClickListener(v->openForecastFishPicker());body.addView(hero,gap(6));
-        LinearLayout metrics=row();metrics.addView(metric(R.drawable.ic_gauge,"Pressure",now==null?"—":pressure(now.pressureHpa)),weight());metrics.addView(metric(R.drawable.ic_wind,"Wind",now==null?"—":wind(now)),weight());metrics.addView(metric(R.drawable.ic_droplet,"Humidity",now==null?"—":percent(now.humidityPercent)),weight());View moon=metric(R.drawable.ic_moon,"Moon",moonShort());moon.setOnClickListener(v->showMoon());moon.setContentDescription("Moon, "+moonShort()+". Show Moon details");metrics.addView(moon,weight());body.addView(metrics,gap(3));
+        LinearLayout metrics=row();View pressureMetric=metric(R.drawable.ic_gauge,"Pressure",now==null?"—":pressure(now.pressureHpa));pressureMetric.setOnClickListener(v->choosePressureUnit());pressureMetric.setContentDescription("Pressure, "+(now==null?"not loaded":pressure(now.pressureHpa))+". Change pressure unit");metrics.addView(pressureMetric,weight());metrics.addView(metric(R.drawable.ic_wind,"Wind",now==null?"—":wind(now)),weight());metrics.addView(metric(R.drawable.ic_droplet,"Humidity",now==null?"—":percent(now.humidityPercent)),weight());View moon=metric(R.drawable.ic_moon,"Moon",moonShort());moon.setOnClickListener(v->showMoon());moon.setContentDescription("Moon, "+moonShort()+". Show Moon details");metrics.addView(moon,weight());body.addView(metrics,gap(3));
         section(body, "Hourly weather", s.forecast == null ? "Not loaded" : "Tap an hour · " + weatherTime(System.currentTimeMillis(), "z"));
         body.addView(hourlyStrip(false), gap(4));
         body.addView(bestWindowLine(), gap(8));
@@ -1111,16 +1112,34 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         return s.imperial ? String.format(Locale.US, "%.2f in", mm / 25.4) : String.format(Locale.US, "%.1f mm", mm);
     }
 
+    private static final String FORECAST_PREFS = "forecast_display", PRESSURE_UNIT = "pressure_unit";
+
+    /** The unit chosen on the forecast page; until then inHg for imperial and hPa for metric. */
+    private PressureUnit pressureUnit() {
+        String saved = a.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE).getString(PRESSURE_UNIT, "");
+        return PressureUnit.parse(saved, s.imperial ? PressureUnit.INHG : PressureUnit.HPA);
+    }
+
+    private void choosePressureUnit() {
+        PressureUnit[] units = PressureUnit.values();
+        String[] labels = new String[units.length];
+        for (int i = 0; i < units.length; i++) labels[i] = units[i].label;
+        new AlertDialog.Builder(a).setTitle("Pressure unit")
+                .setSingleChoiceItems(labels, pressureUnit().ordinal(), (dialog, which) -> {
+                    a.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE).edit()
+                            .putString(PRESSURE_UNIT, units[which].name()).apply();
+                    dialog.dismiss();
+                    host.go(route);
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
     private String pressure(double hpa) {
-        if (!Double.isFinite(hpa) || hpa <= 0) return "—";
-        return s.imperial ? String.format(Locale.US, "%.2f inHg", hpa * 0.02953) : Math.round(hpa) + " hPa";
+        return pressureUnit().format(hpa);
     }
 
     private String pressureDelta(double hpa) {
-        if (!Double.isFinite(hpa)) return "—";
-        if (hpa == 0) return s.imperial ? "0 inHg" : "0 hPa";
-        return s.imperial ? String.format(Locale.US, "%+.3f inHg", hpa * 0.02953)
-                : String.format(Locale.US, "%+.1f hPa", hpa);
+        return pressureUnit().formatDelta(hpa);
     }
 
     private String percent(int value) {
@@ -1222,7 +1241,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
 
     private void addPressureChart(LinearLayout body, boolean detailed) {
         PressureChart chart = new PressureChart();
-        String unit = s.imperial ? "inHg" : "hPa";
+        String unit = pressureUnit().symbol;
         if (detailed) section(body, "Pressure", "Next 5 days · sea level · " + unit);
         else chartHeader(body, "Pressure", "5 days · sea level · " + unit);
         body.addView(chart, new LinearLayout.LayoutParams(-1, dp(detailed ? 110 : 84)));
@@ -1235,6 +1254,8 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         private final List<ForecastHour> samples;
         private final long start, end, now = System.currentTimeMillis();
         private final String[] dates = new String[5];
+        private final PressureUnit unit = pressureUnit();
+        /** Axis bounds in the display unit. */
         private final double low, high;
         final String summary;
 
@@ -1251,19 +1272,10 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
                 min = Math.min(min, hour.pressureHpa);
                 max = Math.max(max, hour.pressureHpa);
             }
-            if (samples.isEmpty()) {
-                low = high = Double.NaN;
-            } else {
-                double floor = Math.floor(min / 5) * 5, ceiling = Math.ceil(max / 5) * 5;
-                if (ceiling - floor < 10) {
-                    double middle = (floor + ceiling) / 2;
-                    floor = Math.floor((middle - 5) / 5) * 5;
-                    ceiling = floor + 10;
-                }
-                if ((ceiling - floor) % 10 != 0) ceiling += 5; // keep the middle grid line on a round value
-                low = floor;
-                high = ceiling;
-            }
+            double[] range = samples.isEmpty() ? null
+                    : PressureUnit.axisRange(unit.fromHpa(min), unit.fromHpa(max), unit.axisStep);
+            low = range == null ? Double.NaN : range[0];
+            high = range == null ? Double.NaN : range[1];
             summary = describe(min, max);
             setContentDescription(samples.isEmpty() ? summary : "Sea-level pressure, next 5 days. " + summary
                     + ". Range " + pressure(min) + " to " + pressure(max));
@@ -1288,13 +1300,9 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             return text.toString();
         }
 
-        private String axisLabel(double hpa) {
-            return s.imperial ? String.format(Locale.US, "%.2f", hpa * 0.02953) : String.valueOf(Math.round(hpa));
-        }
-
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            float left = dp(s.imperial ? 34 : 32), right = getWidth() - dp(8), top = dp(8), bottom = getHeight() - dp(20);
+            float left = dp(unit == PressureUnit.INHG ? 34 : 32), right = getWidth() - dp(8), top = dp(8), bottom = getHeight() - dp(20);
             paint.setTypeface(regular);
             paint.setTextSize(dp(11));
             paint.setStyle(Paint.Style.FILL);
@@ -1306,7 +1314,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
                 canvas.drawLine(left, y, right, y, paint);
                 if (Double.isFinite(low)) {
                     paint.setColor(MUTED);
-                    canvas.drawText(axisLabel(high - (high - low) * i / 2), left - dp(5), y + dp(3), paint);
+                    canvas.drawText(unit.axisLabel(high - (high - low) * i / 2), left - dp(5), y + dp(3), paint);
                 }
             }
             float span = end - start;
@@ -1329,7 +1337,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             float nowX = Float.NaN, nowY = Float.NaN;
             for (ForecastHour hour : samples) {
                 float x = left + (right - left) * ((hour.timeMillis - start) / span);
-                float y = bottom - (bottom - top) * (float) ((hour.pressureHpa - low) / (high - low));
+                float y = bottom - (bottom - top) * (float) ((unit.fromHpa(hour.pressureHpa) - low) / (high - low));
                 if (previous == null || hour.timeMillis - previous.timeMillis > 3_600_000L) line.moveTo(x, y);
                 else line.lineTo(x, y);
                 if (hour.timeMillis <= now && now < hour.timeMillis + 3_600_000L) { nowX = x; nowY = y; }
