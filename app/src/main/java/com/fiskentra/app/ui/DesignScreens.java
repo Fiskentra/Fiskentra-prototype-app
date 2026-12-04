@@ -28,6 +28,7 @@ import com.fiskentra.app.weather.MoonCalc;
 import com.fiskentra.app.weather.OpenMeteoMarine;
 import com.fiskentra.app.weather.PressureTrend;
 import com.fiskentra.app.weather.PressureUnit;
+import com.fiskentra.app.weather.SunCalc;
 import com.fiskentra.app.weather.WaterTemperature;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -259,6 +260,7 @@ public final class DesignScreens {
         left.addView(factor(R.drawable.ic_wind,"Wind",current==null?"Not loaded":wind(current)));
         left.addView(factor(R.drawable.ic_cloud_rain,"Precipitation",current==null?"Not loaded":rainAmount(current.precipitationMm)));
         View water=factor(R.drawable.ic_temperature,"Water temperature",waterTemperatureLabel());water.setOnClickListener(v->editWaterTemperature());left.addView(water);
+        View daylight=factor(R.drawable.ic_sun,"Daylight",daylightLabel());daylight.setOnClickListener(v->showDaylight());left.addView(daylight);
         View moon=factor(R.drawable.ic_moon,"Moon",moonShort()+" · day "+MoonCalc.cycleDay(System.currentTimeMillis()));moon.setOnClickListener(v->showMoon());right.addView(moon);right.addView(factor(R.drawable.ic_compass,"Geomagnetic activity","Coming soon"));
         View seaFactor=factor(R.drawable.ic_waves,"Sea",seaLabel());seaFactor.setOnClickListener(v->showSea());right.addView(seaFactor);right.addView(factor(R.drawable.ic_droplet,"Humidity",current==null?"Not loaded":percent(current.humidityPercent)));
         factors.addView(left,weight());factors.addView(right,weight());body.addView(factors,gap(10));
@@ -496,6 +498,12 @@ public final class DesignScreens {
         if (day.sunrise.length() >= 16) details.append("\nSunrise ").append(day.sunrise.substring(11, 16));
         if (day.sunset.length() >= 16) details.append("\nSunset ").append(day.sunset.substring(11, 16));
         try {
+            String twilight = twilightLine(LocalDate.parse(day.date));
+            if (!twilight.isEmpty()) details.append("\n").append(twilight);
+        } catch (java.time.format.DateTimeParseException ignored) {
+            // No twilight line for a date that cannot be read.
+        }
+        try {
             LocalDate date = LocalDate.parse(day.date);
             long noon = date.atTime(12, 0).atZone(weatherZone().toZoneId()).toInstant().toEpochMilli();
             details.append("\nMoon ").append(MoonCalc.phaseName(MoonCalc.phase(noon)).toLowerCase(Locale.US))
@@ -507,6 +515,59 @@ public final class DesignScreens {
         }
         details.append("\n\n").append(s.species).append(" · Conditions guide\n").append(guidanceFor(day));
         message(shortDate(day.date), details.toString());
+    }
+
+    /** Sun times at the forecast location, or null without a forecast. */
+    private SunCalc.Day sunDay(LocalDate date) {
+        return s.forecast == null ? null : SunCalc.day(date, s.forecast.latitude, s.forecast.longitude);
+    }
+
+    private static String duration(long millis) {
+        long minutes = Math.round(millis / 60_000d);
+        return minutes / 60 + " h " + String.format(Locale.US, "%02d", minutes % 60) + " min";
+    }
+
+    private String daylightLabel() {
+        SunCalc.Day day = sunDay(LocalDate.now(weatherZone().toZoneId()));
+        if (day == null) return "Not loaded";
+        if (day.polarNight) return "Polar night";
+        if (day.midnightSun) return "Midnight sun";
+        return duration(day.daylightMillis());
+    }
+
+    /** "Civil dawn 07:16 · dusk 16:36" plus the day length for a forecast day, or "". */
+    private String twilightLine(LocalDate date) {
+        SunCalc.Day day = sunDay(date);
+        if (day == null) return "";
+        String dawn = day.dawn < 0 ? (day.twilightAllNight ? "Light all night" : "No civil dawn")
+                : "Civil dawn " + weatherTime(day.dawn, "HH:mm");
+        String dusk = day.dusk < 0 ? "" : " · dusk " + weatherTime(day.dusk, "HH:mm");
+        return dawn + dusk + "\nDay length " + duration(day.daylightMillis());
+    }
+
+    private void showDaylight() {
+        LocalDate today = LocalDate.now(weatherZone().toZoneId());
+        SunCalc.Day day = sunDay(today), yesterday = sunDay(today.minusDays(1));
+        if (day == null) {
+            message("Daylight", "Load the forecast first.");
+            return;
+        }
+        StringBuilder body = new StringBuilder();
+        if (day.polarNight) body.append("Polar night: the Sun stays below the horizon today.\n");
+        if (day.midnightSun) body.append("Midnight sun: the Sun stays above the horizon all day.\n");
+        if (day.twilightAllNight && !day.midnightSun) body.append("Twilight lasts all night.\n");
+        body.append("Civil dawn ").append(day.dawn < 0 ? "—" : weatherTime(day.dawn, "HH:mm"))
+                .append("\nSunrise ").append(day.sunrise < 0 ? "—" : weatherTime(day.sunrise, "HH:mm"))
+                .append("\nSunset ").append(day.sunset < 0 ? "—" : weatherTime(day.sunset, "HH:mm"))
+                .append("\nCivil dusk ").append(day.dusk < 0 ? "—" : weatherTime(day.dusk, "HH:mm"))
+                .append("\n\nDay length ").append(duration(day.daylightMillis()));
+        long change = Math.round((day.daylightMillis() - yesterday.daylightMillis()) / 60_000d);
+        if (!day.polarNight && !day.midnightSun && !yesterday.polarNight && !yesterday.midnightSun)
+            body.append(change == 0 ? " (same as yesterday)" : String.format(Locale.US, " (%+d min vs yesterday)", change));
+        body.append("\n\nCivil twilight is when the Sun is less than 6° below the horizon: light enough to see without a lamp. "
+                + "Dawn and dusk fish in the species guide are timed from sunrise and sunset.")
+                .append("\n\nCalculated on this phone for the forecast location. Times can be a minute or two off.");
+        message("Daylight", body.toString());
     }
 
     /** Short phase label for a narrow metric, e.g. "Waxing 34%". */
