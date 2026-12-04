@@ -24,6 +24,7 @@ import com.fiskentra.app.R;
 import com.fiskentra.app.model.*;
 import com.fiskentra.app.weather.BiteOutlook;
 import com.fiskentra.app.weather.FishingAdvisor;
+import com.fiskentra.app.weather.MoonCalc;
 import com.fiskentra.app.weather.PressureTrend;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -253,7 +254,7 @@ public final class DesignScreens {
         left.addView(factor(R.drawable.ic_wind,"Wind",current==null?"Not loaded":wind(current)));
         left.addView(factor(R.drawable.ic_cloud_rain,"Precipitation",current==null?"Not loaded":rainAmount(current.precipitationMm)));
         left.addView(factor(R.drawable.ic_temperature,"Water temperature","Not measured"));
-        right.addView(factor(R.drawable.ic_moon,"Moon","Coming soon"));right.addView(factor(R.drawable.ic_compass,"Geomagnetic activity","Coming soon"));
+        View moon=factor(R.drawable.ic_moon,"Moon",moonShort()+" · day "+MoonCalc.cycleDay(System.currentTimeMillis()));moon.setOnClickListener(v->showMoon());right.addView(moon);right.addView(factor(R.drawable.ic_compass,"Geomagnetic activity","Coming soon"));
         right.addView(factor(R.drawable.ic_waves,"Waves","Not measured"));right.addView(factor(R.drawable.ic_droplet,"Humidity",current==null?"Not loaded":percent(current.humidityPercent)));
         factors.addView(left,weight());factors.addView(right,weight());body.addView(factors,gap(10));
         body.addView(text(s.species + " · " + todayOutlook(), 12, MUTED, false), gap(10));
@@ -270,7 +271,7 @@ public final class DesignScreens {
     private View today(){
         LinearLayout root=base(false,true),body=scrollBody(root,10);WeatherSnapshot now=s.forecast==null?null:s.forecast.current;
         LinearLayout hero=panel(7),line=row();line.setGravity(Gravity.CENTER_VERTICAL);line.addView(icon(R.drawable.ic_fish,LIME,40));LinearLayout species=col();species.setPadding(dp(8),0,0,0);species.addView(text(s.species+" · Conditions guide",17,INK,false));species.addView(text(todayOutlook(),12,MUTED,false));line.addView(species,new LinearLayout.LayoutParams(0,-2,1));line.addView(text(now==null?"—":temperature(now.temperatureC),21,INK,false));line.addView(conditionIcon(now==null?-1:now.weatherCode,AMBER,28));hero.addView(line);hero.setOnClickListener(v->openForecastFishPicker());body.addView(hero,gap(6));
-        LinearLayout metrics=row();metrics.addView(metric(R.drawable.ic_gauge,"Pressure",now==null?"—":pressure(now.pressureHpa)),weight());metrics.addView(metric(R.drawable.ic_wind,"Wind",now==null?"—":wind(now)),weight());metrics.addView(metric(R.drawable.ic_droplet,"Humidity",now==null?"—":percent(now.humidityPercent)),weight());metrics.addView(metric(R.drawable.ic_moon,"Moon","Coming soon"),weight());body.addView(metrics,gap(3));
+        LinearLayout metrics=row();metrics.addView(metric(R.drawable.ic_gauge,"Pressure",now==null?"—":pressure(now.pressureHpa)),weight());metrics.addView(metric(R.drawable.ic_wind,"Wind",now==null?"—":wind(now)),weight());metrics.addView(metric(R.drawable.ic_droplet,"Humidity",now==null?"—":percent(now.humidityPercent)),weight());View moon=metric(R.drawable.ic_moon,"Moon",moonShort());moon.setOnClickListener(v->showMoon());moon.setContentDescription("Moon, "+moonShort()+". Show Moon details");metrics.addView(moon,weight());body.addView(metrics,gap(3));
         section(body, "Hourly weather", s.forecast == null ? "Not loaded" : "Tap an hour · " + weatherTime(System.currentTimeMillis(), "z"));
         body.addView(hourlyStrip(false), gap(4));
         body.addView(bestWindowLine(), gap(8));
@@ -457,8 +458,52 @@ public final class DesignScreens {
         details.append("\nMax wind ").append(windSpeed(day.maxWindSpeedKmh));
         if (day.sunrise.length() >= 16) details.append("\nSunrise ").append(day.sunrise.substring(11, 16));
         if (day.sunset.length() >= 16) details.append("\nSunset ").append(day.sunset.substring(11, 16));
+        try {
+            LocalDate date = LocalDate.parse(day.date);
+            long noon = date.atTime(12, 0).atZone(weatherZone().toZoneId()).toInstant().toEpochMilli();
+            details.append("\nMoon ").append(MoonCalc.phaseName(MoonCalc.phase(noon)).toLowerCase(Locale.US))
+                    .append(", ").append(Math.round(MoonCalc.illumination(noon) * 100)).append("% lit");
+            String times = moonTimes(date);
+            if (!times.isEmpty()) details.append("\n").append(times);
+        } catch (java.time.format.DateTimeParseException ignored) {
+            // The day list keeps provider dates as text; skip the Moon line for one that cannot be read.
+        }
         details.append("\n\n").append(s.species).append(" · Conditions guide\n").append(guidanceFor(day));
         message(shortDate(day.date), details.toString());
+    }
+
+    /** Short phase label for a narrow metric, e.g. "Waxing 34%". */
+    private String moonShort() {
+        long now = System.currentTimeMillis();
+        double phase = MoonCalc.phase(now);
+        String name = MoonCalc.phaseName(phase);
+        if (name.equals("New moon") || name.equals("Full moon")) return name;
+        return (phase < 0.5 ? "Waxing " : "Waning ") + Math.round(MoonCalc.illumination(now) * 100) + "%";
+    }
+
+    /** Moonrise and moonset on a local date at the forecast location in time order, or "" without a location. */
+    private String moonTimes(LocalDate date) {
+        if (s.forecast == null) return "";
+        long[] times = MoonCalc.riseSet(date, weatherZone().toZoneId(), s.forecast.latitude, s.forecast.longitude);
+        String rise = times[0] < 0 ? "No moonrise" : "Moonrise " + weatherTime(times[0], "HH:mm");
+        String set = times[1] < 0 ? "No moonset" : "Moonset " + weatherTime(times[1], "HH:mm");
+        return times[1] >= 0 && (times[0] < 0 || times[1] < times[0]) ? set + " · " + rise : rise + " · " + set;
+    }
+
+    private void showMoon() {
+        long now = System.currentTimeMillis();
+        double phase = MoonCalc.phase(now);
+        StringBuilder body = new StringBuilder(MoonCalc.phaseName(phase)).append(" · ")
+                .append(Math.round(MoonCalc.illumination(now) * 100)).append("% lit")
+                .append("\nDay ").append(MoonCalc.cycleDay(now)).append(" of the 29.5-day cycle");
+        String times = moonTimes(LocalDate.now(weatherZone().toZoneId()));
+        body.append("\n\n").append(times.isEmpty() ? "Load the forecast to see moonrise and moonset." : "Today: " + times);
+        long full = MoonCalc.nextPhase(now, 0.5), fresh = MoonCalc.nextPhase(now, 0);
+        if (full > 0) body.append("\nNext full moon ").append(weatherTime(full, "EEE, MMM d · HH:mm"));
+        if (fresh > 0) body.append("\nNext new moon ").append(weatherTime(fresh, "EEE, MMM d · HH:mm"));
+        body.append("\n\nCalculated on this phone for the forecast location. Times can be a few minutes off.")
+                .append("\n\nThe bite outlook does not use the Moon: studies of its effect on catches disagree.");
+        message("Moon", body.toString());
     }
 
     private View forecastLoadAction(boolean fullButton) {
