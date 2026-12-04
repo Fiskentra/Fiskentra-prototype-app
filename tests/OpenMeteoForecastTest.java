@@ -91,7 +91,9 @@ public final class OpenMeteoForecastTest {
                 .put("pressure_msl", new JSONArray("[1007.5,null]"))
                 .put("wind_speed_10m", new JSONArray("[0]"))
                 .put("wind_gusts_10m", new JSONArray("[31.5]"))
-                .put("wind_direction_10m", new JSONArray("[315,400]"));
+                .put("wind_direction_10m", new JSONArray("[315,400]"))
+                .put("precipitation", new JSONArray("[0.4,-1]"))
+                .put("cloud_cover", new JSONArray("[85,120]"));
         root.put("hourly", hourly);
 
         JSONObject daily = new JSONObject();
@@ -104,6 +106,7 @@ public final class OpenMeteoForecastTest {
         daily.put("time", dates).put("temperature_2m_min", lows).put("temperature_2m_max", highs)
                 .put("wind_speed_10m_max", winds)
                 .put("wind_gusts_10m_max", new JSONArray().put(40))
+                .put("cloud_cover_mean", new JSONArray().put(62))
                 .put("sunrise", new JSONArray().put(seconds("2026-10-25T07:00:00Z")));
         root.put("daily", daily);
         JSONObject current = new JSONObject().put("time", first + 900).put("temperature_2m", 8)
@@ -149,12 +152,18 @@ public final class OpenMeteoForecastTest {
         check(firstHour.windGustKmh == 31.5 && firstHour.windDirectionDegrees == 315, "hourly gusts and direction");
         check(Double.isNaN(secondHour.windGustKmh) && secondHour.windDirectionDegrees == -1,
                 "missing gust and out-of-range direction stay unknown");
+        check(firstHour.precipitationMm == 0.4 && firstHour.cloudCoverPercent == 85, "hourly rain amount and clouds");
+        check(Double.isNaN(secondHour.precipitationMm) && secondHour.cloudCoverPercent == -1,
+                "negative rain and cloud cover over 100% stay unknown");
+        check(day.cloudCoverMeanPercent == 62 && forecast.days.get(1).cloudCoverMeanPercent == -1, "daily mean clouds");
         check(day.maxWindGustKmh == 40 && Double.isNaN(forecast.days.get(1).maxWindGustKmh), "daily max gust");
 
         JSONObject saved = forecast.toJson();
         WeatherForecast restored = WeatherForecast.fromJson(new JSONObject(saved.toString()));
         check(restored.hours.get(0).windGustKmh == 31.5 && restored.hours.get(0).windDirectionDegrees == 315
                 && restored.days.get(0).maxWindGustKmh == 40, "gusts and direction survive the cache");
+        check(restored.hours.get(0).precipitationMm == 0.4 && restored.hours.get(0).cloudCoverPercent == 85
+                && restored.days.get(0).cloudCoverMeanPercent == 62, "rain amount and clouds survive the cache");
         check(restored.hours.size() == 24 && Double.isNaN(restored.hours.get(1).temperatureC),
                 "sparse hourly cache round trip");
         check(restored.hours.get(1).timeMillis == secondHour.timeMillis, "round trip retains second DST hour");

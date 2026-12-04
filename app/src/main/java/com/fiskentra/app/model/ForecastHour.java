@@ -14,6 +14,10 @@ public final class ForecastHour {
     public final double windGustKmh;
     /** Direction the wind blows from, 0-360, or -1 when unknown. */
     public final int windDirectionDegrees;
+    /** Rain, showers and snow water for the preceding hour in mm; NaN when unknown. */
+    public final double precipitationMm;
+    /** Total cloud cover 0-100, or -1 when unknown. */
+    public final int cloudCoverPercent;
 
     public ForecastHour(long timeMillis, double temperatureC, double windSpeedKmh,
             int weatherCode, int precipitationProbabilityPercent) {
@@ -29,6 +33,15 @@ public final class ForecastHour {
     public ForecastHour(long timeMillis, double temperatureC, double windSpeedKmh,
             int weatherCode, int precipitationProbabilityPercent, double pressureHpa,
             double windGustKmh, int windDirectionDegrees) {
+        this(timeMillis, temperatureC, windSpeedKmh, weatherCode, precipitationProbabilityPercent, pressureHpa,
+                windGustKmh, windDirectionDegrees, Double.NaN, -1);
+    }
+
+    public ForecastHour(long timeMillis, double temperatureC, double windSpeedKmh,
+            int weatherCode, int precipitationProbabilityPercent, double pressureHpa,
+            double windGustKmh, int windDirectionDegrees, double precipitationMm, int cloudCoverPercent) {
+        this.precipitationMm = Double.isFinite(precipitationMm) && precipitationMm >= 0 ? precipitationMm : Double.NaN;
+        this.cloudCoverPercent = cloudCoverPercent >= 0 && cloudCoverPercent <= 100 ? cloudCoverPercent : -1;
         this.windGustKmh = Double.isFinite(windGustKmh) && windGustKmh >= 0 ? windGustKmh : Double.NaN;
         this.windDirectionDegrees = windDirectionDegrees >= 0 && windDirectionDegrees <= 360 ? windDirectionDegrees : -1;
         this.timeMillis = timeMillis;
@@ -52,6 +65,8 @@ public final class ForecastHour {
         if (Double.isFinite(pressureHpa)) value.put("pressure_hpa", pressureHpa);
         if (Double.isFinite(windGustKmh)) value.put("wind_gust_kmh", windGustKmh);
         if (windDirectionDegrees >= 0) value.put("wind_direction_degrees", windDirectionDegrees);
+        if (Double.isFinite(precipitationMm)) value.put("precipitation_mm", precipitationMm);
+        if (cloudCoverPercent >= 0) value.put("cloud_cover_percent", cloudCoverPercent);
         if (weatherCode >= 0) value.put("weather_code", weatherCode);
         if (precipitationProbabilityPercent >= 0)
             value.put("precipitation_probability_percent", precipitationProbabilityPercent);
@@ -65,7 +80,8 @@ public final class ForecastHour {
         ForecastHour hour = new ForecastHour(timeMillis, value.optDouble("temperature_c", Double.NaN),
                 value.optDouble("wind_speed_kmh", Double.NaN), value.optInt("weather_code", -1),
                 value.optInt("precipitation_probability_percent", -1), value.optDouble("pressure_hpa", Double.NaN),
-                value.optDouble("wind_gust_kmh", Double.NaN), value.optInt("wind_direction_degrees", -1));
+                value.optDouble("wind_gust_kmh", Double.NaN), value.optInt("wind_direction_degrees", -1),
+                value.optDouble("precipitation_mm", Double.NaN), value.optInt("cloud_cover_percent", -1));
         return hour.hasValues() ? hour : null;
     }
 }

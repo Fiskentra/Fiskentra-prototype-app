@@ -486,6 +486,7 @@ public final class DesignScreens {
         }
         details.append("\nLow ").append(temperature(day.minTemperatureC)).append(" · High ").append(temperature(day.maxTemperatureC));
         details.append("\nPrecipitation ").append(percent(day.precipitationProbabilityPercent)).append(" · ").append(rainAmount(day.precipitationMm));
+        if (day.cloudCoverMeanPercent >= 0) details.append("\nCloud cover ").append(day.cloudCoverMeanPercent).append("% on average");
         details.append("\nMax wind ").append(windSpeed(day.maxWindSpeedKmh));
         if (Double.isFinite(day.maxWindGustKmh)) details.append(" · gusts ").append(windSpeed(day.maxWindGustKmh));
         if (day.dominantWindDirectionDegrees >= 0)
@@ -632,6 +633,7 @@ public final class DesignScreens {
             hourValue(cell, R.drawable.ic_wind, hour == null || !Double.isFinite(hour.windSpeedKmh) ? "—"
                     : direction + Math.round(displayWind(hour.windSpeedKmh)));
             hourValue(cell, R.drawable.ic_droplet, hour == null ? "—" : percent(hour.precipitationProbabilityPercent));
+            hourValue(cell, R.drawable.ic_cloud, hour == null || hour.cloudCoverPercent < 0 ? "—" : hour.cloudCoverPercent + "%");
             hourValue(cell, R.drawable.ic_gauge, pressureDelta(pressureChange));
             if (bite != null) {
                 LinearLayout metric = row();
@@ -652,7 +654,10 @@ public final class DesignScreens {
             String time = weatherTime(hour.timeMillis, "EEE, MMM d · HH:mm z");
             String details = weatherCondition(hour.weatherCode) + " · " + temperature
                     + "\nWind " + hourWind(hour) + "\nPrecipitation probability "
-                    + percent(hour.precipitationProbabilityPercent) + "\nPressure " + pressure(hour.pressureHpa)
+                    + percent(hour.precipitationProbabilityPercent)
+                    + (Double.isFinite(hour.precipitationMm) ? " · " + rainAmount(hour.precipitationMm) : "")
+                    + (hour.cloudCoverPercent < 0 ? "" : "\nCloud cover " + hour.cloudCoverPercent + "%")
+                    + "\nPressure " + pressure(hour.pressureHpa)
                     + "\nPressure change over 1 hour " + pressureDelta(pressureChange)
                     + biteDetails(bite);
             cell.setContentDescription(time + ", " + details);

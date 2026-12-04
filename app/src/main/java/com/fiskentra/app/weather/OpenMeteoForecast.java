@@ -65,7 +65,7 @@ final class OpenMeteoForecast {
                     number(daily, "precipitation_sum", i), number(daily, "wind_speed_10m_max", i),
                     integer(daily, "wind_direction_10m_dominant", i),
                     solarTime(daily, "sunrise", i, zone), solarTime(daily, "sunset", i, zone),
-                    number(daily, "wind_gusts_10m_max", i));
+                    number(daily, "wind_gusts_10m_max", i), integer(daily, "cloud_cover_mean", i));
             if (day.hasValues()) days.add(day);
         }
         return days;
@@ -89,7 +89,8 @@ final class OpenMeteoForecast {
             ForecastHour hour = new ForecastHour(seconds * 1_000L, number(hourly, "temperature_2m", i),
                     number(hourly, "wind_speed_10m", i), integer(hourly, "weather_code", i),
                     integer(hourly, "precipitation_probability", i), number(hourly, "pressure_msl", i),
-                    number(hourly, "wind_gusts_10m", i), integer(hourly, "wind_direction_10m", i));
+                    number(hourly, "wind_gusts_10m", i), integer(hourly, "wind_direction_10m", i),
+                    number(hourly, "precipitation", i), integer(hourly, "cloud_cover", i));
             if (hour.hasValues()) hours.add(hour);
         }
         return hours;
