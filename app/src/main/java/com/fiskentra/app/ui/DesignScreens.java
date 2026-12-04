@@ -22,6 +22,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.*;
 import com.fiskentra.app.R;
 import com.fiskentra.app.model.*;
+import com.fiskentra.app.weather.BiteOutlook;
 import com.fiskentra.app.weather.FishingAdvisor;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -238,7 +239,8 @@ public final class DesignScreens {
         } else if (s.forecast.upcomingHours(System.currentTimeMillis()).isEmpty()) {
             hourNote = "No upcoming hours in the saved forecast.";
         }
-        body.addView(text(hourNote, 11, MUTED, false), gap(8));
+        body.addView(text(hourNote, 11, MUTED, false), gap(4));
+        body.addView(bestWindowLine(), gap(8));
         section(body, "7-day forecast", forecastCaption());
         body.addView(dailyStrip(true), gap(10));
         WeatherSnapshot current=s.forecast==null?null:s.forecast.current;
@@ -267,7 +269,8 @@ public final class DesignScreens {
         LinearLayout hero=panel(7),line=row();line.setGravity(Gravity.CENTER_VERTICAL);line.addView(icon(R.drawable.ic_fish,LIME,40));LinearLayout species=col();species.setPadding(dp(8),0,0,0);species.addView(text(s.species+" · Conditions guide",17,INK,false));species.addView(text(todayOutlook(),12,MUTED,false));line.addView(species,new LinearLayout.LayoutParams(0,-2,1));line.addView(text(now==null?"—":temperature(now.temperatureC),21,INK,false));line.addView(conditionIcon(now==null?-1:now.weatherCode,AMBER,28));hero.addView(line);hero.setOnClickListener(v->openForecastFishPicker());body.addView(hero,gap(6));
         LinearLayout metrics=row();metrics.addView(metric(R.drawable.ic_gauge,"Pressure",now==null?"—":pressure(now.pressureHpa)),weight());metrics.addView(metric(R.drawable.ic_wind,"Wind",now==null?"—":wind(now)),weight());metrics.addView(metric(R.drawable.ic_droplet,"Humidity",now==null?"—":percent(now.humidityPercent)),weight());metrics.addView(metric(R.drawable.ic_moon,"Moon","Coming soon"),weight());body.addView(metrics,gap(3));
         section(body, "Hourly weather", s.forecast == null ? "Not loaded" : "Tap an hour · " + weatherTime(System.currentTimeMillis(), "z"));
-        body.addView(hourlyStrip(false), gap(10));
+        body.addView(hourlyStrip(false), gap(4));
+        body.addView(bestWindowLine(), gap(8));
         LinearLayout connection=row();connection.addView(tinyStatus(R.drawable.ic_bluetooth,s.connected?"Flic connected":"Flic offline",BLUE),weight());connection.addView(tinyStatus(R.drawable.ic_map_pin,gps(),MUTED),weight());connection.addView(tinyStatus(R.drawable.ic_download,"Local capture",BLUE),weight());body.addView(connection,gap(3));
         addWindChart(body, false);
         section(body,"Next 5 days",forecastCaption());body.addView(dailyStrip(false),gap(5));
@@ -520,18 +523,21 @@ public final class DesignScreens {
         long first = hours.isEmpty() ? now : now - Math.floorMod(now - hours.get(0).timeMillis, slotMillis);
         int firstIndex = hours.isEmpty() ? 0 : s.forecast.hours.indexOf(hours.get(0));
         ForecastHour previous = firstIndex > 0 ? s.forecast.hours.get(firstIndex - 1) : null;
-        for (ForecastHour hour : hours) {
+        List<BiteOutlook> outlooks = biteOutlooks();
+        for (int i = 0; i < hours.size(); i++) {
+            ForecastHour hour = hours.get(i);
             if (hour.timeMillis >= first + range * slotMillis) break;
-            strip.addView(hourCell(hour, FishingAdvisor.pressureChangeHpa(previous, hour), detailed), weight());
+            BiteOutlook bite = outlooks.isEmpty() ? null : outlooks.get(firstIndex + i);
+            strip.addView(hourCell(hour, FishingAdvisor.pressureChangeHpa(previous, hour), bite, detailed), weight());
             previous = hour;
         }
         if (strip.getChildCount() == 0) {
-            for (int i = 0; i < Math.min(range, 6); i++) strip.addView(hourCell(null, Double.NaN, detailed), weight());
+            for (int i = 0; i < Math.min(range, 6); i++) strip.addView(hourCell(null, Double.NaN, null, detailed), weight());
         }
         return scrollColumns(strip, 6);
     }
 
-    private View hourCell(ForecastHour hour, double pressureChange, boolean detailed) {
+    private View hourCell(ForecastHour hour, double pressureChange, BiteOutlook bite, boolean detailed) {
         LinearLayout cell = col();
         cell.setGravity(Gravity.CENTER);
         cell.addView(text(hour == null ? "—" : weatherTime(hour.timeMillis, "HH:mm"), detailed ? 11 : 13, BLUE, false));
@@ -543,23 +549,98 @@ public final class DesignScreens {
             hourValue(cell, R.drawable.ic_wind, speed);
             hourValue(cell, R.drawable.ic_droplet, hour == null ? "—" : percent(hour.precipitationProbabilityPercent));
             hourValue(cell, R.drawable.ic_gauge, pressureDelta(pressureChange));
+            if (bite != null) {
+                LinearLayout metric = row();
+                metric.setGravity(Gravity.CENTER);
+                metric.addView(icon(R.drawable.ic_fish, biteColor(bite.score), 15));
+                metric.addView(text(" " + bite.score + "/" + BiteOutlook.MAX, 11, biteColor(bite.score), false));
+                cell.addView(metric, gap(3));
+            }
         } else {
             TextView summary = text(hour == null ? "—" : temperature + " · " + speed, 11, MUTED, false);
             summary.setGravity(Gravity.CENTER);
             summary.setSingleLine(true);
             summary.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
             cell.addView(summary, new LinearLayout.LayoutParams(-1, dp(19)));
+            if (bite != null) cell.addView(biteFish(bite.score), gap(2));
         }
         if (hour != null) {
             String time = weatherTime(hour.timeMillis, "EEE, MMM d · HH:mm z");
             String details = weatherCondition(hour.weatherCode) + " · " + temperature
                     + "\nWind " + speed + "\nPrecipitation probability "
                     + percent(hour.precipitationProbabilityPercent) + "\nPressure " + pressure(hour.pressureHpa)
-                    + "\nPressure change over 1 hour " + pressureDelta(pressureChange);
+                    + "\nPressure change over 1 hour " + pressureDelta(pressureChange)
+                    + biteDetails(bite);
             cell.setContentDescription(time + ", " + details);
             cell.setOnClickListener(v -> message(time, details));
         }
         return cell;
+    }
+
+    /** Bite outlooks aligned with s.forecast.hours; empty without a forecast. */
+    private List<BiteOutlook> biteOutlooks() {
+        if (s.forecast == null) return Collections.emptyList();
+        return BiteOutlook.forHours(s.species, s.forecast.hours, s.forecast.days, weatherZone().toZoneId());
+    }
+
+    private int biteColor(int score) {
+        return score >= 4 ? LIME : score >= 2 ? INK : MUTED;
+    }
+
+    private View biteFish(int score) {
+        LinearLayout fish = row();
+        fish.setGravity(Gravity.CENTER);
+        for (int i = 0; i < BiteOutlook.MAX; i++) {
+            fish.addView(icon(R.drawable.ic_fish, i < score ? biteColor(score) : LINE, 14));
+        }
+        fish.setContentDescription("Bite outlook " + score + " of " + BiteOutlook.MAX);
+        return fish;
+    }
+
+    private String biteDetails(BiteOutlook bite) {
+        if (bite == null) return "";
+        StringBuilder text = new StringBuilder("\n\n").append(s.species).append(" bite outlook ")
+                .append(bite.score).append("/").append(BiteOutlook.MAX).append(" (indicative)");
+        for (String reason : bite.reasons) text.append("\n• ").append(reason);
+        return text.toString();
+    }
+
+    private View bestWindowLine() {
+        String label;
+        List<BiteOutlook> window = null;
+        if (s.forecast == null) {
+            label = "Load the forecast to see the bite outlook.";
+        } else {
+            long now = System.currentTimeMillis();
+            List<ForecastHour> upcoming = s.forecast.upcomingHours(now);
+            List<BiteOutlook> all = biteOutlooks(), next = new ArrayList<>();
+            for (ForecastHour hour : upcoming) next.add(all.get(s.forecast.hours.indexOf(hour)));
+            window = BiteOutlook.bestWindow(next);
+            if (next.isEmpty()) label = "No upcoming hours for a bite outlook.";
+            else if (window == null) label = "No standout bite window in the next 24 h.";
+            else {
+                BiteOutlook start = window.get(0), end = window.get(window.size() - 1);
+                String today = weatherTime(now, "yyyy-MM-dd");
+                String day = weatherTime(start.timeMillis, "yyyy-MM-dd").equals(today) ? "today"
+                        : weatherTime(start.timeMillis, "EEE");
+                label = "Best window " + day + " " + weatherTime(start.timeMillis, "HH:mm") + "–"
+                        + weatherTime(end.timeMillis + 3_600_000L, "HH:mm") + " · " + start.score + "/" + BiteOutlook.MAX;
+            }
+        }
+        LinearLayout line = row();
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setMinimumHeight(dp(34));
+        line.addView(icon(R.drawable.ic_fish, window == null ? MUTED : LIME, 18));
+        TextView copy = text(label, 12, window == null ? MUTED : INK, false);
+        copy.setPadding(dp(6), 0, dp(6), 0);
+        line.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        line.addView(icon(R.drawable.ic_help, MUTED, 16));
+        line.setContentDescription(label + ". Bite outlook help");
+        line.setOnClickListener(v -> message("Bite outlook",
+                "An indicative 0–5 score for " + s.species + " in each forecast hour. It is a planning hint, not a promise of fish."
+                        + "\n\nTime of day follows the species guide (see DATA SOURCE). Pressure, wind and rain adjustments are common angler rules of thumb, not measured effects."
+                        + "\n\nThunderstorms always score 0. Tap an hour to see why it scored as it did."));
+        return line;
     }
 
     private void hourValue(LinearLayout cell, int iconId, String value) {

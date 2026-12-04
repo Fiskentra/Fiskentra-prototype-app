@@ -1,0 +1,183 @@
+package com.fiskentra.app.weather;
+
+import com.fiskentra.app.model.ForecastDay;
+import com.fiskentra.app.model.ForecastHour;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Indicative 0–5 bite outlook for one forecast hour. Timing follows the species guide in
+ * {@link FishingAdvisor}; pressure, wind and storm adjustments are angler rules of thumb.
+ * It is a planning hint, not a prediction of catches.
+ */
+public final class BiteOutlook {
+    public static final int MAX = 5;
+    private static final long HOUR = 3_600_000L;
+
+    public final long timeMillis;
+    public final int score;
+    /** Short reasons, most important first. */
+    public final List<String> reasons;
+
+    private BiteOutlook(long timeMillis, int score, List<String> reasons) {
+        this.timeMillis = timeMillis;
+        this.score = score;
+        this.reasons = Collections.unmodifiableList(reasons);
+    }
+
+    /** One outlook per entry of {@code hours}; a null entry where the score cannot be formed. */
+    public static List<BiteOutlook> forHours(String species, List<ForecastHour> hours,
+            List<ForecastDay> days, ZoneId zone) {
+        List<BiteOutlook> result = new ArrayList<>(hours.size());
+        for (int i = 0; i < hours.size(); i++) {
+            ForecastHour earlier = i >= 3 ? hours.get(i - 3) : null;
+            result.add(forHour(species, hours.get(i), earlier, days, zone));
+        }
+        return result;
+    }
+
+    /** {@code threeHoursEarlier} must be exactly three hours before {@code hour} or it is ignored. */
+    public static BiteOutlook forHour(String species, ForecastHour hour, ForecastHour threeHoursEarlier,
+            List<ForecastDay> days, ZoneId zone) {
+        FishingAdvisor.Period period = FishingAdvisor.periodFor(species);
+        if (hour == null || hour.timeMillis <= 0 || period == null || zone == null) return null;
+        List<String> reasons = new ArrayList<>();
+        LocalDateTime middle = LocalDateTime.ofInstant(Instant.ofEpochMilli(hour.timeMillis + HOUR / 2), zone);
+        int score = 1 + timing(period, middle, dayFor(days, middle.toLocalDate()), reasons);
+
+        double change = pressureChange3h(threeHoursEarlier, hour);
+        if (Double.isFinite(change)) {
+            if (Math.abs(change) >= 3) {
+                score--;
+                reasons.add(String.format(java.util.Locale.US, "Pressure changing fast (%+.1f hPa in 3 h)", change));
+            } else if (change <= 1) {
+                score++;
+                reasons.add("Pressure steady or easing");
+            } else {
+                reasons.add("Pressure rising");
+            }
+        }
+
+        if (Double.isFinite(hour.windSpeedKmh)) {
+            if (hour.windSpeedKmh > 45) {
+                score -= 2;
+                reasons.add("Very strong wind");
+            } else if (hour.windSpeedKmh > 30) {
+                score--;
+                reasons.add("Strong wind");
+            }
+        }
+        if (hour.weatherCode >= 95) {
+            score = 0;
+            reasons.add(0, "Thunderstorm risk — stay off the water");
+        } else if (hour.weatherCode == 65 || hour.weatherCode == 82 || hour.weatherCode == 67) {
+            score--;
+            reasons.add("Heavy rain");
+        }
+        return new BiteOutlook(hour.timeMillis, Math.max(0, Math.min(MAX, score)), reasons);
+    }
+
+    /**
+     * Longest run of consecutive hours sharing the best score among the outlooks, or null when no
+     * hour scores at least 3. Outlooks must be in time order.
+     */
+    public static List<BiteOutlook> bestWindow(List<BiteOutlook> outlooks) {
+        int best = -1;
+        for (BiteOutlook outlook : outlooks) if (outlook != null) best = Math.max(best, outlook.score);
+        if (best < 3) return null;
+        List<BiteOutlook> longest = new ArrayList<>(), run = new ArrayList<>();
+        for (BiteOutlook outlook : outlooks) {
+            if (outlook == null || outlook.score != best) {
+                run = new ArrayList<>();
+                continue;
+            }
+            if (!run.isEmpty() && outlook.timeMillis - run.get(run.size() - 1).timeMillis != HOUR) {
+                run = new ArrayList<>();
+            }
+            run.add(outlook);
+            if (run.size() > longest.size()) longest = run;
+        }
+        return longest;
+    }
+
+    static double pressureChange3h(ForecastHour earlier, ForecastHour current) {
+        if (earlier == null || current == null || current.timeMillis - earlier.timeMillis != 3 * HOUR)
+            return Double.NaN;
+        return current.pressureHpa - earlier.pressureHpa;
+    }
+
+    private static int timing(FishingAdvisor.Period period, LocalDateTime t, ForecastDay day, List<String> reasons) {
+        if (period == FishingAdvisor.Period.LOCAL_CONDITIONS) {
+            reasons.add("Timing depends on local water, not the clock");
+            return 2;
+        }
+        LocalDateTime rise = solar(day == null ? "" : day.sunrise, t.toLocalDate());
+        LocalDateTime set = solar(day == null ? "" : day.sunset, t.toLocalDate());
+        if (rise == null || set == null || !rise.isBefore(set)) {
+            reasons.add("No sunrise/sunset for this hour");
+            return 2;
+        }
+        double toRise = hoursBetween(rise, t), toSet = hoursBetween(set, t);
+        boolean light = !t.isBefore(rise) && t.isBefore(set);
+        switch (period) {
+            case DUSK:
+                return near(Math.abs(toSet), "around sunset", "close to sunset", "Outside the dusk window", reasons);
+            case TWILIGHT:
+                return near(Math.min(Math.abs(toRise), Math.abs(toSet)), "at dawn or dusk",
+                        "close to dawn or dusk", "Outside dawn and dusk", reasons);
+            case DAYLIGHT:
+                if (light && toRise >= 1 && toSet <= -1) return add(reasons, "Full daylight suits this fish", 3);
+                if (light) return add(reasons, "Early or late daylight", 2);
+                return add(reasons, "Dark — this fish is mainly active in daylight", 0);
+            case EARLY_NIGHT:
+                if (toSet >= 0 && toSet <= 4) return add(reasons, "Early night suits this fish", 3);
+                if (toSet >= -1 && toSet < 0) return add(reasons, "Just before dark", 2);
+                return add(reasons, "Outside the early-night window", 1);
+            case NIGHT:
+            default:
+                if (!light) return add(reasons, "Dark hours suit this fish", 3);
+                if (toRise < 1 || toSet > -1) return add(reasons, "Close to dark", 2);
+                return add(reasons, "Daylight — this fish is mainly active after dark", 1);
+        }
+    }
+
+    private static int near(double hours, String atLabel, String closeLabel, String outside, List<String> reasons) {
+        if (hours <= 1) return add(reasons, "Best time of day: " + atLabel, 3);
+        if (hours <= 2) return add(reasons, "Good time of day: " + closeLabel, 2);
+        return add(reasons, outside, 1);
+    }
+
+    private static int add(List<String> reasons, String reason, int points) {
+        reasons.add(reason);
+        return points;
+    }
+
+    private static double hoursBetween(LocalDateTime from, LocalDateTime to) {
+        return Duration.between(from, to).toMinutes() / 60d;
+    }
+
+    private static ForecastDay dayFor(List<ForecastDay> days, LocalDate date) {
+        if (days == null) return null;
+        String key = date.toString();
+        for (ForecastDay day : days) if (key.equals(day.date)) return day;
+        return null;
+    }
+
+    private static LocalDateTime solar(String value, LocalDate date) {
+        if (value == null || value.isEmpty()) return null;
+        try {
+            LocalDateTime time = LocalDateTime.parse(value);
+            return time.toLocalDate().equals(date) ? time : null;
+        } catch (DateTimeParseException invalid) {
+            return null;
+        }
+    }
+}

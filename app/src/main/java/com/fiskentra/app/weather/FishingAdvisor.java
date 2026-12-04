@@ -11,7 +11,7 @@ import java.util.Locale;
 
 /** Angling guidance with a source for each target and local solar times where relevant. */
 public final class FishingAdvisor {
-    private enum Period { DUSK, DAYLIGHT, TWILIGHT, EARLY_NIGHT, NIGHT, LOCAL_CONDITIONS }
+    enum Period { DUSK, DAYLIGHT, TWILIGHT, EARLY_NIGHT, NIGHT, LOCAL_CONDITIONS }
 
     private enum Water {
         FRESH("Freshwater"), COAST("Sea & coast"), BOTH("Freshwater & sea");
@@ -148,6 +148,12 @@ public final class FishingAdvisor {
             if (guide.nameInApp.equals(species)) return guide;
         }
         return null;
+    }
+
+    /** Activity period from the species guide, or null for an unknown species. */
+    static Period periodFor(String species) {
+        Guide guide = findGuide(species);
+        return guide == null ? null : guide.period;
     }
 
     public static String group(String species) {
