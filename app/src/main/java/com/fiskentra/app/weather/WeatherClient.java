@@ -159,7 +159,7 @@ public final class WeatherClient {
                 JSONObject root = new JSONObject(read(connection.getInputStream()));
                 WeatherForecast forecast = OpenMeteoForecast.parse(root, latitude, longitude,
                         System.currentTimeMillis());
-                forecast = forecast.withMarine(marine(latitude, longitude));
+                forecast = forecast.withMarine(marine(latitude, longitude)).withGeomagnetic(geomagnetic());
                 cacheForecast(forecast);
                 if (forecast.current != null) cache(latitude, longitude, forecast.current);
                 listener.onResult(forecast, "Forecast updated");
@@ -182,6 +182,24 @@ public final class WeatherClient {
             connection.setRequestProperty("User-Agent", "Fiskentra-Android/0.8");
             if (connection.getResponseCode() / 100 != 2) return null;
             return OpenMeteoMarine.parse(new JSONObject(read(connection.getInputStream())), latitude, longitude);
+        } catch (Exception unavailable) {
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    /** Planet-wide Kp index from NOAA; null on any failure, which must not fail the forecast. */
+    private static com.fiskentra.app.model.GeomagneticForecast geomagnetic() {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(NoaaKp.URL).openConnection();
+            connection.setConnectTimeout(5_000);
+            connection.setReadTimeout(5_000);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("User-Agent", "Fiskentra-Android/0.8");
+            if (connection.getResponseCode() / 100 != 2) return null;
+            return NoaaKp.parse(read(connection.getInputStream()));
         } catch (Exception unavailable) {
             return null;
         } finally {

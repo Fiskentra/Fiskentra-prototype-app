@@ -261,7 +261,7 @@ public final class DesignScreens {
         left.addView(factor(R.drawable.ic_cloud_rain,"Precipitation",current==null?"Not loaded":rainAmount(current.precipitationMm)));
         View water=factor(R.drawable.ic_temperature,"Water temperature",waterTemperatureLabel());water.setOnClickListener(v->editWaterTemperature());left.addView(water);
         View daylight=factor(R.drawable.ic_sun,"Daylight",daylightLabel());daylight.setOnClickListener(v->showDaylight());left.addView(daylight);
-        View moon=factor(R.drawable.ic_moon,"Moon",moonShort()+" · day "+MoonCalc.cycleDay(System.currentTimeMillis()));moon.setOnClickListener(v->showMoon());right.addView(moon);right.addView(factor(R.drawable.ic_compass,"Geomagnetic activity","Coming soon"));
+        View moon=factor(R.drawable.ic_moon,"Moon",moonShort()+" · day "+MoonCalc.cycleDay(System.currentTimeMillis()));moon.setOnClickListener(v->showMoon());right.addView(moon);View geomagnetic=factor(R.drawable.ic_compass,"Geomagnetic activity",kpLabel());geomagnetic.setOnClickListener(v->showGeomagnetic());right.addView(geomagnetic);
         View seaFactor=factor(R.drawable.ic_waves,"Sea",seaLabel());seaFactor.setOnClickListener(v->showSea());right.addView(seaFactor);right.addView(factor(R.drawable.ic_droplet,"Humidity",current==null?"Not loaded":percent(current.humidityPercent)));
         factors.addView(left,weight());factors.addView(right,weight());body.addView(factors,gap(10));
         body.addView(text(s.species + " · " + todayOutlook(), 12, MUTED, false), gap(10));
@@ -568,6 +568,42 @@ public final class DesignScreens {
                 + "Dawn and dusk fish in the species guide are timed from sunrise and sunset.")
                 .append("\n\nCalculated on this phone for the forecast location. Times can be a minute or two off.");
         message("Daylight", body.toString());
+    }
+
+    private String kpLabel() {
+        GeomagneticForecast kp = s.forecast == null ? null : s.forecast.geomagnetic;
+        GeomagneticForecast.Block now = kp == null ? null : kp.at(System.currentTimeMillis());
+        if (now == null) return s.forecast == null ? "Not loaded" : "No data · refresh";
+        return String.format(Locale.US, "Kp %.1f · %s", now.kp, GeomagneticForecast.level(now.kp));
+    }
+
+    private void showGeomagnetic() {
+        GeomagneticForecast kp = s.forecast == null ? null : s.forecast.geomagnetic;
+        if (kp == null) {
+            message("Geomagnetic activity", "No Kp data yet. Refresh the forecast to load it from NOAA.");
+            return;
+        }
+        long now = System.currentTimeMillis();
+        StringBuilder body = new StringBuilder();
+        GeomagneticForecast.Block current = kp.at(now);
+        if (current != null) body.append(String.format(Locale.US, "Now Kp %.1f · %s (%s)", current.kp,
+                GeomagneticForecast.level(current.kp), current.kind));
+        java.time.ZoneId zone = weatherZone().toZoneId();
+        LocalDate today = LocalDate.now(zone);
+        for (int i = 0; i < 3; i++) {
+            LocalDate date = today.plusDays(i);
+            GeomagneticForecast.Block peak = kp.max(date.atStartOfDay(zone).toInstant().toEpochMilli(),
+                    date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli());
+            if (peak == null) continue;
+            body.append("\n").append(i == 0 ? "Today" : shortDate(date.toString())).append(String.format(Locale.US,
+                    ": up to Kp %.1f · %s", peak.kp, GeomagneticForecast.level(peak.kp)));
+        }
+        body.append("\n\nKp runs from 0 (calm) to 9 (extreme storm) for the whole planet. From Kp 5 NOAA calls it a "
+                + "geomagnetic storm (G1–G5), and auroras may be seen farther from the poles.")
+                .append("\n\nThe bite outlook does not use it: there is no reliable evidence that geomagnetic activity changes "
+                        + "how fish feed.")
+                .append("\n\nSource: NOAA Space Weather Prediction Center, updated with each forecast refresh.");
+        message("Geomagnetic activity", body.toString());
     }
 
     /** Short phase label for a narrow metric, e.g. "Waxing 34%". */

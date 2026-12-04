@@ -18,6 +18,8 @@ public final class WeatherForecast {
     public final List<ForecastHour> hours;
     /** Nearby sea conditions, or null inland or when the marine request failed. */
     public final MarineForecast marine;
+    /** Planet-wide Kp index, or null when NOAA could not be reached. */
+    public final GeomagneticForecast geomagnetic;
 
     public WeatherForecast(long fetchedAt, double latitude, double longitude,
             String timezone, WeatherSnapshot current, List<ForecastDay> days) {
@@ -31,6 +33,12 @@ public final class WeatherForecast {
 
     public WeatherForecast(long fetchedAt, double latitude, double longitude, String timezone,
             WeatherSnapshot current, List<ForecastDay> days, List<ForecastHour> hours, MarineForecast marine) {
+        this(fetchedAt, latitude, longitude, timezone, current, days, hours, marine, null);
+    }
+
+    public WeatherForecast(long fetchedAt, double latitude, double longitude, String timezone, WeatherSnapshot current,
+            List<ForecastDay> days, List<ForecastHour> hours, MarineForecast marine, GeomagneticForecast geomagnetic) {
+        this.geomagnetic = geomagnetic;
         this.marine = marine;
         this.fetchedAt = fetchedAt;
         this.latitude = latitude;
@@ -42,7 +50,11 @@ public final class WeatherForecast {
     }
 
     public WeatherForecast withMarine(MarineForecast marine) {
-        return new WeatherForecast(fetchedAt, latitude, longitude, timezone, current, days, hours, marine);
+        return new WeatherForecast(fetchedAt, latitude, longitude, timezone, current, days, hours, marine, geomagnetic);
+    }
+
+    public WeatherForecast withGeomagnetic(GeomagneticForecast geomagnetic) {
+        return new WeatherForecast(fetchedAt, latitude, longitude, timezone, current, days, hours, marine, geomagnetic);
     }
 
     /** Slots still in progress or starting within the next 24 hours. */
@@ -72,6 +84,7 @@ public final class WeatherForecast {
         for (ForecastHour hour : hours) hourly.put(hour.toJson());
         value.put("hours", hourly);
         if (marine != null) value.put("marine", marine.toJson());
+        if (geomagnetic != null) value.put("geomagnetic", geomagnetic.toJson());
         return value;
     }
 
@@ -100,7 +113,8 @@ public final class WeatherForecast {
                     value.getDouble("longitude"),
                     value.optString("timezone", ""),
                     WeatherSnapshot.fromJson(value.optJSONObject("current")),
-                    days, hours, MarineForecast.fromJson(value.optJSONObject("marine")));
+                    days, hours, MarineForecast.fromJson(value.optJSONObject("marine")),
+                    GeomagneticForecast.fromJson(value.optJSONObject("geomagnetic")));
         } catch (Exception ignored) {
             return null;
         }
