@@ -487,6 +487,9 @@ public final class DesignScreens {
         details.append("\nLow ").append(temperature(day.minTemperatureC)).append(" · High ").append(temperature(day.maxTemperatureC));
         details.append("\nPrecipitation ").append(percent(day.precipitationProbabilityPercent)).append(" · ").append(rainAmount(day.precipitationMm));
         details.append("\nMax wind ").append(windSpeed(day.maxWindSpeedKmh));
+        if (Double.isFinite(day.maxWindGustKmh)) details.append(" · gusts ").append(windSpeed(day.maxWindGustKmh));
+        if (day.dominantWindDirectionDegrees >= 0)
+            details.append("\nMostly from ").append(WeatherSnapshot.compass(day.dominantWindDirectionDegrees));
         if (day.sunrise.length() >= 16) details.append("\nSunrise ").append(day.sunrise.substring(11, 16));
         if (day.sunset.length() >= 16) details.append("\nSunset ").append(day.sunset.substring(11, 16));
         try {
@@ -625,7 +628,9 @@ public final class DesignScreens {
         String speed = hour == null ? "—" : windSpeed(hour.windSpeedKmh);
         if (detailed) {
             cell.addView(text(temperature, 16, INK, false));
-            hourValue(cell, R.drawable.ic_wind, speed);
+            String direction = hour == null || hour.windDirectionDegrees < 0 ? "" : WeatherSnapshot.compass(hour.windDirectionDegrees) + " ";
+            hourValue(cell, R.drawable.ic_wind, hour == null || !Double.isFinite(hour.windSpeedKmh) ? "—"
+                    : direction + Math.round(displayWind(hour.windSpeedKmh)));
             hourValue(cell, R.drawable.ic_droplet, hour == null ? "—" : percent(hour.precipitationProbabilityPercent));
             hourValue(cell, R.drawable.ic_gauge, pressureDelta(pressureChange));
             if (bite != null) {
@@ -646,7 +651,7 @@ public final class DesignScreens {
         if (hour != null) {
             String time = weatherTime(hour.timeMillis, "EEE, MMM d · HH:mm z");
             String details = weatherCondition(hour.weatherCode) + " · " + temperature
-                    + "\nWind " + speed + "\nPrecipitation probability "
+                    + "\nWind " + hourWind(hour) + "\nPrecipitation probability "
                     + percent(hour.precipitationProbabilityPercent) + "\nPressure " + pressure(hour.pressureHpa)
                     + "\nPressure change over 1 hour " + pressureDelta(pressureChange)
                     + biteDetails(bite);
@@ -654,6 +659,13 @@ public final class DesignScreens {
             cell.setOnClickListener(v -> message(time, details));
         }
         return cell;
+    }
+
+    /** "NW 9 km/h, gusts 20 km/h" with whatever parts the hour has. */
+    private String hourWind(ForecastHour hour) {
+        String text = (hour.windDirectionDegrees < 0 ? "" : WeatherSnapshot.compass(hour.windDirectionDegrees) + " ")
+                + windSpeed(hour.windSpeedKmh);
+        return Double.isFinite(hour.windGustKmh) ? text + ", gusts " + windSpeed(hour.windGustKmh) : text;
     }
 
     /** Bite outlooks aligned with s.forecast.hours; empty without a forecast. */
@@ -871,6 +883,7 @@ public final class DesignScreens {
                         + "\n\nTime of day follows the species guide (see DATA SOURCE). Pressure, wind and rain adjustments are common angler rules of thumb, not measured effects."
                         + "\n\nCold water lowers carp (FAO: feeding practically stops below about 8 °C and slows below about 15 °C) and, by 1 point below 8 °C, tench, wels catfish and crucian carp, which feed little in winter. Those three have no published threshold here, so carp's is borrowed. Bream stayed active in water below 4 °C in a UK river study, so it is not lowered."
                         + "\n\nWater temperature is your reading from Detailed forecast › Water temperature, or an estimate from the 7-day mean air temperature."
+                        + "\n\nGusts of 50 km/h or more (near gale) take a point for safety on open water."
                         + "\n\nThunderstorms always score 0. Tap an hour to see why it scored as it did."));
         return line;
     }
@@ -1394,8 +1407,9 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
     private void addWindChart(LinearLayout body, boolean detailed) {
         List<ForecastDay> days = s.forecast == null ? Collections.emptyList() : s.forecast.days;
         WindChart chart = new WindChart(days);
-        if (detailed) section(body, "Daily max wind", "Next 5 days · " + windUnit());
-        else chartHeader(body, "Daily max wind", "5 days · " + windUnit());
+        String caption = chart.hasGusts ? " · dashed: gusts" : "";
+        if (detailed) section(body, "Daily max wind", "Next 5 days · " + windUnit() + caption);
+        else chartHeader(body, "Daily max wind", "5 days · " + windUnit() + caption);
         body.addView(chart, new LinearLayout.LayoutParams(-1, dp(detailed ? 110 : 74)));
         if (detailed && Double.isFinite(chart.axisMax)) body.addView(chart.dailyValues(), gap(10));
     }
@@ -1541,9 +1555,13 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
     private final class WindChart extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path line = new Path();
+        private final Path gustLine = new Path();
+        private final android.graphics.DashPathEffect dash = new android.graphics.DashPathEffect(new float[]{dp(4), dp(3)}, 0);
         private final double[] speeds = new double[5];
+        private final double[] gusts = new double[speeds.length];
         private final String[] dates = new String[speeds.length];
         private final double axisMax;
+        private final boolean hasGusts;
 
         WindChart(List<ForecastDay> days) {
             super(a);
@@ -1552,16 +1570,22 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             for (ForecastDay day : days) byDate.put(day.date, day);
             StringBuilder description = new StringBuilder("Daily maximum wind");
             double max = -1;
+            boolean anyGust = false;
             for (int i = 0; i < speeds.length; i++) {
                 String isoDate = today.plusDays(i).toString();
                 dates[i] = shortDate(isoDate);
                 ForecastDay day = byDate.get(isoDate);
                 double kmh = day == null ? Double.NaN : day.maxWindSpeedKmh;
                 speeds[i] = Double.isFinite(kmh) && kmh >= 0 ? displayWind(kmh) : Double.NaN;
+                double gust = day == null ? Double.NaN : day.maxWindGustKmh;
+                gusts[i] = Double.isFinite(gust) && Double.isFinite(speeds[i]) ? displayWind(gust) : Double.NaN;
                 if (Double.isFinite(speeds[i])) max = Math.max(max, speeds[i]);
+                if (Double.isFinite(gusts[i])) { max = Math.max(max, gusts[i]); anyGust = true; }
                 description.append(", ").append(dates[i]).append(" ")
                         .append(Double.isFinite(speeds[i]) ? windSpeed(kmh) : "unavailable");
+                if (Double.isFinite(gusts[i])) description.append(" gusts ").append(windSpeed(gust));
             }
+            hasGusts = anyGust;
             axisMax = max < 0 ? Double.NaN : Math.max(10, Math.ceil(max / 10) * 10);
             setContentDescription(Double.isFinite(axisMax) ? description.toString() : a.getString(R.string.forecast_wind_empty));
         }
@@ -1570,9 +1594,11 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             LinearLayout values = row();
             for (int i = 0; i < speeds.length; i++) {
                 String value = Double.isFinite(speeds[i]) ? Math.round(speeds[i]) + " " + windUnit() : "—";
-                TextView label = text(value, 12, INK, false);
+                String gust = Double.isFinite(gusts[i]) ? " / " + Math.round(gusts[i]) : "";
+                TextView label = text(Double.isFinite(speeds[i]) ? Math.round(speeds[i]) + gust : value, 12, INK, false);
                 label.setGravity(Gravity.CENTER);
-                label.setContentDescription(dates[i] + ", maximum wind " + value);
+                label.setContentDescription(dates[i] + ", maximum wind " + value
+                        + (gust.isEmpty() ? "" : ", gusts " + Math.round(gusts[i]) + " " + windUnit()));
                 values.addView(label, weight());
             }
             return values;
@@ -1602,8 +1628,14 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
                 return;
             }
             line.reset();
+            gustLine.reset();
             for (int i = 0; i < speeds.length; i++) {
                 float x = left + (right - left) * i / (speeds.length - 1);
+                if (Double.isFinite(gusts[i])) {
+                    float gy = bottom - (bottom - top) * (float) (gusts[i] / axisMax);
+                    if (i == 0 || !Double.isFinite(gusts[i - 1])) gustLine.moveTo(x, gy);
+                    else gustLine.lineTo(x, gy);
+                }
                 float halfLabel = paint.measureText(dates[i]) / 2;
                 paint.setColor(MUTED);
                 canvas.drawText(dates[i], Math.min(x, getWidth() - halfLabel), getHeight() - dp(4), paint);
@@ -1618,6 +1650,13 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(dp(1.5f));
             canvas.drawPath(line, paint);
+            if (hasGusts) {
+                paint.setColor(AMBER);
+                paint.setStrokeWidth(dp(1.2f));
+                paint.setPathEffect(dash);
+                canvas.drawPath(gustLine, paint);
+                paint.setPathEffect(null);
+            }
         }
     }
     private String pointCoordinates(SavedPoint point) {

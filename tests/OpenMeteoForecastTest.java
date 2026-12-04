@@ -89,7 +89,9 @@ public final class OpenMeteoForecastTest {
                 .put("precipitation_probability", new JSONArray("[0,55]"))
                 .put("weather_code", new JSONArray("[0]"))
                 .put("pressure_msl", new JSONArray("[1007.5,null]"))
-                .put("wind_speed_10m", new JSONArray("[0]"));
+                .put("wind_speed_10m", new JSONArray("[0]"))
+                .put("wind_gusts_10m", new JSONArray("[31.5]"))
+                .put("wind_direction_10m", new JSONArray("[315,400]"));
         root.put("hourly", hourly);
 
         JSONObject daily = new JSONObject();
@@ -101,6 +103,7 @@ public final class OpenMeteoForecastTest {
         }
         daily.put("time", dates).put("temperature_2m_min", lows).put("temperature_2m_max", highs)
                 .put("wind_speed_10m_max", winds)
+                .put("wind_gusts_10m_max", new JSONArray().put(40))
                 .put("sunrise", new JSONArray().put(seconds("2026-10-25T07:00:00Z")));
         root.put("daily", daily);
         JSONObject current = new JSONObject().put("time", first + 900).put("temperature_2m", 8)
@@ -143,8 +146,15 @@ public final class OpenMeteoForecastTest {
         check(day.precipitationProbabilityPercent == -1 && Double.isNaN(day.precipitationMm),
                 "missing daily rain does not become zero");
 
+        check(firstHour.windGustKmh == 31.5 && firstHour.windDirectionDegrees == 315, "hourly gusts and direction");
+        check(Double.isNaN(secondHour.windGustKmh) && secondHour.windDirectionDegrees == -1,
+                "missing gust and out-of-range direction stay unknown");
+        check(day.maxWindGustKmh == 40 && Double.isNaN(forecast.days.get(1).maxWindGustKmh), "daily max gust");
+
         JSONObject saved = forecast.toJson();
         WeatherForecast restored = WeatherForecast.fromJson(new JSONObject(saved.toString()));
+        check(restored.hours.get(0).windGustKmh == 31.5 && restored.hours.get(0).windDirectionDegrees == 315
+                && restored.days.get(0).maxWindGustKmh == 40, "gusts and direction survive the cache");
         check(restored.hours.size() == 24 && Double.isNaN(restored.hours.get(1).temperatureC),
                 "sparse hourly cache round trip");
         check(restored.hours.get(1).timeMillis == secondHour.timeMillis, "round trip retains second DST hour");

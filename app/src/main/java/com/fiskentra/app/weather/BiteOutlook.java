@@ -92,6 +92,13 @@ public final class BiteOutlook {
                 reasons.add("Strong wind");
             }
         }
+        // Near-gale gusts (Beaufort 7 starts at 50 km/h) are a safety cut, not a fish-behaviour effect;
+        // a very strong mean wind has already taken two points, so gusts add nothing more then.
+        if (Double.isFinite(hour.windGustKmh) && hour.windGustKmh >= 50
+                && !(Double.isFinite(hour.windSpeedKmh) && hour.windSpeedKmh > 45)) {
+            score--;
+            reasons.add("Strong gusts — take care on open water");
+        }
         if (hour.weatherCode >= 95) {
             score = 0;
             reasons.add(0, "Thunderstorm risk — stay off the water");

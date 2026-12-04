@@ -33,6 +33,15 @@ public final class BiteOutlookTest {
 
         check(score("Pike", "2026-12-04T15:00", 1020, 35, 3, days) == dusk - 1, "strong wind lowers the score");
         check(score("Pike", "2026-12-04T15:00", 1020, 50, 3, days) == dusk - 2, "very strong wind lowers it more");
+        ForecastHour gusty = new ForecastHour(millis("2026-12-04T15:00"), 2, 20, 3, 10, 1020, 55, 270);
+        BiteOutlook gusts = BiteOutlook.forHour("Pike", gusty, null, days, ZONE);
+        check(gusts.score == dusk - 1 && gusts.reasons.contains("Strong gusts — take care on open water"),
+                "near-gale gusts lower the score");
+        ForecastHour gale = new ForecastHour(millis("2026-12-04T15:00"), 2, 50, 3, 10, 1020, 80, 270);
+        check(BiteOutlook.forHour("Pike", gale, null, days, ZONE).score == dusk - 2,
+                "gusts add nothing when the mean wind already took two points");
+        ForecastHour breezy = new ForecastHour(millis("2026-12-04T15:00"), 2, 8, 3, 10, 1020, 30, 270);
+        check(BiteOutlook.forHour("Pike", breezy, null, days, ZONE).score == dusk, "moderate gusts change nothing");
         BiteOutlook storm = BiteOutlook.forHour("Pike", hour("2026-12-04T15:00", 1020, 8, 95), null, days, ZONE);
         check(storm.score == 0 && storm.reasons.get(0).contains("Thunderstorm"), "thunderstorms zero the score");
         check(score("Pike", "2026-12-04T15:00", 1020, 8, 65, days) == dusk - 1, "heavy rain lowers the score");

@@ -137,10 +137,11 @@ public final class WeatherClient {
                                 + "?latitude=%.6f&longitude=%.6f"
                                 + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,"
                                 + "precipitation,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m"
-                                + "&hourly=temperature_2m,weather_code,precipitation_probability,wind_speed_10m,pressure_msl"
+                                + "&hourly=temperature_2m,weather_code,precipitation_probability,wind_speed_10m,pressure_msl,"
+                                + "wind_gusts_10m,wind_direction_10m"
                                 + "&daily=weather_code,temperature_2m_max,temperature_2m_min,"
                                 + "precipitation_probability_max,precipitation_sum,wind_speed_10m_max,"
-                                + "wind_direction_10m_dominant,sunrise,sunset"
+                                + "wind_direction_10m_dominant,wind_gusts_10m_max,sunrise,sunset"
                                 + "&temperature_unit=celsius&wind_speed_unit=kmh&precipitation_unit=mm"
                                 + "&timeformat=unixtime&timezone=auto&forecast_days=7&forecast_hours=168&past_hours=168",
                         latitude, longitude);
