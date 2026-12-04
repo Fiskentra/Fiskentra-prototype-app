@@ -27,6 +27,7 @@ import com.fiskentra.app.weather.FishingAdvisor;
 import com.fiskentra.app.weather.MoonCalc;
 import com.fiskentra.app.weather.PressureTrend;
 import com.fiskentra.app.weather.PressureUnit;
+import com.fiskentra.app.weather.WaterTemperature;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -255,7 +256,7 @@ public final class DesignScreens {
         View pressureFactor=factor(R.drawable.ic_gauge,"Pressure",current==null?"Not loaded":pressure(current.pressureHpa));pressureFactor.setOnClickListener(v->choosePressureUnit());left.addView(pressureFactor);
         left.addView(factor(R.drawable.ic_wind,"Wind",current==null?"Not loaded":wind(current)));
         left.addView(factor(R.drawable.ic_cloud_rain,"Precipitation",current==null?"Not loaded":rainAmount(current.precipitationMm)));
-        left.addView(factor(R.drawable.ic_temperature,"Water temperature","Not measured"));
+        View water=factor(R.drawable.ic_temperature,"Water temperature",waterTemperatureLabel());water.setOnClickListener(v->editWaterTemperature());left.addView(water);
         View moon=factor(R.drawable.ic_moon,"Moon",moonShort()+" · day "+MoonCalc.cycleDay(System.currentTimeMillis()));moon.setOnClickListener(v->showMoon());right.addView(moon);right.addView(factor(R.drawable.ic_compass,"Geomagnetic activity","Coming soon"));
         right.addView(factor(R.drawable.ic_waves,"Waves","Not measured"));right.addView(factor(R.drawable.ic_droplet,"Humidity",current==null?"Not loaded":percent(current.humidityPercent)));
         factors.addView(left,weight());factors.addView(right,weight());body.addView(factors,gap(10));
@@ -629,8 +630,84 @@ public final class DesignScreens {
 
     /** Bite outlooks aligned with s.forecast.hours; empty without a forecast. */
     private List<BiteOutlook> biteOutlooks() {
+        return biteOutlooks(s.species, waterEstimates());
+    }
+
+    private List<BiteOutlook> biteOutlooks(String species, WaterTemperature[] estimates) {
         if (s.forecast == null) return Collections.emptyList();
-        return BiteOutlook.forHours(s.species, s.forecast.hours, s.forecast.days, weatherZone().toZoneId());
+        return BiteOutlook.forHours(species, s.forecast.hours, s.forecast.days, weatherZone().toZoneId(),
+                waterReading(), estimates);
+    }
+
+    private WaterTemperature[] waterEstimates() {
+        return s.forecast == null ? new WaterTemperature[0] : WaterTemperature.estimates(s.forecast.hours);
+    }
+
+    private static final String WATER_C = "water_c", WATER_AT = "water_at", WATER_LAT = "water_lat", WATER_LON = "water_lon";
+
+    /** The angler's reading when it is recent and near the forecast location, otherwise null. */
+    private WaterTemperature waterReading() {
+        if (s.forecast == null) return null;
+        android.content.SharedPreferences prefs = a.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE);
+        if (!prefs.contains(WATER_C)) return null;
+        boolean applies = WaterTemperature.readingApplies(prefs.getLong(WATER_AT, 0),
+                Double.longBitsToDouble(prefs.getLong(WATER_LAT, 0)), Double.longBitsToDouble(prefs.getLong(WATER_LON, 0)),
+                System.currentTimeMillis(), s.forecast.latitude, s.forecast.longitude);
+        return applies ? WaterTemperature.measured(prefs.getFloat(WATER_C, 0)) : null;
+    }
+
+    private String waterTemperatureLabel() {
+        WaterTemperature reading = waterReading();
+        if (reading != null) return temperature(reading.celsius) + " measured";
+        WaterTemperature estimate = s.forecast == null ? null
+                : WaterTemperature.estimate(s.forecast.hours, System.currentTimeMillis());
+        return estimate == null ? "Not measured" : "≈" + temperature(estimate.celsius) + " estimated";
+    }
+
+    private void editWaterTemperature() {
+        if (s.forecast == null) {
+            message("Water temperature", "Load the forecast first so the reading can be tied to this place.");
+            return;
+        }
+        android.content.SharedPreferences prefs = a.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE);
+        EditText input = new EditText(a);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
+        input.setHint(s.imperial ? "°F" : "°C");
+        WaterTemperature reading = waterReading();
+        if (reading != null) {
+            double shown = s.imperial ? reading.celsius * 9 / 5 + 32 : reading.celsius;
+            input.setText(String.format(Locale.US, "%.1f", shown));
+        }
+        LinearLayout box = col();
+        box.setPadding(dp(20), dp(4), dp(20), 0);
+        box.addView(input);
+        AlertDialog.Builder builder = new AlertDialog.Builder(a).setTitle("Water temperature")
+                .setMessage("Enter a reading from a thermometer or sonar in " + (s.imperial ? "°F" : "°C")
+                        + ". It is used for 3 days within 25 km of here.\n\nWithout a reading, the app estimates it from "
+                        + "the 7-day mean air temperature. Water lags the air, so that is only rough.")
+                .setView(box)
+                .setPositiveButton("SAVE", (dialog, which) -> {
+                    try {
+                        double value = Double.parseDouble(input.getText().toString().trim().replace(',', '.'));
+                        double celsius = s.imperial ? (value - 32) * 5 / 9 : value;
+                        if (celsius < -2 || celsius > 40) throw new NumberFormatException();
+                        prefs.edit().putFloat(WATER_C, (float) celsius).putLong(WATER_AT, System.currentTimeMillis())
+                                .putLong(WATER_LAT, Double.doubleToRawLongBits(s.forecast.latitude))
+                                .putLong(WATER_LON, Double.doubleToRawLongBits(s.forecast.longitude)).apply();
+                        host.go(route);
+                    } catch (NumberFormatException invalid) {
+                        message("Check the reading", "Enter a water temperature between "
+                                + (s.imperial ? "28 and 104 °F." : "-2 and 40 °C."));
+                    }
+                })
+                .setNegativeButton("Cancel", null);
+        if (prefs.contains(WATER_C)) {
+            builder.setNeutralButton("CLEAR", (dialog, which) -> {
+                prefs.edit().remove(WATER_C).remove(WATER_AT).remove(WATER_LAT).remove(WATER_LON).apply();
+                host.go(route);
+            });
+        }
+        builder.show();
     }
 
     /** Every species' best score in each 3-hour block of the next 24 h; tap a row to pick that fish. */
@@ -650,9 +727,9 @@ public final class DesignScreens {
         List<String> species = new ArrayList<>(Arrays.asList(FishingAdvisor.SPECIES));
         Map<String, int[]> scores = new HashMap<>();
         Map<String, Integer> totals = new HashMap<>();
+        WaterTemperature[] estimates = waterEstimates();
         for (String fish : species) {
-            int[] row = BiteOutlook.blockScores(BiteOutlook.forHours(fish, s.forecast.hours, s.forecast.days, zone),
-                    start, blocks, blockMillis);
+            int[] row = BiteOutlook.blockScores(biteOutlooks(fish, estimates), start, blocks, blockMillis);
             int total = 0;
             for (int value : row) total += Math.max(0, value);
             scores.put(fish, row);
@@ -764,6 +841,8 @@ public final class DesignScreens {
         line.setOnClickListener(v -> message("Bite outlook",
                 "An indicative 0–5 score for " + s.species + " in each forecast hour. It is a planning hint, not a promise of fish."
                         + "\n\nTime of day follows the species guide (see DATA SOURCE). Pressure, wind and rain adjustments are common angler rules of thumb, not measured effects."
+                        + "\n\nCold water lowers carp (FAO: feeding practically stops below about 8 °C and slows below about 15 °C) and, by 1 point below 8 °C, tench, wels catfish and crucian carp, which feed little in winter. Those three have no published threshold here, so carp's is borrowed. Bream stayed active in water below 4 °C in a UK river study, so it is not lowered."
+                        + "\n\nWater temperature is your reading from Detailed forecast › Water temperature, or an estimate from the 7-day mean air temperature."
                         + "\n\nThunderstorms always score 0. Tap an hour to see why it scored as it did."));
         return line;
     }

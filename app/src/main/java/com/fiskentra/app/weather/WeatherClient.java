@@ -142,7 +142,7 @@ public final class WeatherClient {
                                 + "precipitation_probability_max,precipitation_sum,wind_speed_10m_max,"
                                 + "wind_direction_10m_dominant,sunrise,sunset"
                                 + "&temperature_unit=celsius&wind_speed_unit=kmh&precipitation_unit=mm"
-                                + "&timeformat=unixtime&timezone=auto&forecast_days=7&past_hours=24",
+                                + "&timeformat=unixtime&timezone=auto&forecast_days=7&forecast_hours=168&past_hours=168",
                         latitude, longitude);
                 connection = (HttpURLConnection) new URL(endpoint).openConnection();
                 connection.setRequestMethod("GET");

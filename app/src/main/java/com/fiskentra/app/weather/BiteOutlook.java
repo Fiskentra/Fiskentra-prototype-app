@@ -36,22 +36,39 @@ public final class BiteOutlook {
     /** One outlook per entry of {@code hours}; a null entry where the score cannot be formed. */
     public static List<BiteOutlook> forHours(String species, List<ForecastHour> hours,
             List<ForecastDay> days, ZoneId zone) {
+        return forHours(species, hours, days, zone, null, null);
+    }
+
+    /**
+     * As above with water temperature: {@code measured} applies to every hour when set; otherwise
+     * {@code estimates} (aligned with {@code hours}, see {@link WaterTemperature#estimates}) is used.
+     */
+    public static List<BiteOutlook> forHours(String species, List<ForecastHour> hours, List<ForecastDay> days,
+            ZoneId zone, WaterTemperature measured, WaterTemperature[] estimates) {
         List<BiteOutlook> result = new ArrayList<>(hours.size());
         for (int i = 0; i < hours.size(); i++) {
             ForecastHour earlier = i >= 3 ? hours.get(i - 3) : null;
-            result.add(forHour(species, hours.get(i), earlier, days, zone));
+            WaterTemperature water = measured != null ? measured
+                    : estimates != null && i < estimates.length ? estimates[i] : null;
+            result.add(forHour(species, hours.get(i), earlier, days, zone, water));
         }
         return result;
     }
 
-    /** {@code threeHoursEarlier} must be exactly three hours before {@code hour} or it is ignored. */
     public static BiteOutlook forHour(String species, ForecastHour hour, ForecastHour threeHoursEarlier,
             List<ForecastDay> days, ZoneId zone) {
+        return forHour(species, hour, threeHoursEarlier, days, zone, null);
+    }
+
+    /** {@code threeHoursEarlier} must be exactly three hours before {@code hour} or it is ignored. */
+    public static BiteOutlook forHour(String species, ForecastHour hour, ForecastHour threeHoursEarlier,
+            List<ForecastDay> days, ZoneId zone, WaterTemperature water) {
         FishingAdvisor.Period period = FishingAdvisor.periodFor(species);
         if (hour == null || hour.timeMillis <= 0 || period == null || zone == null) return null;
         List<String> reasons = new ArrayList<>();
         LocalDateTime middle = LocalDateTime.ofInstant(Instant.ofEpochMilli(hour.timeMillis + HOUR / 2), zone);
         int score = 1 + timing(period, middle, dayFor(days, middle.toLocalDate()), reasons);
+        score -= coldWater(species, water, reasons);
 
         double change = pressureChange3h(threeHoursEarlier, hour);
         if (Double.isFinite(change)) {
@@ -123,6 +140,39 @@ public final class BiteOutlook {
             scores[(int) index] = Math.max(scores[(int) index], outlook.score);
         }
         return scores;
+    }
+
+    /**
+     * Points removed for cold water. Carp follow FAO's feeding notes (practically no feeding below
+     * about 8 °C, less intensive below about 15 °C). Tench, wels catfish and crucian carp feed little in
+     * winter, but no study here gives them a threshold, so carp's 8 °C is borrowed for a 1-point cut.
+     * Bream stayed active below 4 °C in the River Severn and studies of barbel disagree, so they get no cut.
+     */
+    static int coldWater(String species, WaterTemperature water, List<String> reasons) {
+        if (water == null || !Double.isFinite(water.celsius) || species == null) return 0;
+        String kind = water.measured ? "measured" : "estimated";
+        switch (species) {
+            case "Carp":
+                if (water.celsius < 8) {
+                    reasons.add("Water below 8 °C (" + kind + "): carp practically stop feeding");
+                    return 2;
+                }
+                if (water.celsius < 15) {
+                    reasons.add("Water below 15 °C (" + kind + "): carp feed less");
+                    return 1;
+                }
+                return 0;
+            case "Tench":
+            case "Wels catfish":
+            case "Crucian carp":
+                if (water.celsius < 8) {
+                    reasons.add("Cold water (" + kind + "): this fish feeds little in winter");
+                    return 1;
+                }
+                return 0;
+            default:
+                return 0;
+        }
     }
 
     static double pressureChange3h(ForecastHour earlier, ForecastHour current) {
