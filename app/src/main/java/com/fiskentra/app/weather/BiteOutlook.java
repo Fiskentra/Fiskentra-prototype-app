@@ -179,7 +179,7 @@ public final class BiteOutlook {
      */
     static int coldWater(String species, WaterTemperature water, List<String> reasons) {
         if (water == null || !Double.isFinite(water.celsius) || species == null) return 0;
-        String kind = water.measured ? "measured" : "estimated";
+        String kind = water.source;
         switch (species) {
             case "Carp":
                 if (water.celsius < 8) {

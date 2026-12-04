@@ -21,8 +21,10 @@ $sources = @(
     (Join-Path $source 'model\ForecastDay.java')
     (Join-Path $source 'model\ForecastHour.java')
     (Join-Path $source 'model\WeatherForecast.java')
+    (Join-Path $source 'model\MarineForecast.java')
     (Join-Path $source 'model\WindLayerPolicy.java')
     (Join-Path $source 'weather\OpenMeteoForecast.java')
+    (Join-Path $source 'weather\OpenMeteoMarine.java')
     (Join-Path $source 'weather\FishingAdvisor.java')
     (Join-Path $source 'weather\BiteOutlook.java')
     (Join-Path $source 'weather\PressureTrend.java')
@@ -38,6 +40,7 @@ $sources = @(
     (Join-Path $repo 'tests\MoonCalcTest.java')
     (Join-Path $repo 'tests\PressureUnitTest.java')
     (Join-Path $repo 'tests\WaterTemperatureTest.java')
+    (Join-Path $repo 'tests\MarineForecastTest.java')
 )
 & (Join-Path $Jdk 'bin\javac.exe') -encoding UTF-8 -cp "$json;$AndroidJar" -d $output @sources
 if($LASTEXITCODE -ne 0){throw 'Weather wind cache compilation failed'}
@@ -57,3 +60,5 @@ if($LASTEXITCODE -ne 0){throw 'Moon tests failed'}
 if($LASTEXITCODE -ne 0){throw 'Pressure unit tests failed'}
 & (Join-Path $Jdk 'bin\java.exe') -cp "$output;$json;$AndroidJar" com.fiskentra.app.weather.WaterTemperatureTest
 if($LASTEXITCODE -ne 0){throw 'Water temperature tests failed'}
+& (Join-Path $Jdk 'bin\java.exe') -cp "$output;$json;$AndroidJar" com.fiskentra.app.weather.MarineForecastTest
+if($LASTEXITCODE -ne 0){throw 'Marine forecast tests failed'}

@@ -16,6 +16,8 @@ public final class WeatherForecast {
     public final WeatherSnapshot current;
     public final List<ForecastDay> days;
     public final List<ForecastHour> hours;
+    /** Nearby sea conditions, or null inland or when the marine request failed. */
+    public final MarineForecast marine;
 
     public WeatherForecast(long fetchedAt, double latitude, double longitude,
             String timezone, WeatherSnapshot current, List<ForecastDay> days) {
@@ -24,6 +26,12 @@ public final class WeatherForecast {
 
     public WeatherForecast(long fetchedAt, double latitude, double longitude, String timezone,
             WeatherSnapshot current, List<ForecastDay> days, List<ForecastHour> hours) {
+        this(fetchedAt, latitude, longitude, timezone, current, days, hours, null);
+    }
+
+    public WeatherForecast(long fetchedAt, double latitude, double longitude, String timezone,
+            WeatherSnapshot current, List<ForecastDay> days, List<ForecastHour> hours, MarineForecast marine) {
+        this.marine = marine;
         this.fetchedAt = fetchedAt;
         this.latitude = latitude;
         this.longitude = longitude;
@@ -31,6 +39,10 @@ public final class WeatherForecast {
         this.current = current;
         this.days = Collections.unmodifiableList(new ArrayList<>(days));
         this.hours = Collections.unmodifiableList(new ArrayList<>(hours));
+    }
+
+    public WeatherForecast withMarine(MarineForecast marine) {
+        return new WeatherForecast(fetchedAt, latitude, longitude, timezone, current, days, hours, marine);
     }
 
     /** Slots still in progress or starting within the next 24 hours. */
@@ -59,6 +71,7 @@ public final class WeatherForecast {
         JSONArray hourly = new JSONArray();
         for (ForecastHour hour : hours) hourly.put(hour.toJson());
         value.put("hours", hourly);
+        if (marine != null) value.put("marine", marine.toJson());
         return value;
     }
 
@@ -87,7 +100,7 @@ public final class WeatherForecast {
                     value.getDouble("longitude"),
                     value.optString("timezone", ""),
                     WeatherSnapshot.fromJson(value.optJSONObject("current")),
-                    days, hours);
+                    days, hours, MarineForecast.fromJson(value.optJSONObject("marine")));
         } catch (Exception ignored) {
             return null;
         }

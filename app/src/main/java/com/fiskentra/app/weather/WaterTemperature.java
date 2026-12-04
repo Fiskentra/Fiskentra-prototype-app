@@ -19,14 +19,22 @@ public final class WaterTemperature {
 
     public final double celsius;
     public final boolean measured;
+    /** "measured", "estimated" or "sea surface", for reasons shown to the angler. */
+    public final String source;
 
-    private WaterTemperature(double celsius, boolean measured) {
+    private WaterTemperature(double celsius, boolean measured, String source) {
         this.celsius = celsius;
         this.measured = measured;
+        this.source = source;
     }
 
     public static WaterTemperature measured(double celsius) {
-        return new WaterTemperature(celsius, true);
+        return new WaterTemperature(celsius, true, "measured");
+    }
+
+    /** Modelled sea surface temperature from the Open-Meteo Marine API. */
+    public static WaterTemperature seaSurface(double celsius) {
+        return new WaterTemperature(celsius, false, "sea surface");
     }
 
     /** Estimate for the instant atMillis, or null with fewer than 72 hourly air temperatures in the window. */
@@ -41,7 +49,7 @@ public final class WaterTemperature {
             count++;
         }
         if (count < MIN_SAMPLES) return null;
-        return new WaterTemperature(Math.max(0, sum / count), false);
+        return new WaterTemperature(Math.max(0, sum / count), false, "estimated");
     }
 
     /** Estimates for every hour of a time-ordered list, null where too few samples precede it. */
@@ -65,7 +73,22 @@ public final class WaterTemperature {
                 }
                 first++;
             }
-            result[i] = count < MIN_SAMPLES ? null : new WaterTemperature(Math.max(0, sum / count), false);
+            result[i] = count < MIN_SAMPLES ? null : new WaterTemperature(Math.max(0, sum / count), false, "estimated");
+        }
+        return result;
+    }
+
+    /**
+     * Sea surface temperature for every hour of {@code hours} (aligned), null where the marine
+     * forecast has none.
+     */
+    public static WaterTemperature[] seaSurface(List<ForecastHour> hours, com.fiskentra.app.model.MarineForecast marine) {
+        WaterTemperature[] result = new WaterTemperature[hours == null ? 0 : hours.size()];
+        if (marine == null) return result;
+        for (int i = 0; i < result.length; i++) {
+            ForecastHour hour = hours.get(i);
+            com.fiskentra.app.model.MarineForecast.Hour sea = hour == null ? null : marine.at(hour.timeMillis);
+            if (sea != null && Double.isFinite(sea.seaSurfaceC)) result[i] = seaSurface(sea.seaSurfaceC);
         }
         return result;
     }

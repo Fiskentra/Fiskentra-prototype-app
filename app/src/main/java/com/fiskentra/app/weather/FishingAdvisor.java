@@ -161,6 +161,12 @@ public final class FishingAdvisor {
         return guide == null ? "" : guide.water.label;
     }
 
+    /** Whether the species guide lists the fish for the sea or coast (including fish found in both). */
+    public static boolean seaFish(String species) {
+        Guide guide = findGuide(species);
+        return guide != null && guide.water != Water.FRESH;
+    }
+
     public static String guideSource(String species) {
         Guide guide = findGuide(species);
         return guide == null ? "" : guide.source;

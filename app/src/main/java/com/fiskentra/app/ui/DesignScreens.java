@@ -25,6 +25,7 @@ import com.fiskentra.app.model.*;
 import com.fiskentra.app.weather.BiteOutlook;
 import com.fiskentra.app.weather.FishingAdvisor;
 import com.fiskentra.app.weather.MoonCalc;
+import com.fiskentra.app.weather.OpenMeteoMarine;
 import com.fiskentra.app.weather.PressureTrend;
 import com.fiskentra.app.weather.PressureUnit;
 import com.fiskentra.app.weather.WaterTemperature;
@@ -234,6 +235,7 @@ public final class DesignScreens {
         heading.addView(range);body.addView(heading,gap(8));
         addWindChart(body, true);
         addPressureChart(body, true);
+        addSeaLevelChart(body);
         section(body, "Weather by hour", s.forecast == null ? "Not loaded" : weatherTime(System.currentTimeMillis(), "z"));
         View hourly = hourlyStrip(true);
         body.addView(hourly, gap(6));
@@ -258,7 +260,7 @@ public final class DesignScreens {
         left.addView(factor(R.drawable.ic_cloud_rain,"Precipitation",current==null?"Not loaded":rainAmount(current.precipitationMm)));
         View water=factor(R.drawable.ic_temperature,"Water temperature",waterTemperatureLabel());water.setOnClickListener(v->editWaterTemperature());left.addView(water);
         View moon=factor(R.drawable.ic_moon,"Moon",moonShort()+" · day "+MoonCalc.cycleDay(System.currentTimeMillis()));moon.setOnClickListener(v->showMoon());right.addView(moon);right.addView(factor(R.drawable.ic_compass,"Geomagnetic activity","Coming soon"));
-        right.addView(factor(R.drawable.ic_waves,"Waves","Not measured"));right.addView(factor(R.drawable.ic_droplet,"Humidity",current==null?"Not loaded":percent(current.humidityPercent)));
+        View seaFactor=factor(R.drawable.ic_waves,"Sea",seaLabel());seaFactor.setOnClickListener(v->showSea());right.addView(seaFactor);right.addView(factor(R.drawable.ic_droplet,"Humidity",current==null?"Not loaded":percent(current.humidityPercent)));
         factors.addView(left,weight());factors.addView(right,weight());body.addView(factors,gap(10));
         body.addView(text(s.species + " · " + todayOutlook(), 12, MUTED, false), gap(10));
         if (s.forecast == null) body.addView(forecastLoadAction(true), gap(8));
@@ -680,8 +682,76 @@ public final class DesignScreens {
 
     private List<BiteOutlook> biteOutlooks(String species, WaterTemperature[] estimates) {
         if (s.forecast == null) return Collections.emptyList();
+        WaterTemperature reading = waterReading();
+        if (reading == null && s.forecast.marine != null && FishingAdvisor.seaFish(species)) {
+            // Sea fish: modelled sea surface temperature where the marine forecast has it, else the air estimate.
+            WaterTemperature[] sea = WaterTemperature.seaSurface(s.forecast.hours, s.forecast.marine);
+            for (int i = 0; i < sea.length; i++) if (sea[i] == null && i < estimates.length) sea[i] = estimates[i];
+            estimates = sea;
+        }
         return BiteOutlook.forHours(species, s.forecast.hours, s.forecast.days, weatherZone().toZoneId(),
-                waterReading(), estimates);
+                reading, estimates);
+    }
+
+    /** Sea values for the current hour, or null inland or without marine data. */
+    private MarineForecast.Hour seaNow() {
+        return s.forecast == null || s.forecast.marine == null ? null : s.forecast.marine.at(System.currentTimeMillis());
+    }
+
+    private String seaLevel(double metres) {
+        if (!Double.isFinite(metres)) return "—";
+        return s.imperial ? String.format(Locale.US, "%+.1f ft", metres * 3.28084) : String.format(Locale.US, "%+.2f m", metres);
+    }
+
+    private String waveHeight(double metres) {
+        if (!Double.isFinite(metres)) return "—";
+        return s.imperial ? String.format(Locale.US, "%.1f ft", metres * 3.28084) : String.format(Locale.US, "%.1f m", metres);
+    }
+
+    private String seaLabel() {
+        MarineForecast.Hour sea = seaNow();
+        if (sea == null) return s.forecast == null ? "Not loaded" : "No sea nearby";
+        String temperature = Double.isFinite(sea.seaSurfaceC) ? temperature(sea.seaSurfaceC) : "";
+        String waves = Double.isFinite(sea.waveHeightM) ? "waves " + waveHeight(sea.waveHeightM) : "";
+        return temperature.isEmpty() || waves.isEmpty() ? temperature + waves : temperature + " · " + waves;
+    }
+
+    /** Next high and low water within 24 h, e.g. "High 14:00 +0.30 m · Low 20:00 -0.21 m"; "" when none. */
+    private String nextTides() {
+        if (s.forecast == null || s.forecast.marine == null) return "";
+        long now = System.currentTimeMillis();
+        StringBuilder text = new StringBuilder();
+        for (MarineForecast.TurningPoint point : s.forecast.marine.turningPoints(now, now + 24 * 3_600_000L)) {
+            if (text.length() > 0) text.append(" · ");
+            text.append(point.high ? "High " : "Low ").append(weatherTime(point.timeMillis, "HH:mm"))
+                    .append(" ").append(seaLevel(point.seaLevelM));
+            if (text.length() > 120) break;
+        }
+        return text.toString();
+    }
+
+    private void showSea() {
+        MarineForecast marine = s.forecast == null ? null : s.forecast.marine;
+        if (marine == null) {
+            message("Sea", s.forecast == null ? "Load the forecast first."
+                    : "No sea within " + Math.round(OpenMeteoMarine.MAX_DISTANCE_KM) + " km of this location, "
+                    + "so there is no sea temperature, wave or tide data here.");
+            return;
+        }
+        MarineForecast.Hour sea = seaNow();
+        StringBuilder body = new StringBuilder();
+        if (sea != null) {
+            body.append("Sea surface ").append(Double.isFinite(sea.seaSurfaceC) ? temperature(sea.seaSurfaceC) : "—")
+                    .append(Double.isFinite(sea.waveHeightM) ? "\nWaves " + waveHeight(sea.waveHeightM) : "\nNo wave data here")
+                    .append("\nSea level ").append(seaLevel(sea.seaLevelM));
+        }
+        String tides = nextTides();
+        body.append("\n\n").append(tides.isEmpty() ? "No clear high or low water in the next 24 h." : tides.replace(" · ", "\n"));
+        body.append(String.format(Locale.US, "\n\nOpen-Meteo Marine model cell %.1f km away.", marine.distanceKm))
+                .append(" Sea level includes tides and surge, relative to mean sea level. It is modelled at a coarse grid: "
+                        + "do not use it for navigation, and check the official tide table for your harbour.")
+                .append("\n\nFor sea fish the bite outlook uses this sea surface temperature when you have not entered a reading.");
+        message("Sea", body.toString());
     }
 
     private WaterTemperature[] waterEstimates() {
@@ -704,6 +774,9 @@ public final class DesignScreens {
     private String waterTemperatureLabel() {
         WaterTemperature reading = waterReading();
         if (reading != null) return temperature(reading.celsius) + " measured";
+        MarineForecast.Hour sea = seaNow();
+        if (sea != null && Double.isFinite(sea.seaSurfaceC) && FishingAdvisor.seaFish(s.species))
+            return temperature(sea.seaSurfaceC) + " sea surface";
         WaterTemperature estimate = s.forecast == null ? null
                 : WaterTemperature.estimate(s.forecast.hours, System.currentTimeMillis());
         return estimate == null ? "Not measured" : "≈" + temperature(estimate.celsius) + " estimated";
@@ -1448,6 +1521,100 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         else chartHeader(body, "Pressure", "5 days · sea level · " + unit);
         body.addView(chart, new LinearLayout.LayoutParams(-1, dp(detailed ? 110 : 84)));
         body.addView(text(chart.summary, 12, chart.samples.isEmpty() ? MUTED : INK, false), gap(detailed ? 10 : 4));
+    }
+
+    /** Modelled sea level for today and tomorrow; nothing inland. */
+    private void addSeaLevelChart(LinearLayout body) {
+        if (s.forecast == null || s.forecast.marine == null || !s.forecast.marine.hasSeaLevel()) return;
+        SeaLevelChart chart = new SeaLevelChart(s.forecast.marine);
+        section(body, "Sea level", "Today and tomorrow · modelled · " + (s.imperial ? "ft" : "m"));
+        chart.setOnClickListener(v -> showSea());
+        body.addView(chart, new LinearLayout.LayoutParams(-1, dp(96)));
+        String tides = nextTides();
+        body.addView(text(tides.isEmpty() ? "No clear high or low water in the next 24 h." : tides, 12, INK, false), gap(2));
+        body.addView(text("Not for navigation · check the official tide table", 11, MUTED, false), gap(10));
+    }
+
+    private final class SeaLevelChart extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path line = new Path();
+        private final List<MarineForecast.Hour> samples = new ArrayList<>();
+        private final long start, end, now = System.currentTimeMillis();
+        private final String[] dates = new String[2];
+        private final double low, high;
+
+        SeaLevelChart(MarineForecast marine) {
+            super(a);
+            java.time.ZoneId zone = weatherZone().toZoneId();
+            LocalDate today = LocalDate.now(zone);
+            start = today.atStartOfDay(zone).toInstant().toEpochMilli();
+            end = today.plusDays(dates.length).atStartOfDay(zone).toInstant().toEpochMilli();
+            for (int i = 0; i < dates.length; i++) dates[i] = shortDate(today.plusDays(i).toString());
+            double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
+            for (MarineForecast.Hour hour : marine.hours) {
+                if (hour.timeMillis < start || hour.timeMillis >= end || !Double.isFinite(hour.seaLevelM)) continue;
+                samples.add(hour);
+                min = Math.min(min, hour.seaLevelM);
+                max = Math.max(max, hour.seaLevelM);
+            }
+            // At least a 0.2 m span so a near-flat Baltic curve is not blown up into fake tides.
+            double middle = (min + max) / 2, half = Math.max(0.1, (max - min) / 2 * 1.1);
+            low = samples.isEmpty() ? Double.NaN : middle - half;
+            high = samples.isEmpty() ? Double.NaN : middle + half;
+            setContentDescription(samples.isEmpty() ? "No sea level data" : "Modelled sea level today and tomorrow, from "
+                    + seaLevel(min) + " to " + seaLevel(max) + ". " + nextTides());
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float left = dp(40), right = getWidth() - dp(8), top = dp(8), bottom = getHeight() - dp(20);
+            paint.setTypeface(regular);
+            paint.setTextSize(dp(11));
+            paint.setStyle(Paint.Style.FILL);
+            paint.setStrokeWidth(dp(0.5f));
+            paint.setTextAlign(Paint.Align.RIGHT);
+            for (int i = 0; i < 3; i++) {
+                float y = top + (bottom - top) * i / 2;
+                paint.setColor(LINE);
+                canvas.drawLine(left, y, right, y, paint);
+                if (Double.isFinite(low)) {
+                    paint.setColor(MUTED);
+                    canvas.drawText(seaLevel(high - (high - low) * i / 2), left - dp(4), y + dp(3), paint);
+                }
+            }
+            float span = end - start;
+            paint.setTextAlign(Paint.Align.CENTER);
+            for (int i = 0; i < dates.length; i++) {
+                float dayLeft = left + (right - left) * i / dates.length;
+                if (i > 0) {
+                    paint.setColor(LINE);
+                    canvas.drawLine(dayLeft, top, dayLeft, bottom, paint);
+                }
+                paint.setColor(MUTED);
+                canvas.drawText(dates[i], dayLeft + (right - left) / dates.length / 2, getHeight() - dp(4), paint);
+            }
+            if (samples.isEmpty()) return;
+            line.reset();
+            MarineForecast.Hour previous = null;
+            float nowX = Float.NaN, nowY = Float.NaN;
+            for (MarineForecast.Hour hour : samples) {
+                float x = left + (right - left) * ((hour.timeMillis - start) / span);
+                float y = bottom - (bottom - top) * (float) ((hour.seaLevelM - low) / (high - low));
+                if (previous == null || hour.timeMillis - previous.timeMillis > 3_600_000L) line.moveTo(x, y);
+                else line.lineTo(x, y);
+                if (hour.timeMillis <= now && now < hour.timeMillis + 3_600_000L) { nowX = x; nowY = y; }
+                previous = hour;
+            }
+            paint.setColor(BLUE);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1.5f));
+            canvas.drawPath(line, paint);
+            if (Float.isFinite(nowX)) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(INK);
+                canvas.drawCircle(nowX, nowY, dp(3.5f), paint);
+            }
+        }
     }
 
     private final class PressureChart extends View {
