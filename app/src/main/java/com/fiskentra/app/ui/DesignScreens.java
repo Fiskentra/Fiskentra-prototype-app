@@ -292,8 +292,10 @@ public final class DesignScreens {
             TextView empty = text(s.forecast == null ? "Load the forecast for this location." : "No upcoming days in the saved forecast.", 14, MUTED, false);
             empty.setPadding(dp(8), dp(20), dp(8), dp(20)); days.addView(empty); return days;
         }
+        List<BiteOutlook> outlooks = biteOutlooks();
         for (int i = 0; i < Math.min(detailed ? 7 : 5, upcoming.size()); i++) {
             ForecastDay d = upcoming.get(i);
+            List<BiteOutlook> window = dayWindow(outlooks, d);
             LinearLayout cell = col(); cell.setGravity(Gravity.CENTER); cell.setPadding(dp(2), dp(5), dp(2), dp(5));
             cell.addView(text(shortDate(d.date), 12, i == 0 ? BLUE : MUTED, false));
             cell.addView(conditionIcon(d.weatherCode, INK, 27));
@@ -302,10 +304,20 @@ public final class DesignScreens {
             temperatures.setAutoSizeTextTypeUniformWithConfiguration(10,15,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             cell.addView(temperatures,new LinearLayout.LayoutParams(-1,dp(19)));
             hourValue(cell, R.drawable.ic_droplet, percent(d.precipitationProbabilityPercent));
+            String bite = "";
+            if (!window.isEmpty()) {
+                int score = window.get(0).score;
+                LinearLayout metric = row();
+                metric.setGravity(Gravity.CENTER);
+                metric.addView(icon(R.drawable.ic_fish, biteColor(score), 15));
+                metric.addView(text(" " + score + "/" + BiteOutlook.MAX, 11, biteColor(score), score >= 4));
+                cell.addView(metric, gap(3));
+                bite = ", best bite outlook " + score + " of " + BiteOutlook.MAX;
+            }
             cell.setContentDescription(shortDate(d.date) + ", " + weatherCondition(d.weatherCode)
                     + ", high " + temperature(d.maxTemperatureC) + ", low " + temperature(d.minTemperatureC)
-                    + ", precipitation chance " + percent(d.precipitationProbabilityPercent));
-            cell.setOnClickListener(v -> showForecastDay(d));
+                    + ", precipitation chance " + percent(d.precipitationProbabilityPercent) + bite);
+            cell.setOnClickListener(v -> showForecastDay(d, window));
             days.addView(cell, weight());
         }
         return scrollColumns(days, 5);
@@ -454,8 +466,24 @@ public final class DesignScreens {
             default: return R.drawable.ic_fish;
         }
     }
-    private void showForecastDay(ForecastDay day) {
+    /** The selected fish's best run of hours on this forecast day, from now on; empty without hourly data. */
+    private List<BiteOutlook> dayWindow(List<BiteOutlook> outlooks, ForecastDay day) {
+        try {
+            return BiteOutlook.bestOfDay(outlooks, LocalDate.parse(day.date), weatherZone().toZoneId(),
+                    System.currentTimeMillis() - 3_600_000L);
+        } catch (java.time.format.DateTimeParseException invalid) {
+            return Collections.emptyList();
+        }
+    }
+
+    private void showForecastDay(ForecastDay day, List<BiteOutlook> window) {
         StringBuilder details = new StringBuilder(weatherCondition(day.weatherCode));
+        if (!window.isEmpty()) {
+            BiteOutlook start = window.get(0), end = window.get(window.size() - 1);
+            details.append("\n").append(s.species).append(" bite outlook ").append(start.score).append("/")
+                    .append(BiteOutlook.MAX).append(" at best, ").append(weatherTime(start.timeMillis, "HH:mm"))
+                    .append("–").append(weatherTime(end.timeMillis + 3_600_000L, "HH:mm")).append(" (indicative)");
+        }
         details.append("\nLow ").append(temperature(day.minTemperatureC)).append(" · High ").append(temperature(day.maxTemperatureC));
         details.append("\nPrecipitation ").append(percent(day.precipitationProbabilityPercent)).append(" · ").append(rainAmount(day.precipitationMm));
         details.append("\nMax wind ").append(windSpeed(day.maxWindSpeedKmh));

@@ -110,6 +110,28 @@ public final class BiteOutlook {
         int best = -1;
         for (BiteOutlook outlook : outlooks) if (outlook != null) best = Math.max(best, outlook.score);
         if (best < 3) return null;
+        return longestRun(outlooks, best);
+    }
+
+    /**
+     * Longest run of consecutive hours with the day's top score among the outlooks that fall on
+     * {@code date} in {@code zone} and start at or after {@code fromMillis}; empty when there are none.
+     * Unlike {@link #bestWindow}, a low top score is still returned, so every day can be compared.
+     */
+    public static List<BiteOutlook> bestOfDay(List<BiteOutlook> outlooks, LocalDate date, ZoneId zone, long fromMillis) {
+        List<BiteOutlook> day = new ArrayList<>();
+        int best = -1;
+        if (outlooks == null || date == null || zone == null) return day;
+        for (BiteOutlook outlook : outlooks) {
+            if (outlook == null || outlook.timeMillis < fromMillis) continue;
+            if (!Instant.ofEpochMilli(outlook.timeMillis).atZone(zone).toLocalDate().equals(date)) continue;
+            day.add(outlook);
+            best = Math.max(best, outlook.score);
+        }
+        return day.isEmpty() ? day : longestRun(day, best);
+    }
+
+    private static List<BiteOutlook> longestRun(List<BiteOutlook> outlooks, int best) {
         List<BiteOutlook> longest = new ArrayList<>(), run = new ArrayList<>();
         for (BiteOutlook outlook : outlooks) {
             if (outlook == null || outlook.score != best) {

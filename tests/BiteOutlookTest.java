@@ -69,6 +69,16 @@ public final class BiteOutlookTest {
         check(BiteOutlook.blockScores(null, 0, 2, HOUR)[1] == -1, "no outlooks gives empty blocks");
         check(BiteOutlook.blockScores(outlooks, millis("2026-12-05T00:00"), 2, 3 * HOUR)[0] == -1,
                 "hours before the start are ignored");
+        // Best run of a calendar day, from a start time on; low days are kept for comparison.
+        java.time.LocalDate dec4 = java.time.LocalDate.of(2026, 12, 4);
+        List<BiteOutlook> day = BiteOutlook.bestOfDay(outlooks, dec4, ZONE, 0);
+        check(day.equals(best), "a whole day matches the best window");
+        List<BiteOutlook> evening = BiteOutlook.bestOfDay(outlooks, dec4, ZONE, millis("2026-12-04T17:00"));
+        check(!evening.isEmpty() && evening.get(0).timeMillis >= millis("2026-12-04T17:00")
+                && evening.get(0).score < best.get(0).score, "past hours are left out");
+        check(BiteOutlook.bestOfDay(outlooks, dec4.plusDays(1), ZONE, 0).isEmpty(), "a day without hours is empty");
+        check(BiteOutlook.bestOfDay(low, dec4, ZONE, 0).size() == 1, "a low day still has its best hour");
+        check(BiteOutlook.bestOfDay(gap, dec4, ZONE, 0).get(0).score == best.get(0).score, "gaps inside a day");
         System.out.println("BiteOutlook: " + checks + " checks passed");
     }
 
