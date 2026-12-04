@@ -20,6 +20,8 @@ public final class WeatherForecast {
     public final MarineForecast marine;
     /** Planet-wide Kp index, or null when NOAA could not be reached. */
     public final GeomagneticForecast geomagnetic;
+    /** Largest nearby river's discharge, or null without one or when the request failed. */
+    public final RiverForecast river;
 
     public WeatherForecast(long fetchedAt, double latitude, double longitude,
             String timezone, WeatherSnapshot current, List<ForecastDay> days) {
@@ -38,6 +40,13 @@ public final class WeatherForecast {
 
     public WeatherForecast(long fetchedAt, double latitude, double longitude, String timezone, WeatherSnapshot current,
             List<ForecastDay> days, List<ForecastHour> hours, MarineForecast marine, GeomagneticForecast geomagnetic) {
+        this(fetchedAt, latitude, longitude, timezone, current, days, hours, marine, geomagnetic, null);
+    }
+
+    public WeatherForecast(long fetchedAt, double latitude, double longitude, String timezone, WeatherSnapshot current,
+            List<ForecastDay> days, List<ForecastHour> hours, MarineForecast marine, GeomagneticForecast geomagnetic,
+            RiverForecast river) {
+        this.river = river;
         this.geomagnetic = geomagnetic;
         this.marine = marine;
         this.fetchedAt = fetchedAt;
@@ -50,11 +59,15 @@ public final class WeatherForecast {
     }
 
     public WeatherForecast withMarine(MarineForecast marine) {
-        return new WeatherForecast(fetchedAt, latitude, longitude, timezone, current, days, hours, marine, geomagnetic);
+        return new WeatherForecast(fetchedAt, latitude, longitude, timezone, current, days, hours, marine, geomagnetic, river);
     }
 
     public WeatherForecast withGeomagnetic(GeomagneticForecast geomagnetic) {
-        return new WeatherForecast(fetchedAt, latitude, longitude, timezone, current, days, hours, marine, geomagnetic);
+        return new WeatherForecast(fetchedAt, latitude, longitude, timezone, current, days, hours, marine, geomagnetic, river);
+    }
+
+    public WeatherForecast withRiver(RiverForecast river) {
+        return new WeatherForecast(fetchedAt, latitude, longitude, timezone, current, days, hours, marine, geomagnetic, river);
     }
 
     /** Slots still in progress or starting within the next 24 hours. */
@@ -85,6 +98,7 @@ public final class WeatherForecast {
         value.put("hours", hourly);
         if (marine != null) value.put("marine", marine.toJson());
         if (geomagnetic != null) value.put("geomagnetic", geomagnetic.toJson());
+        if (river != null) value.put("river", river.toJson());
         return value;
     }
 
@@ -114,7 +128,8 @@ public final class WeatherForecast {
                     value.optString("timezone", ""),
                     WeatherSnapshot.fromJson(value.optJSONObject("current")),
                     days, hours, MarineForecast.fromJson(value.optJSONObject("marine")),
-                    GeomagneticForecast.fromJson(value.optJSONObject("geomagnetic")));
+                    GeomagneticForecast.fromJson(value.optJSONObject("geomagnetic")),
+                    RiverForecast.fromJson(value.optJSONObject("river")));
         } catch (Exception ignored) {
             return null;
         }

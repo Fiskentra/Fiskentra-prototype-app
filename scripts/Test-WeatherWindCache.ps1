@@ -23,10 +23,12 @@ $sources = @(
     (Join-Path $source 'model\WeatherForecast.java')
     (Join-Path $source 'model\MarineForecast.java')
     (Join-Path $source 'model\GeomagneticForecast.java')
+    (Join-Path $source 'model\RiverForecast.java')
     (Join-Path $source 'model\WindLayerPolicy.java')
     (Join-Path $source 'weather\OpenMeteoForecast.java')
     (Join-Path $source 'weather\OpenMeteoMarine.java')
     (Join-Path $source 'weather\NoaaKp.java')
+    (Join-Path $source 'weather\OpenMeteoFlood.java')
     (Join-Path $source 'weather\FishingAdvisor.java')
     (Join-Path $source 'weather\BiteOutlook.java')
     (Join-Path $source 'weather\PressureTrend.java')
@@ -46,6 +48,7 @@ $sources = @(
     (Join-Path $repo 'tests\MarineForecastTest.java')
     (Join-Path $repo 'tests\SunCalcTest.java')
     (Join-Path $repo 'tests\GeomagneticTest.java')
+    (Join-Path $repo 'tests\RiverForecastTest.java')
 )
 & (Join-Path $Jdk 'bin\javac.exe') -encoding UTF-8 -cp "$json;$AndroidJar" -d $output @sources
 if($LASTEXITCODE -ne 0){throw 'Weather wind cache compilation failed'}
@@ -71,3 +74,5 @@ if($LASTEXITCODE -ne 0){throw 'Marine forecast tests failed'}
 if($LASTEXITCODE -ne 0){throw 'Sun tests failed'}
 & (Join-Path $Jdk 'bin\java.exe') -cp "$output;$json;$AndroidJar" com.fiskentra.app.weather.GeomagneticTest
 if($LASTEXITCODE -ne 0){throw 'Geomagnetic tests failed'}
+& (Join-Path $Jdk 'bin\java.exe') -cp "$output;$json;$AndroidJar" com.fiskentra.app.weather.RiverForecastTest
+if($LASTEXITCODE -ne 0){throw 'River tests failed'}

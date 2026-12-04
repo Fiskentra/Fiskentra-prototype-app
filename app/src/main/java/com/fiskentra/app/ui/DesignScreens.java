@@ -237,6 +237,7 @@ public final class DesignScreens {
         addWindChart(body, true);
         addPressureChart(body, true);
         addSeaLevelChart(body);
+        addRiverChart(body);
         section(body, "Weather by hour", s.forecast == null ? "Not loaded" : weatherTime(System.currentTimeMillis(), "z"));
         View hourly = hourlyStrip(true);
         body.addView(hourly, gap(6));
@@ -1618,6 +1619,138 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         else chartHeader(body, "Pressure", "5 days · sea level · " + unit);
         body.addView(chart, new LinearLayout.LayoutParams(-1, dp(detailed ? 110 : 84)));
         body.addView(text(chart.summary, 12, chart.samples.isEmpty() ? MUTED : INK, false), gap(detailed ? 10 : 4));
+    }
+
+    /** Discharge of the largest nearby river: the last 30 days and the next week; nothing without one. */
+    private void addRiverChart(LinearLayout body) {
+        RiverForecast river = s.forecast == null ? null : s.forecast.river;
+        if (river == null) return;
+        section(body, "River flow", String.format(Locale.US, "Largest river %.0f km away · m³/s", river.distanceKm));
+        RiverChart chart = new RiverChart(river);
+        chart.setOnClickListener(v -> showRiver());
+        body.addView(chart, new LinearLayout.LayoutParams(-1, dp(96)));
+        TextView summary = text(riverSummary(river), 12, INK, false);
+        summary.setOnClickListener(v -> showRiver());
+        body.addView(summary, gap(2));
+        body.addView(text("Modelled for rivers, not lakes or small streams · tap for details", 11, MUTED, false), gap(10));
+    }
+
+    /** "Now 62 m³/s · falling 8% in 3 days · low for the last 30 days". */
+    private String riverSummary(RiverForecast river) {
+        LocalDate today = LocalDate.now(java.time.ZoneOffset.UTC);
+        RiverForecast.Day now = river.on(today);
+        if (now == null) return "No discharge for today in the saved data. Refresh to update.";
+        StringBuilder text = new StringBuilder("Now ").append(discharge(now.discharge));
+        double change = river.change(today, 3);
+        if (Double.isFinite(change)) {
+            if (Math.abs(change) < 0.05) text.append(" · steady over 3 days");
+            else text.append(change > 0 ? " · rising " : " · falling ").append(Math.round(Math.abs(change) * 100)).append("% in 3 days");
+        }
+        double rank = river.rank(today, 30);
+        if (Double.isFinite(rank)) {
+            text.append(rank >= 0.8 ? " · high for the last 30 days" : rank <= 0.2 ? " · low for the last 30 days"
+                    : " · usual for the last 30 days");
+        }
+        return text.toString();
+    }
+
+    private static String discharge(double cubicMetres) {
+        return cubicMetres >= 10 ? Math.round(cubicMetres) + " m³/s" : String.format(Locale.US, "%.1f m³/s", cubicMetres);
+    }
+
+    private void showRiver() {
+        RiverForecast river = s.forecast == null ? null : s.forecast.river;
+        if (river == null) return;
+        LocalDate today = LocalDate.now(java.time.ZoneOffset.UTC);
+        StringBuilder body = new StringBuilder(riverSummary(river).replace(" · ", "\n"));
+        RiverForecast.Day peak = null;
+        for (RiverForecast.Day day : river.days) {
+            if (day.date.isAfter(today) && (peak == null || day.discharge > peak.discharge)) peak = day;
+        }
+        if (peak != null) body.append("\nNext 7 days: highest ").append(discharge(peak.discharge)).append(" on ")
+                .append(shortDate(peak.date.toString()));
+        body.append(String.format(Locale.US, "\n\nGloFAS river model via the Open-Meteo Flood API, for the river cell "
+                        + "carrying the most water in a grid of points up to about 15 km around the forecast location "
+                        + "(this one is %.1f km away, so it may not be the water you fish).", river.distanceKm))
+                .append(" The 5 km grid resolves sizeable rivers only: it says nothing about a lake or a small stream, and "
+                        + "it is not an official flood warning.")
+                .append("\n\nRising, murky water after rain and very low water both change where fish hold; "
+                        + "the bite outlook does not use river flow.");
+        message("River flow", body.toString());
+    }
+
+    private final class RiverChart extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path past = new Path(), future = new Path();
+        private final android.graphics.DashPathEffect dash = new android.graphics.DashPathEffect(new float[]{dp(4), dp(3)}, 0);
+        private final RiverForecast river;
+        private final LocalDate first, last, today = LocalDate.now(java.time.ZoneOffset.UTC);
+        private final double high;
+
+        RiverChart(RiverForecast river) {
+            super(a);
+            this.river = river;
+            first = river.days.get(0).date;
+            last = river.days.get(river.days.size() - 1).date;
+            double max = 0;
+            for (RiverForecast.Day day : river.days) max = Math.max(max, day.discharge);
+            high = max <= 0 ? 1 : max * 1.1;
+            setContentDescription("River discharge, " + riverSummary(river));
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float left = dp(40), right = getWidth() - dp(8), top = dp(8), bottom = getHeight() - dp(20);
+            paint.setTypeface(regular);
+            paint.setTextSize(dp(11));
+            paint.setStyle(Paint.Style.FILL);
+            paint.setStrokeWidth(dp(0.5f));
+            paint.setPathEffect(null);
+            paint.setTextAlign(Paint.Align.RIGHT);
+            for (int i = 0; i < 3; i++) {
+                float y = top + (bottom - top) * i / 2;
+                paint.setColor(LINE);
+                canvas.drawLine(left, y, right, y, paint);
+                paint.setColor(MUTED);
+                double value = high * (2 - i) / 2;
+                canvas.drawText(value >= 10 ? String.valueOf(Math.round(value)) : String.format(Locale.US, "%.1f", value),
+                        left - dp(4), y + dp(3), paint);
+            }
+            long span = Math.max(1, last.toEpochDay() - first.toEpochDay());
+            paint.setTextAlign(Paint.Align.CENTER);
+            float todayX = left + (right - left) * (today.toEpochDay() - first.toEpochDay()) / span;
+            paint.setColor(MUTED);
+            canvas.drawText(shortDate(first.toString()), left + dp(18), getHeight() - dp(4), paint);
+            canvas.drawText("Today", Math.max(left, Math.min(right - dp(16), todayX)), getHeight() - dp(4), paint);
+            canvas.drawText(shortDate(last.toString()), right - dp(18), getHeight() - dp(4), paint);
+            past.reset();
+            future.reset();
+            boolean pastStarted = false, futureStarted = false;
+            float nowY = Float.NaN;
+            for (RiverForecast.Day day : river.days) {
+                float x = left + (right - left) * (day.date.toEpochDay() - first.toEpochDay()) / span;
+                float y = bottom - (bottom - top) * (float) (day.discharge / high);
+                if (!day.date.isAfter(today)) {
+                    if (pastStarted) past.lineTo(x, y); else { past.moveTo(x, y); pastStarted = true; }
+                }
+                if (!day.date.isBefore(today)) {
+                    if (futureStarted) future.lineTo(x, y); else { future.moveTo(x, y); futureStarted = true; }
+                }
+                if (day.date.equals(today)) nowY = y;
+            }
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1.5f));
+            paint.setColor(BLUE);
+            canvas.drawPath(past, paint);
+            paint.setPathEffect(dash);
+            canvas.drawPath(future, paint);
+            paint.setPathEffect(null);
+            if (Float.isFinite(nowY)) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(INK);
+                canvas.drawCircle(todayX, nowY, dp(3.5f), paint);
+            }
+        }
     }
 
     /** Modelled sea level for today and tomorrow; nothing inland. */
