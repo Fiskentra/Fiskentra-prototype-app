@@ -88,7 +88,7 @@ public final class DesignScreens {
     private boolean journalFeed, showPoints = true, showTrack = true;
     private int offlineRadiusKm = 5;
     private int forecastHourRange;
-    private boolean homePressureChart;
+    private boolean homePressureChart, showAllFishOutlook;
     private View fishFilterButton;
     private ListPopupWindow fishPopup;
     private final Calendar month = Calendar.getInstance(Locale.US);
@@ -246,6 +246,7 @@ public final class DesignScreens {
         }
         body.addView(text(hourNote, 11, MUTED, false), gap(4));
         body.addView(bestWindowLine(), gap(8));
+        addAllFishOutlook(body);
         section(body, "7-day forecast", forecastCaption());
         body.addView(dailyStrip(true), gap(10));
         WeatherSnapshot current=s.forecast==null?null:s.forecast.current;
@@ -630,6 +631,81 @@ public final class DesignScreens {
     private List<BiteOutlook> biteOutlooks() {
         if (s.forecast == null) return Collections.emptyList();
         return BiteOutlook.forHours(s.species, s.forecast.hours, s.forecast.days, weatherZone().toZoneId());
+    }
+
+    /** Every species' best score in each 3-hour block of the next 24 h; tap a row to pick that fish. */
+    private void addAllFishOutlook(LinearLayout body) {
+        final int blocks = 8, shortList = 8;
+        final long blockMillis = 3 * 3_600_000L;
+        section(body, "Bite outlook · all fish", "Next 24 h · best fish first");
+        if (s.forecast == null || s.forecast.upcomingHours(System.currentTimeMillis()).isEmpty()) {
+            body.addView(text("Load the forecast to compare fish.", 12, MUTED, false), gap(10));
+            return;
+        }
+        java.time.ZoneId zone = weatherZone().toZoneId();
+        java.time.ZonedDateTime now = java.time.ZonedDateTime.now(zone);
+        long start = now.truncatedTo(java.time.temporal.ChronoUnit.HOURS)
+                .withHour(now.getHour() / 3 * 3).toInstant().toEpochMilli();
+
+        List<String> species = new ArrayList<>(Arrays.asList(FishingAdvisor.SPECIES));
+        Map<String, int[]> scores = new HashMap<>();
+        Map<String, Integer> totals = new HashMap<>();
+        for (String fish : species) {
+            int[] row = BiteOutlook.blockScores(BiteOutlook.forHours(fish, s.forecast.hours, s.forecast.days, zone),
+                    start, blocks, blockMillis);
+            int total = 0;
+            for (int value : row) total += Math.max(0, value);
+            scores.put(fish, row);
+            totals.put(fish, total);
+        }
+        // Selected fish first, then the best over the whole 24 h; a stable sort keeps the guide's order on ties.
+        species.sort((left, right) -> left.equals(s.species) ? -1 : right.equals(s.species) ? 1
+                : Integer.compare(totals.get(right), totals.get(left)));
+
+        LinearLayout table = panel(4);
+        LinearLayout header = row();
+        header.addView(text("", 11, MUTED, false), new LinearLayout.LayoutParams(dp(104), -2));
+        for (int i = 0; i < blocks; i++) {
+            TextView time = text(weatherTime(start + i * blockMillis, "HH"), 11, MUTED, false);
+            time.setGravity(Gravity.CENTER);
+            header.addView(time, weight());
+        }
+        header.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        table.addView(header, gap(2));
+        int shown = showAllFishOutlook ? species.size() : Math.min(shortList, species.size());
+        for (int i = 0; i < shown; i++) table.addView(allFishRow(species.get(i), scores.get(species.get(i)), start, blockMillis));
+        body.addView(table, gap(4));
+        String toggle = showAllFishOutlook ? "SHOW FEWER" : "SHOW ALL " + species.size() + " FISH";
+        body.addView(actionLink(showAllFishOutlook ? R.drawable.ic_arrow_left : R.drawable.ic_list_check, toggle, BLUE, () -> {
+            showAllFishOutlook = !showAllFishOutlook;
+            host.go("forecastDetail");
+        }), gap(2));
+        body.addView(text("Best indicative 0–5 score in each 3-hour block, from time of day and weather. Tap a fish to select it.", 11, MUTED, false), gap(10));
+    }
+
+    private View allFishRow(String fish, int[] row, long start, long blockMillis) {
+        boolean selected = fish.equals(s.species);
+        LinearLayout line = row();
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setMinimumHeight(dp(30));
+        TextView name = text(fish, 12, selected ? BLUE : INK, selected);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        line.addView(name, new LinearLayout.LayoutParams(dp(104), -2));
+        StringBuilder description = new StringBuilder(fish).append(selected ? ", selected" : "").append(". Bite outlook");
+        for (int i = 0; i < row.length; i++) {
+            TextView cell = text(row[i] < 0 ? "—" : String.valueOf(row[i]), 12, row[i] < 0 ? MUTED : biteColor(row[i]), row[i] >= 4);
+            cell.setGravity(Gravity.CENTER);
+            if (row[i] >= 0) cell.setBackground(shape(Color.argb(28 + row[i] * 22, 171, 211, 35), Color.TRANSPARENT, 4));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(24), 1);
+            params.setMargins(dp(1), dp(1), dp(1), dp(1));
+            line.addView(cell, params);
+            description.append(", ").append(weatherTime(start + i * blockMillis, "HH:mm")).append(" ")
+                    .append(row[i] < 0 ? "no data" : row[i] + " of 5");
+        }
+        line.setContentDescription(description.toString());
+        if (!selected) line.setOnClickListener(v -> host.species(fish));
+        return line;
     }
 
     private int biteColor(int score) {

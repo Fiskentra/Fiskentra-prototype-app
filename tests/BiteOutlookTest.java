@@ -24,7 +24,7 @@ public final class BiteOutlookTest {
         check(score("Perch", "2026-12-04T11:00", 1020, 8, 3, days) == 4, "perch scores in full daylight");
         check(score("Perch", "2026-12-04T22:00", 1020, 8, 3, days) == 1, "perch scores low in the dark");
         check(score("Carp", "2026-12-04T22:00", 1020, 8, 3, days) == 4, "carp scores well after dark");
-        check(score("Chub", "2026-12-04T11:00", 1020, 8, 3, days) == 3, "local-conditions fish stay neutral");
+        check(score("Chub", "2026-12-04T11:00", 1020, 8, 3, days) == 2, "local-conditions fish get a low neutral timing");
 
         // Pressure adjustments need an hour exactly three hours earlier.
         check(scoreWithTrend("Pike", 1019, 1020.5, days) == dusk + 1, "steady or easing pressure adds a point");
@@ -39,7 +39,7 @@ public final class BiteOutlookTest {
 
         check(BiteOutlook.forHour("Unknown fish", hour("2026-12-04T15:00", 1020, 8, 3), null, days, ZONE) == null,
                 "unknown species has no score");
-        check(score("Pike", "2026-12-09T15:00", 1020, 8, 3, days) == 3, "no solar times gives a neutral timing");
+        check(score("Pike", "2026-12-09T15:00", 1020, 8, 3, days) == 2, "no solar times gives a low neutral timing");
         for (int value = 0; value < 30; value++) {
             int s = score("Carp", "2026-12-04T22:00", 1020, value * 3, value % 2 == 0 ? 3 : 65, days);
             check(s >= 0 && s <= BiteOutlook.MAX, "scores stay in 0..5");
@@ -60,6 +60,15 @@ public final class BiteOutlookTest {
         List<BiteOutlook> gap = new ArrayList<>(outlooks);
         gap.set(5, null);
         check(BiteOutlook.bestWindow(gap) != null, "gaps split windows without failing");
+
+        // 3-hour blocks keep the best hour of each block; blocks without data are -1.
+        int[] blocks = BiteOutlook.blockScores(outlooks, millis("2026-12-04T09:00"), 5, 3 * HOUR);
+        check(java.util.Arrays.equals(blocks, new int[]{2, 4, 5, 3, -1}),
+                "block scores " + java.util.Arrays.toString(blocks));
+        check(BiteOutlook.blockScores(gap, millis("2026-12-04T15:00"), 1, 3 * HOUR)[0] == 5, "gaps inside a block");
+        check(BiteOutlook.blockScores(null, 0, 2, HOUR)[1] == -1, "no outlooks gives empty blocks");
+        check(BiteOutlook.blockScores(outlooks, millis("2026-12-05T00:00"), 2, 3 * HOUR)[0] == -1,
+                "hours before the start are ignored");
         System.out.println("BiteOutlook: " + checks + " checks passed");
     }
 

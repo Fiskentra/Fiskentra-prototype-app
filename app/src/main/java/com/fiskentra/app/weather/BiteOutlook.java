@@ -108,6 +108,23 @@ public final class BiteOutlook {
         return longest;
     }
 
+    /**
+     * Best score in each of {@code blocks} consecutive periods of {@code blockMillis} from
+     * {@code startMillis}; -1 for a period with no outlook.
+     */
+    public static int[] blockScores(List<BiteOutlook> outlooks, long startMillis, int blocks, long blockMillis) {
+        int[] scores = new int[Math.max(0, blocks)];
+        java.util.Arrays.fill(scores, -1);
+        if (outlooks == null || blockMillis <= 0) return scores;
+        for (BiteOutlook outlook : outlooks) {
+            if (outlook == null || outlook.timeMillis < startMillis) continue;
+            long index = (outlook.timeMillis - startMillis) / blockMillis;
+            if (index >= scores.length) continue;
+            scores[(int) index] = Math.max(scores[(int) index], outlook.score);
+        }
+        return scores;
+    }
+
     static double pressureChange3h(ForecastHour earlier, ForecastHour current) {
         if (earlier == null || current == null || current.timeMillis - earlier.timeMillis != 3 * HOUR)
             return Double.NaN;
@@ -117,13 +134,13 @@ public final class BiteOutlook {
     private static int timing(FishingAdvisor.Period period, LocalDateTime t, ForecastDay day, List<String> reasons) {
         if (period == FishingAdvisor.Period.LOCAL_CONDITIONS) {
             reasons.add("Timing depends on local water, not the clock");
-            return 2;
+            return 1; // unknown timing must not outrank a fish at its known best time
         }
         LocalDateTime rise = solar(day == null ? "" : day.sunrise, t.toLocalDate());
         LocalDateTime set = solar(day == null ? "" : day.sunset, t.toLocalDate());
         if (rise == null || set == null || !rise.isBefore(set)) {
             reasons.add("No sunrise/sunset for this hour");
-            return 2;
+            return 1;
         }
         double toRise = hoursBetween(rise, t), toSet = hoursBetween(set, t);
         boolean light = !t.isBefore(rise) && t.isBefore(set);
