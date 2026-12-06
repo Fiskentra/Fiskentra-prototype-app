@@ -91,6 +91,9 @@ public final class DesignScreens {
     private boolean journalFeed, showPoints = true, showTrack = true;
     private int offlineRadiusKm = 5;
     private int forecastHourRange;
+    /** Forecast tab view (0 now, 1 bite summary) and the bite summary's day (0 today). */
+    private int forecastView, summaryDay;
+    private static final String[] FORECAST_VIEWS = {"Now", "Bite summary"};
     private boolean homePressureChart, showAllFishOutlook;
     private View fishFilterButton;
     private ListPopupWindow fishPopup;
@@ -277,7 +280,71 @@ public final class DesignScreens {
         LinearLayout item=row();item.setGravity(Gravity.CENTER_VERTICAL);item.addView(icon(id,MUTED,22));LinearLayout copy=col();copy.setPadding(dp(5),dp(5),0,dp(5));copy.addView(text(title,12,INK,false));copy.addView(text(value,11,MUTED,false));item.addView(copy,new LinearLayout.LayoutParams(0,-2,1));return item;
     }
     private View today(){
-        LinearLayout root=base(false,true),body=scrollBody(root,10);WeatherSnapshot now=s.forecast==null?null:s.forecast.current;
+        LinearLayout root=base(false,true);root.addView(forecastViewTabs(),new LinearLayout.LayoutParams(-1,dp(42)));
+        LinearLayout body=scrollBody(root,10);
+        if(forecastView==1)addBiteSummary(body);else todayNow(body);
+        LinearLayout footer=col();footer.setPadding(dp(10),dp(6),dp(10),dp(8));footer.addView(button("START TRIP",R.drawable.ic_navigation,true,()->host.go("tripSetup")));root.addView(footer);
+        SwipeSwitchLayout swipe=new SwipeSwitchLayout(a);swipe.configure(false,new SwipeSwitchLayout.Listener(){public void onSwipeLeft(){host.go("map");}public void onSwipeRight(){host.go("map");}});swipe.addView(root,new FrameLayout.LayoutParams(-1,-1));return swipe;
+    }
+
+    /** Views of the Forecast tab: the current weather, then the bite summary for every fish. */
+    private View forecastViewTabs() {
+        String[] labels = FORECAST_VIEWS;
+        LinearLayout tabs = row();
+        tabs.setGravity(Gravity.CENTER_VERTICAL);
+        tabs.setPadding(dp(10), dp(5), dp(10), dp(3));
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            View tab = chip(labels[i], forecastView == i, () -> { forecastView = index; host.go("home"); });
+            tab.setSelected(forecastView == i);
+            tab.setContentDescription(labels[i] + (forecastView == i ? ", selected" : ""));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
+            params.setMargins(i == 0 ? 0 : dp(3), 0, i == labels.length - 1 ? 0 : dp(3), 0);
+            tabs.addView(tab, params);
+        }
+        return tabs;
+    }
+
+    /** Every fish side by side for one day in 3-hour blocks, like a timetable; tap a fish to follow it. */
+    private void addBiteSummary(LinearLayout body) {
+        if (s.forecast == null || s.forecast.upcomingHours(System.currentTimeMillis()).isEmpty()) {
+            section(body, "Bite summary", "All " + FishingAdvisor.SPECIES.length + " fish");
+            body.addView(text("Load the forecast to compare fish.", 12, MUTED, false), gap(8));
+            if (s.forecast == null) body.addView(forecastLoadAction(true), gap(8));
+            return;
+        }
+        java.time.ZoneId zone = weatherZone().toZoneId();
+        java.time.ZonedDateTime now = java.time.ZonedDateTime.now(zone);
+        long lastHour = s.forecast.hours.get(s.forecast.hours.size() - 1).timeMillis;
+        LinearLayout days = row();
+        days.setGravity(Gravity.CENTER_VERTICAL);
+        int dayCount = 0;
+        for (int i = 0; i < 5; i++) {
+            long dayStart = now.toLocalDate().plusDays(i).atStartOfDay(zone).toInstant().toEpochMilli();
+            if (i > 0 && dayStart > lastHour) break;
+            final int index = i;
+            String label = i == 0 ? "Today" : weatherTime(dayStart + 12 * 3_600_000L, "EEE d");
+            View chip = chip(label, summaryDay == i, () -> { summaryDay = index; host.go("home"); });
+            chip.setSelected(summaryDay == i);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(32), 1);
+            params.setMargins(i == 0 ? 0 : dp(2), 0, dp(2), 0);
+            days.addView(chip, params);
+            dayCount++;
+        }
+        if (summaryDay >= dayCount) summaryDay = 0;
+        long start = summaryDay == 0
+                ? now.truncatedTo(java.time.temporal.ChronoUnit.HOURS).withHour(now.getHour() / 3 * 3).toInstant().toEpochMilli()
+                : now.toLocalDate().plusDays(summaryDay).atStartOfDay(zone).toInstant().toEpochMilli();
+        section(body, "Bite summary", summaryDay == 0 ? "Next 24 h · best fish first" : "Whole day · best fish first");
+        body.addView(days, gap(6));
+        body.addView(biteTable(start, true, true), gap(4));
+        body.addView(text("Indicative 0–5 score for each fish in 3-hour blocks, from time of day and weather. "
+                + "It is a planning hint, not a promise. Tap a fish to follow it on the forecast.", 11, MUTED, false), gap(4));
+        body.addView(bestWindowLine(), gap(8));
+    }
+
+    private void todayNow(LinearLayout body){
+        WeatherSnapshot now=s.forecast==null?null:s.forecast.current;
         LinearLayout hero=panel(7),line=row();line.setGravity(Gravity.CENTER_VERTICAL);line.addView(icon(R.drawable.ic_fish,LIME,40));LinearLayout species=col();species.setPadding(dp(8),0,0,0);species.addView(text(s.species+" · Conditions guide",17,INK,false));species.addView(text(todayOutlook(),12,MUTED,false));line.addView(species,new LinearLayout.LayoutParams(0,-2,1));line.addView(text(now==null?"—":temperature(now.temperatureC),21,INK,false));line.addView(conditionIcon(now==null?-1:now.weatherCode,AMBER,28));hero.addView(line);hero.setOnClickListener(v->openForecastFishPicker());body.addView(hero,gap(6));
         LinearLayout metrics=row();View pressureMetric=metric(R.drawable.ic_gauge,"Pressure",now==null?"—":pressure(now.pressureHpa));pressureMetric.setOnClickListener(v->choosePressureUnit());pressureMetric.setContentDescription("Pressure, "+(now==null?"not loaded":pressure(now.pressureHpa))+". Change pressure unit");metrics.addView(pressureMetric,weight());metrics.addView(metric(R.drawable.ic_wind,"Wind",now==null?"—":wind(now)),weight());metrics.addView(metric(R.drawable.ic_droplet,"Humidity",now==null?"—":percent(now.humidityPercent)),weight());View moon=metric(R.drawable.ic_moon,"Moon",moonShort());moon.setOnClickListener(v->showMoon());moon.setContentDescription("Moon, "+moonShort()+". Show Moon details");metrics.addView(moon,weight());body.addView(metrics,gap(3));
         section(body, "Hourly weather", s.forecast == null ? "Not loaded" : "Tap an hour · " + weatherTime(System.currentTimeMillis(), "z"));
@@ -287,8 +354,6 @@ public final class DesignScreens {
         if (homePressureChart) addPressureChart(body, false); else addWindChart(body, false);
         section(body,"Next 5 days",forecastCaption());body.addView(dailyStrip(false),gap(5));
         if(s.forecast==null)body.addView(forecastLoadAction(false),gap(4));else body.addView(actionLink(R.drawable.ic_cloud_sun,"DETAILED FORECAST",BLUE,()->host.go("forecastDetail")),gap(4));
-        LinearLayout footer=col();footer.setPadding(dp(10),dp(6),dp(10),dp(8));footer.addView(button("START TRIP",R.drawable.ic_navigation,true,()->host.go("tripSetup")));root.addView(footer);
-        SwipeSwitchLayout swipe=new SwipeSwitchLayout(a);swipe.configure(false,new SwipeSwitchLayout.Listener(){public void onSwipeLeft(){host.go("map");}public void onSwipeRight(){host.go("map");}});swipe.addView(root,new FrameLayout.LayoutParams(-1,-1));return swipe;
     }
     private View dailyStrip(boolean detailed) {
         LinearLayout days = row();
@@ -928,8 +993,6 @@ public final class DesignScreens {
 
     /** Every species' best score in each 3-hour block of the next 24 h; tap a row to pick that fish. */
     private void addAllFishOutlook(LinearLayout body) {
-        final int blocks = 8, shortList = 8;
-        final long blockMillis = 3 * 3_600_000L;
         section(body, "Bite outlook · all fish", "Next 24 h · best fish first");
         if (s.forecast == null || s.forecast.upcomingHours(System.currentTimeMillis()).isEmpty()) {
             body.addView(text("Load the forecast to compare fish.", 12, MUTED, false), gap(10));
@@ -939,7 +1002,19 @@ public final class DesignScreens {
         java.time.ZonedDateTime now = java.time.ZonedDateTime.now(zone);
         long start = now.truncatedTo(java.time.temporal.ChronoUnit.HOURS)
                 .withHour(now.getHour() / 3 * 3).toInstant().toEpochMilli();
+        body.addView(biteTable(start, showAllFishOutlook, false), gap(4));
+        String toggle = showAllFishOutlook ? "SHOW FEWER" : "SHOW ALL " + FishingAdvisor.SPECIES.length + " FISH";
+        body.addView(actionLink(showAllFishOutlook ? R.drawable.ic_arrow_left : R.drawable.ic_list_check, toggle, BLUE, () -> {
+            showAllFishOutlook = !showAllFishOutlook;
+            host.go("forecastDetail");
+        }), gap(2));
+        body.addView(text("Best indicative 0–5 score in each 3-hour block, from time of day and weather. Tap a fish to select it.", 11, MUTED, false), gap(10));
+    }
 
+    /** Fish × 3-hour blocks from {@code start}: the selected fish first, then the best over the 24 h. */
+    private View biteTable(long start, boolean all, boolean pictures) {
+        final int blocks = 8, shortList = 8;
+        final long blockMillis = 3 * 3_600_000L;
         List<String> species = new ArrayList<>(Arrays.asList(FishingAdvisor.SPECIES));
         Map<String, int[]> scores = new HashMap<>();
         Map<String, Integer> totals = new HashMap<>();
@@ -957,7 +1032,7 @@ public final class DesignScreens {
 
         LinearLayout table = panel(4);
         LinearLayout header = row();
-        header.addView(text("", 11, MUTED, false), new LinearLayout.LayoutParams(dp(104), -2));
+        header.addView(text("", 11, MUTED, false), new LinearLayout.LayoutParams(dp(pictures ? 136 : 104), -2));
         for (int i = 0; i < blocks; i++) {
             TextView time = text(weatherTime(start + i * blockMillis, "HH"), 11, MUTED, false);
             time.setGravity(Gravity.CENTER);
@@ -965,26 +1040,32 @@ public final class DesignScreens {
         }
         header.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         table.addView(header, gap(2));
-        int shown = showAllFishOutlook ? species.size() : Math.min(shortList, species.size());
-        for (int i = 0; i < shown; i++) table.addView(allFishRow(species.get(i), scores.get(species.get(i)), start, blockMillis));
-        body.addView(table, gap(4));
-        String toggle = showAllFishOutlook ? "SHOW FEWER" : "SHOW ALL " + species.size() + " FISH";
-        body.addView(actionLink(showAllFishOutlook ? R.drawable.ic_arrow_left : R.drawable.ic_list_check, toggle, BLUE, () -> {
-            showAllFishOutlook = !showAllFishOutlook;
-            host.go("forecastDetail");
-        }), gap(2));
-        body.addView(text("Best indicative 0–5 score in each 3-hour block, from time of day and weather. Tap a fish to select it.", 11, MUTED, false), gap(10));
+        int shown = all ? species.size() : Math.min(shortList, species.size());
+        for (int i = 0; i < shown; i++) table.addView(allFishRow(species.get(i), scores.get(species.get(i)), start, blockMillis, pictures));
+        return table;
     }
 
-    private View allFishRow(String fish, int[] row, long start, long blockMillis) {
+    private View allFishRow(String fish, int[] row, long start, long blockMillis, boolean pictures) {
         boolean selected = fish.equals(s.species);
         LinearLayout line = row();
         line.setGravity(Gravity.CENTER_VERTICAL);
-        line.setMinimumHeight(dp(30));
+        line.setMinimumHeight(dp(pictures ? 38 : 30));
+        if (pictures) {
+            ImageView picture = new ImageView(a);
+            picture.setImageResource(fishThumbnail(fish));
+            picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            line.addView(picture, new LinearLayout.LayoutParams(dp(34), dp(24)));
+        }
         TextView name = text(fish, 12, selected ? BLUE : INK, selected);
-        name.setSingleLine(true);
+        if (pictures) {
+            name.setMaxLines(2);
+            name.setPadding(dp(4), 0, dp(2), 0);
+        } else {
+            name.setSingleLine(true);
+        }
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        line.addView(name, new LinearLayout.LayoutParams(dp(104), -2));
+        line.addView(name, new LinearLayout.LayoutParams(dp(pictures ? 102 : 104), -2));
         StringBuilder description = new StringBuilder(fish).append(selected ? ", selected" : "").append(". Bite outlook");
         for (int i = 0; i < row.length; i++) {
             TextView cell = text(row[i] < 0 ? "—" : String.valueOf(row[i]), 12, row[i] < 0 ? MUTED : biteColor(row[i]), row[i] >= 4);
