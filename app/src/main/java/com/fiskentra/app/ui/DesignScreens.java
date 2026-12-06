@@ -91,9 +91,9 @@ public final class DesignScreens {
     private boolean journalFeed, showPoints = true, showTrack = true;
     private int offlineRadiusKm = 5;
     private int forecastHourRange;
-    /** Forecast tab view (0 now, 1 bite summary) and the bite summary's day (0 today). */
+    /** Forecast tab view (0 now, 1 bite summary, 2 charts) and the bite summary's day (0 today). */
     private int forecastView, summaryDay;
-    private static final String[] FORECAST_VIEWS = {"Now", "Bite summary"};
+    private static final String[] FORECAST_VIEWS = {"Now", "Bite summary", "Charts"};
     private boolean homePressureChart, showAllFishOutlook;
     private View fishFilterButton;
     private ListPopupWindow fishPopup;
@@ -282,7 +282,7 @@ public final class DesignScreens {
     private View today(){
         LinearLayout root=base(false,true);root.addView(forecastViewTabs(),new LinearLayout.LayoutParams(-1,dp(42)));
         LinearLayout body=scrollBody(root,10);
-        if(forecastView==1)addBiteSummary(body);else todayNow(body);
+        if(forecastView==1)addBiteSummary(body);else if(forecastView==2)addCharts(body);else todayNow(body);
         LinearLayout footer=col();footer.setPadding(dp(10),dp(6),dp(10),dp(8));footer.addView(button("START TRIP",R.drawable.ic_navigation,true,()->host.go("tripSetup")));root.addView(footer);
         SwipeSwitchLayout swipe=new SwipeSwitchLayout(a);swipe.configure(false,new SwipeSwitchLayout.Listener(){public void onSwipeLeft(){host.go("map");}public void onSwipeRight(){host.go("map");}});swipe.addView(root,new FrameLayout.LayoutParams(-1,-1));return swipe;
     }
@@ -303,6 +303,92 @@ public final class DesignScreens {
             tabs.addView(tab, params);
         }
         return tabs;
+    }
+
+    /** Weather charts for the next 5 days, one under the other, plus sea level and river flow where there is data. */
+    private void addCharts(LinearLayout body) {
+        if (s.forecast == null) {
+            section(body, "Charts", "Next 5 days");
+            body.addView(text("Load the forecast to see the charts.", 12, MUTED, false), gap(8));
+            body.addView(forecastLoadAction(true), gap(8));
+            return;
+        }
+        java.time.ZoneId zone = weatherZone().toZoneId();
+        LocalDate today = LocalDate.now(zone);
+        long start = today.atStartOfDay(zone).toInstant().toEpochMilli();
+        long end = today.plusDays(5).atStartOfDay(zone).toInstant().toEpochMilli();
+        List<ForecastHour> hours = new ArrayList<>();
+        for (ForecastHour hour : s.forecast.hours) if (hour.timeMillis >= start && hour.timeMillis < end) hours.add(hour);
+        int n = hours.size();
+        long[] times = new long[n];
+        double[] temperatures = new double[n], winds = new double[n], gusts = new double[n], rain = new double[n], clouds = new double[n];
+        double low = Double.POSITIVE_INFINITY, high = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < n; i++) {
+            ForecastHour hour = hours.get(i);
+            times[i] = hour.timeMillis;
+            temperatures[i] = Double.isFinite(hour.temperatureC) ? (s.imperial ? hour.temperatureC * 9 / 5 + 32 : hour.temperatureC) : Double.NaN;
+            winds[i] = Double.isFinite(hour.windSpeedKmh) && hour.windSpeedKmh >= 0 ? displayWind(hour.windSpeedKmh) : Double.NaN;
+            gusts[i] = Double.isFinite(hour.windGustKmh) && hour.windGustKmh >= 0 ? displayWind(hour.windGustKmh) : Double.NaN;
+            rain[i] = hour.precipitationProbabilityPercent < 0 ? Double.NaN : hour.precipitationProbabilityPercent;
+            clouds[i] = hour.cloudCoverPercent < 0 ? Double.NaN : hour.cloudCoverPercent;
+            if (Double.isFinite(hour.temperatureC)) { low = Math.min(low, hour.temperatureC); high = Math.max(high, hour.temperatureC); }
+        }
+
+        addPressureChart(body, true);
+
+        section(body, "Air temperature", "Next 5 days · " + (s.imperial ? "°F" : "°C"));
+        String temperatureSummary = Double.isFinite(low) ? "From " + temperature(low) + " to " + temperature(high) : "No temperature data";
+        body.addView(new SeriesChart(times, temperatures, null, AMBER, start, end, Double.NaN, Double.NaN, Double.NaN, 3,
+                "Air temperature, next 5 days. " + temperatureSummary), new LinearLayout.LayoutParams(-1, dp(110)));
+        body.addView(text(temperatureSummary, 12, INK, false), gap(10));
+
+        double strongest = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < n; i++) if (Double.isFinite(gusts[i])) strongest = Math.max(strongest, gusts[i]);
+        boolean anyGust = Double.isFinite(strongest);
+        section(body, "Wind", "Next 5 days · " + windUnit() + (anyGust ? " · dashed: gusts" : ""));
+        String windSummary = anyGust ? "Strongest gust " + Math.round(strongest) + " " + windUnit() : "Hourly mean wind";
+        body.addView(new SeriesChart(times, winds, anyGust ? gusts : null, Color.rgb(24, 225, 196), start, end, 0, Double.NaN, Double.NaN, 3,
+                "Wind, next 5 days. " + windSummary), new LinearLayout.LayoutParams(-1, dp(110)));
+        body.addView(text(windSummary, 12, INK, false), gap(10));
+
+        section(body, "Rain chance and cloud", "Next 5 days · % · dashed: cloud");
+        body.addView(new SeriesChart(times, rain, clouds, BLUE, start, end, 0, 100, 50, 3,
+                "Precipitation probability and cloud cover, next 5 days"), new LinearLayout.LayoutParams(-1, dp(96)));
+        body.addView(gapView(10));
+
+        GeomagneticForecast kp = s.forecast.geomagnetic;
+        if (kp != null && !kp.blocks.isEmpty()) {
+            List<GeomagneticForecast.Block> blocks = new ArrayList<>();
+            for (GeomagneticForecast.Block block : kp.blocks) {
+                if (block.startMillis + 3 * 3_600_000L > start && block.startMillis < end) blocks.add(block);
+            }
+            long[] kpTimes = new long[blocks.size() * 2];
+            double[] kpValues = new double[kpTimes.length];
+            for (int i = 0; i < blocks.size(); i++) {
+                // A flat step for each 3-hour block, as NOAA publishes it.
+                kpTimes[2 * i] = Math.max(start, blocks.get(i).startMillis);
+                kpTimes[2 * i + 1] = Math.min(end, blocks.get(i).startMillis + 3 * 3_600_000L);
+                kpValues[2 * i] = kpValues[2 * i + 1] = blocks.get(i).kp;
+            }
+            GeomagneticForecast.Block peak = kp.max(System.currentTimeMillis(), end);
+            String kpSummary = kpLabel() + (peak == null ? "" : String.format(Locale.US, " · peak Kp %.1f %s", peak.kp,
+                    weatherTime(peak.startMillis, "EEE HH:mm")));
+            section(body, "Geomagnetic activity", "NOAA Kp index · 3-day forecast");
+            SeriesChart chart = new SeriesChart(kpTimes, kpValues, null, PURPLE, start, end, 0, 9, 3, 3,
+                    "Geomagnetic Kp index. " + kpSummary);
+            chart.setOnClickListener(v -> showGeomagnetic());
+            body.addView(chart, new LinearLayout.LayoutParams(-1, dp(96)));
+            body.addView(text(kpSummary, 12, INK, false), gap(10));
+        }
+        addSeaLevelChart(body);
+        addRiverChart(body);
+        body.addView(text("Open-Meteo weather model · charts show the forecast, not measurements.", 11, MUTED, false), gap(8));
+    }
+
+    private View gapView(int height) {
+        View space = new View(a);
+        space.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(height)));
+        return space;
     }
 
     /** Every fish side by side for one day in 3-hour blocks, like a timetable; tap a fish to follow it. */
@@ -1925,6 +2011,149 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
                 paint.setColor(INK);
                 canvas.drawCircle(nowX, nowY, dp(3.5f), paint);
             }
+        }
+    }
+
+    /**
+     * A time series over whole days: a filled line, an optional dashed second line on the same axis, day labels
+     * and a dot at the current time. Axis bounds and step are fixed when finite, otherwise rounded around the data.
+     */
+    private final class SeriesChart extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path line = new Path(), fill = new Path(), second = new Path();
+        private final android.graphics.DashPathEffect dash = new android.graphics.DashPathEffect(new float[]{dp(4), dp(3)}, 0);
+        private final long[] times;
+        private final double[] values, extra;
+        private final int color;
+        private final long start, end, maxGap, now = System.currentTimeMillis();
+        private final String[] dates;
+        private final double low, high, step;
+
+        SeriesChart(long[] times, double[] values, double[] extra, int color, long start, long end,
+                    double fixedLow, double fixedHigh, double axisStep, int maxGapHours, String description) {
+            super(a);
+            this.times = times;
+            this.values = values;
+            this.extra = extra;
+            this.color = color;
+            this.start = start;
+            this.end = end;
+            this.maxGap = maxGapHours * 3_600_000L;
+            int days = (int) Math.max(1, Math.round((end - start) / 86_400_000.0));
+            dates = new String[days];
+            java.time.ZoneId zone = weatherZone().toZoneId();
+            LocalDate first = java.time.Instant.ofEpochMilli(start).atZone(zone).toLocalDate();
+            for (int i = 0; i < days; i++) dates[i] = shortDate(first.plusDays(i).toString());
+            double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
+            for (double[] series : new double[][]{values, extra}) {
+                if (series == null) continue;
+                for (double value : series) if (Double.isFinite(value)) { min = Math.min(min, value); max = Math.max(max, value); }
+            }
+            if (!Double.isFinite(min)) {
+                low = high = step = Double.NaN;
+            } else {
+                double from = Double.isFinite(fixedLow) ? fixedLow : min, to = Double.isFinite(fixedHigh) ? fixedHigh : max;
+                double rough = Math.max((to - from) / 2, 1e-9), magnitude = Math.pow(10, Math.floor(Math.log10(rough)));
+                double nice = rough / magnitude <= 1 ? 1 : rough / magnitude <= 2 ? 2 : rough / magnitude <= 5 ? 5 : 10;
+                double unit = Double.isFinite(axisStep) ? axisStep : Math.max(1, nice * magnitude);
+                step = unit;
+                low = Double.isFinite(fixedLow) ? fixedLow : Math.floor(min / unit) * unit;
+                double top = Double.isFinite(fixedHigh) ? fixedHigh : Math.ceil(max / unit) * unit;
+                high = top > low ? top : low + unit;
+            }
+            setContentDescription(description);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float left = dp(32), right = getWidth() - dp(8), top = dp(8), bottom = getHeight() - dp(20);
+            paint.setTypeface(regular);
+            paint.setTextSize(dp(11));
+            paint.setStyle(Paint.Style.FILL);
+            paint.setStrokeWidth(dp(0.5f));
+            paint.setPathEffect(null);
+            paint.setTextAlign(Paint.Align.RIGHT);
+            if (Double.isFinite(low)) {
+                int lines = (int) Math.round((high - low) / step);
+                double labelStep = lines > 4 ? (high - low) / 2 : step;
+                for (double value = low; value <= high + 1e-9; value += labelStep) {
+                    float y = bottom - (bottom - top) * (float) ((value - low) / (high - low));
+                    paint.setColor(LINE);
+                    canvas.drawLine(left, y, right, y, paint);
+                    paint.setColor(MUTED);
+                    canvas.drawText(Math.abs(value - Math.round(value)) < 1e-6 ? String.valueOf(Math.round(value))
+                            : String.format(Locale.US, "%.1f", value), left - dp(5), y + dp(3), paint);
+                }
+            }
+            float span = end - start;
+            paint.setTextAlign(Paint.Align.CENTER);
+            for (int i = 0; i < dates.length; i++) {
+                float dayLeft = left + (right - left) * i / dates.length;
+                if (i > 0) {
+                    paint.setColor(LINE);
+                    canvas.drawLine(dayLeft, top, dayLeft, bottom, paint);
+                }
+                paint.setColor(MUTED);
+                canvas.drawText(dates[i], dayLeft + (right - left) / dates.length / 2, getHeight() - dp(4), paint);
+            }
+            if (!Double.isFinite(low)) {
+                canvas.drawText("No data", (left + right) / 2, (top + bottom) / 2, paint);
+                return;
+            }
+            line.reset();
+            fill.reset();
+            second.reset();
+            float nowX = Float.NaN, nowY = Float.NaN, runStart = Float.NaN, lastX = Float.NaN;
+            long previous = Long.MIN_VALUE;
+            long previousExtra = Long.MIN_VALUE;
+            for (int i = 0; i < times.length; i++) {
+                float x = left + (right - left) * ((times[i] - start) / span);
+                if (extra != null && Double.isFinite(extra[i])) {
+                    float y = y(extra[i], top, bottom);
+                    if (previousExtra == Long.MIN_VALUE || times[i] - previousExtra > maxGap) second.moveTo(x, y);
+                    else second.lineTo(x, y);
+                    previousExtra = times[i];
+                }
+                if (!Double.isFinite(values[i])) continue;
+                float y = y(values[i], top, bottom);
+                if (previous == Long.MIN_VALUE || times[i] - previous > maxGap) {
+                    if (Float.isFinite(runStart)) { fill.lineTo(lastX, bottom); fill.lineTo(runStart, bottom); fill.close(); }
+                    line.moveTo(x, y);
+                    fill.moveTo(x, y);
+                    runStart = x;
+                } else {
+                    line.lineTo(x, y);
+                    fill.lineTo(x, y);
+                }
+                lastX = x;
+                long next = i + 1 < times.length ? times[i + 1] : times[i] + 3_600_000L;
+                if (times[i] <= now && now < Math.max(next, times[i] + 1)) { nowX = x; nowY = y; }
+                previous = times[i];
+            }
+            if (Float.isFinite(runStart)) { fill.lineTo(lastX, bottom); fill.lineTo(runStart, bottom); fill.close(); }
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Color.argb(46, Color.red(color), Color.green(color), Color.blue(color)));
+            canvas.drawPath(fill, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1.5f));
+            paint.setColor(color);
+            canvas.drawPath(line, paint);
+            if (extra != null) {
+                paint.setColor(MUTED);
+                paint.setPathEffect(dash);
+                canvas.drawPath(second, paint);
+                paint.setPathEffect(null);
+            }
+            if (Float.isFinite(nowX)) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(INK);
+                canvas.drawCircle(nowX, nowY, dp(3.5f), paint);
+            }
+        }
+
+        private float y(double value, float top, float bottom) {
+            double clamped = Math.max(low, Math.min(high, value));
+            return bottom - (bottom - top) * (float) ((clamped - low) / (high - low));
         }
     }
 
