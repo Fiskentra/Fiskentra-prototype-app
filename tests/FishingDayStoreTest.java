@@ -1,0 +1,115 @@
+package com.fiskentra.app.data;
+
+import android.content.SharedPreferences;
+import com.fiskentra.app.model.FishingDay;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.lang.reflect.Proxy;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** A damaged fishing-day entry must never cost the user the other entries of the journal. */
+public final class FishingDayStoreTest {
+    private static int checks;
+    private static void check(boolean value, String label) { checks++; if (!value) throw new AssertionError(label); }
+
+    private static final class Prefs {
+        final Map<String, Object> values = new HashMap<>();
+        final SharedPreferences prefs;
+        Prefs() {
+            prefs = (SharedPreferences) Proxy.newProxyInstance(getClass().getClassLoader(), new Class[]{SharedPreferences.class}, (proxy, method, args) -> {
+                if (method.getName().equals("edit")) {
+                    Map<String, Object> pending = new HashMap<>(values);
+                    return Proxy.newProxyInstance(getClass().getClassLoader(), new Class[]{SharedPreferences.Editor.class}, (editor, edit, input) -> {
+                        String n = edit.getName();
+                        if (n.startsWith("put")) { pending.put((String) input[0], input[1]); return editor; }
+                        if (n.equals("remove")) { pending.remove(input[0]); return editor; }
+                        if (n.equals("commit") || n.equals("apply")) { values.clear(); values.putAll(pending); return n.equals("commit") ? true : null; }
+                        throw new UnsupportedOperationException(n);
+                    });
+                }
+                if (method.getName().startsWith("get")) return values.getOrDefault(args[0], args[1]);
+                throw new UnsupportedOperationException(method.getName());
+            });
+        }
+    }
+
+    private static JSONObject day(long id, long start, long end) throws Exception {
+        return new JSONObject().put("id", id).put("started_at", start).put("ended_at", end);
+    }
+
+    private static boolean has(List<FishingDay> days, long id) {
+        for (FishingDay day : days) if (day.id == id) return true;
+        return false;
+    }
+
+    public static void main(String[] args) throws Exception {
+        // A damaged entry in the middle: the entries after it stay visible.
+        Prefs prefs = new Prefs();
+        JSONObject broken = new JSONObject().put("id", 2L).put("started_at", "not a time");
+        JSONArray stored = new JSONArray().put(day(1, 1_000L, 2_000L)).put(broken)
+                .put(day(3, 3_000L, 4_000L)).put("garbage").put(day(4, 5_000L, 6_000L));
+        prefs.values.put("sessions", stored.toString());
+        FishingDayStore store = new FishingDayStore(prefs.prefs);
+        List<FishingDay> all = store.all();
+        check(all.size() == 3, "all readable entries are listed, not only those before the damaged one");
+        check(has(all, 1) && has(all, 3) && has(all, 4), "entries after the damaged one are listed");
+        check(all.get(0).id == 4 && all.get(2).id == 1, "newest first");
+
+        // Writing (start, stop) keeps every readable entry and carries the damaged ones over unchanged.
+        FishingDay started = store.start();
+        check(store.active() != null && store.active().id == started.id, "a new day starts");
+        FishingDay stopped = store.stop();
+        check(stopped != null && !stopped.isActive(), "the day stops");
+        all = store.all();
+        check(all.size() == 4, "no readable entry is lost after writes");
+        check(has(all, 1) && has(all, 3) && has(all, 4) && has(all, started.id), "every entry survives writes");
+        JSONArray after = new JSONArray((String) prefs.values.get("sessions"));
+        check(after.length() == 6, "the two unreadable entries are still stored");
+        boolean brokenKept = false, garbageKept = false;
+        for (int i = 0; i < after.length(); i++) {
+            Object entry = after.get(i);
+            if (entry instanceof JSONObject && ((JSONObject) entry).optLong("id") == 2L
+                    && "not a time".equals(((JSONObject) entry).optString("started_at"))) brokenKept = true;
+            if ("garbage".equals(entry)) garbageKept = true;
+        }
+        check(brokenKept && garbageKept, "unreadable entries are kept byte-for-byte");
+        check(after.toString().equals(new JSONArray(after.toString()).toString()), "stored text stays a JSON array");
+
+        // Updates of a single entry keep the damaged entries too.
+        check(store.updateRoute(3, java.util.Arrays.asList(new double[]{56.9, 24.1, 3_500d, 0})) != null, "route update");
+        check(new JSONArray((String) prefs.values.get("sessions")).length() == 6, "route update keeps all entries");
+        check(store.sessionsOnDate(3_000L).size() >= 1, "sessions on a date still work");
+
+        // Backup still refuses a store that needs recovery instead of publishing a partial journal.
+        boolean refused = false;
+        try { store.allForBackup(); } catch (IllegalStateException expected) { refused = true; }
+        check(refused, "backup refuses a damaged store");
+
+        // Completely unreadable text: the log opens empty and the original text is kept aside on the first write.
+        Prefs corrupt = new Prefs();
+        corrupt.values.put("sessions", "{broken");
+        FishingDayStore damaged = new FishingDayStore(corrupt.prefs);
+        check(damaged.all().isEmpty(), "unreadable store opens empty");
+        damaged.start();
+        String copy = null;
+        for (Map.Entry<String, Object> entry : corrupt.values.entrySet()) {
+            if (entry.getKey().startsWith(FishingDayStore.UNREADABLE_PREFIX)) copy = (String) entry.getValue();
+        }
+        check("{broken".equals(copy), "the unreadable original is kept aside");
+        check(damaged.all().size() == 1, "the new day is saved");
+
+        // A healthy store is written exactly as before.
+        Prefs healthy = new Prefs();
+        healthy.values.put("sessions", new JSONArray().put(day(10, 1_000L, 2_000L)).toString());
+        FishingDayStore clean = new FishingDayStore(healthy.prefs);
+        clean.start();
+        check(clean.all().size() == 2, "healthy store keeps both days");
+        check(new JSONArray((String) healthy.values.get("sessions")).length() == 2, "no extra entries in a healthy store");
+        check(healthy.values.size() == 1, "no copy key in a healthy store");
+        check(clean.allForBackup().size() == 2, "healthy store backs up");
+
+        System.out.println("FishingDayStore checks: " + checks + "/" + checks + " PASS");
+    }
+}

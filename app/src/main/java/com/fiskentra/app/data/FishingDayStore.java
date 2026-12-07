@@ -18,6 +18,7 @@ import java.util.List;
 public final class FishingDayStore {
     private static final String PREFS = "fiskentra_fishing_days";
     private static final String KEY = "sessions";
+    static final String UNREADABLE_PREFIX = "sessions_unreadable_";
 
     private final SharedPreferences prefs;
 
@@ -113,24 +114,42 @@ public final class FishingDayStore {
     public List<FishingDay> all() {
         synchronized (FishingDayStore.class) {
             ArrayList<FishingDay> out = new ArrayList<>();
-            try {
-                JSONArray array = new JSONArray(prefs.getString(KEY, "[]"));
+            JSONArray array = storedArray();
+            if (array != null) {
                 for (int i = 0; i < array.length(); i++) {
-                    JSONObject value = array.getJSONObject(i);
-                    out.add(new FishingDay(
-                            value.getLong("id"),
-                            value.getLong("started_at"),
-                            value.optLong("ended_at", 0L),
-                            WeatherSnapshot.fromJson(value.optJSONObject("start_weather")),
-                            WeatherSnapshot.fromJson(value.optJSONObject("end_weather")),
-                            routeFromJson(value.optJSONArray("route")), value.optString("cloud_identity"),
-                            value.optBoolean("recovered_active"), value.optBoolean("recovered_paused")));
+                    // A malformed entry is skipped on its own; the entries after it stay readable.
+                    FishingDay day = parse(array.opt(i));
+                    if (day != null) out.add(day);
                 }
-            } catch (Exception ignored) {
-                // A malformed prototype entry must not prevent opening the log.
             }
             Collections.sort(out, (a, b) -> Long.compare(b.startedAt, a.startedAt));
             return out;
+        }
+    }
+
+    /** The stored array, or null when the stored text is not a JSON array at all. */
+    private JSONArray storedArray() {
+        try {
+            return new JSONArray(prefs.getString(KEY, "[]"));
+        } catch (Exception unreadable) {
+            return null;
+        }
+    }
+
+    private static FishingDay parse(Object entry) {
+        if (!(entry instanceof JSONObject)) return null;
+        JSONObject value = (JSONObject) entry;
+        try {
+            return new FishingDay(
+                    value.getLong("id"),
+                    value.getLong("started_at"),
+                    value.optLong("ended_at", 0L),
+                    WeatherSnapshot.fromJson(value.optJSONObject("start_weather")),
+                    WeatherSnapshot.fromJson(value.optJSONObject("end_weather")),
+                    routeFromJson(value.optJSONArray("route")), value.optString("cloud_identity"),
+                    value.optBoolean("recovered_active"), value.optBoolean("recovered_paused"));
+        } catch (Exception malformed) {
+            return null;
         }
     }
 
@@ -217,7 +236,20 @@ public final class FishingDayStore {
                 }
                 array.put(value);
             }
-            if (!prefs.edit().putString(KEY, array.toString()).commit()) throw new IllegalStateException("Could not save fishing trip");
+            SharedPreferences.Editor editor = prefs.edit();
+            // Entries this version cannot read are carried over unchanged instead of being erased
+            // by a rewrite built from the readable ones.
+            JSONArray stored = storedArray();
+            if (stored != null) {
+                for (int i = 0; i < stored.length(); i++) {
+                    Object entry = stored.opt(i);
+                    if (parse(entry) == null) array.put(entry);
+                }
+            } else {
+                // The whole stored text is unreadable: keep a copy before replacing it.
+                editor.putString(UNREADABLE_PREFIX + System.currentTimeMillis(), prefs.getString(KEY, ""));
+            }
+            if (!editor.putString(KEY, array.toString()).commit()) throw new IllegalStateException("Could not save fishing trip");
         } catch (Exception error) { throw new IllegalStateException("Could not save fishing trip", error); }
     }
 
