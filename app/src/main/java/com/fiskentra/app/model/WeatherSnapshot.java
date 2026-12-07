@@ -138,8 +138,13 @@ public final class WeatherSnapshot {
     }
 
     public String windDirection() {
+        return compass(windDirectionDegrees);
+    }
+
+    /** Eight-point compass name for a direction in degrees. */
+    public static String compass(int degrees) {
         String[] directions = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
-        int normalized = ((windDirectionDegrees % 360) + 360) % 360;
+        int normalized = ((degrees % 360) + 360) % 360;
         return directions[(int) Math.round(normalized / 45d) % directions.length];
     }
 

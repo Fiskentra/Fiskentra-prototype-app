@@ -137,12 +137,13 @@ public final class WeatherClient {
                                 + "?latitude=%.6f&longitude=%.6f"
                                 + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,"
                                 + "precipitation,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m"
-                                + "&hourly=temperature_2m,weather_code,precipitation_probability,wind_speed_10m,pressure_msl"
+                                + "&hourly=temperature_2m,weather_code,precipitation_probability,wind_speed_10m,pressure_msl,"
+                                + "wind_gusts_10m,wind_direction_10m,precipitation,cloud_cover"
                                 + "&daily=weather_code,temperature_2m_max,temperature_2m_min,"
                                 + "precipitation_probability_max,precipitation_sum,wind_speed_10m_max,"
-                                + "wind_direction_10m_dominant,sunrise,sunset"
+                                + "wind_direction_10m_dominant,wind_gusts_10m_max,cloud_cover_mean,sunrise,sunset"
                                 + "&temperature_unit=celsius&wind_speed_unit=kmh&precipitation_unit=mm"
-                                + "&timeformat=unixtime&timezone=auto&forecast_days=7&forecast_hours=24&past_hours=1",
+                                + "&timeformat=unixtime&timezone=auto&forecast_days=7&forecast_hours=168&past_hours=168",
                         latitude, longitude);
                 connection = (HttpURLConnection) new URL(endpoint).openConnection();
                 connection.setRequestMethod("GET");
@@ -158,6 +159,8 @@ public final class WeatherClient {
                 JSONObject root = new JSONObject(read(connection.getInputStream()));
                 WeatherForecast forecast = OpenMeteoForecast.parse(root, latitude, longitude,
                         System.currentTimeMillis());
+                forecast = forecast.withMarine(marine(latitude, longitude)).withGeomagnetic(geomagnetic())
+                        .withRiver(river(latitude, longitude));
                 cacheForecast(forecast);
                 if (forecast.current != null) cache(latitude, longitude, forecast.current);
                 listener.onResult(forecast, "Forecast updated");
@@ -167,6 +170,60 @@ public final class WeatherClient {
                 if (connection != null) connection.disconnect();
             }
         });
+    }
+
+    /** Nearby sea conditions; null inland or on any failure, which must not fail the forecast. */
+    private static com.fiskentra.app.model.MarineForecast marine(double latitude, double longitude) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(OpenMeteoMarine.url(latitude, longitude)).openConnection();
+            connection.setConnectTimeout(5_000);
+            connection.setReadTimeout(5_000);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("User-Agent", "Fiskentra-Android/0.8");
+            if (connection.getResponseCode() / 100 != 2) return null;
+            return OpenMeteoMarine.parse(new JSONObject(read(connection.getInputStream())), latitude, longitude);
+        } catch (Exception unavailable) {
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    /** Planet-wide Kp index from NOAA; null on any failure, which must not fail the forecast. */
+    private static com.fiskentra.app.model.GeomagneticForecast geomagnetic() {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(NoaaKp.URL).openConnection();
+            connection.setConnectTimeout(5_000);
+            connection.setReadTimeout(5_000);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("User-Agent", "Fiskentra-Android/0.8");
+            if (connection.getResponseCode() / 100 != 2) return null;
+            return NoaaKp.parse(read(connection.getInputStream()));
+        } catch (Exception unavailable) {
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    /** Largest nearby river's discharge; null without one or on any failure, which must not fail the forecast. */
+    private static com.fiskentra.app.model.RiverForecast river(double latitude, double longitude) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(OpenMeteoFlood.url(latitude, longitude)).openConnection();
+            connection.setConnectTimeout(5_000);
+            connection.setReadTimeout(8_000);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("User-Agent", "Fiskentra-Android/0.8");
+            if (connection.getResponseCode() / 100 != 2) return null;
+            return OpenMeteoFlood.parse(read(connection.getInputStream()), latitude, longitude);
+        } catch (Exception unavailable) {
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
     }
 
     private void forecastFailed(double latitude, double longitude, ForecastListener listener,

@@ -22,7 +22,14 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.*;
 import com.fiskentra.app.R;
 import com.fiskentra.app.model.*;
+import com.fiskentra.app.weather.BiteOutlook;
 import com.fiskentra.app.weather.FishingAdvisor;
+import com.fiskentra.app.weather.MoonCalc;
+import com.fiskentra.app.weather.OpenMeteoMarine;
+import com.fiskentra.app.weather.PressureTrend;
+import com.fiskentra.app.weather.PressureUnit;
+import com.fiskentra.app.weather.SunCalc;
+import com.fiskentra.app.weather.WaterTemperature;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -84,6 +91,12 @@ public final class DesignScreens {
     private boolean journalFeed, showPoints = true, showTrack = true;
     private int offlineRadiusKm = 5;
     private int forecastHourRange;
+    /** Forecast tab view (0 now, 1 bite summary, 2 charts) and the bite summary's day (0 today). */
+    private int forecastView, summaryDay;
+    /** Day shown in the Now view's 3-hour grid: 0 for the next 24 h, then days from today. */
+    private int nowDay;
+    private static final String[] FORECAST_VIEWS = {"Now", "Bite summary", "Charts"};
+    private boolean showAllFishOutlook;
     private View fishFilterButton;
     private ListPopupWindow fishPopup;
     private final Calendar month = Calendar.getInstance(Locale.US);
@@ -171,10 +184,14 @@ public final class DesignScreens {
             }
             else if (!s.gps || !s.gpsEnabled || s.location == null) locationLabel = "Location needed";
         }
-        TextView location = text(locationLabel, 13, INK, false);
-        location.setGravity(Gravity.CENTER); location.setMaxLines(1);
-        location.setOnClickListener(v -> host.go("map"));
-        bar.addView(location, new LinearLayout.LayoutParams(0, -1, 1));
+        if (isWeatherRoute() && s.forecast != null) {
+            bar.addView(placeHeader(locationLabel), new LinearLayout.LayoutParams(0, -1, 1));
+        } else {
+            TextView location = text(locationLabel, 13, INK, false);
+            location.setGravity(Gravity.CENTER); location.setMaxLines(1);
+            location.setOnClickListener(v -> host.go("map"));
+            bar.addView(location, new LinearLayout.LayoutParams(0, -1, 1));
+        }
         View refresh = iconButton(R.drawable.ic_refresh, "Refresh weather", () -> host.command("refresh"));
         refresh.setEnabled(!s.forecastLoading);
         if (s.forecastLoading) refresh.setAlpha(0.45f);
@@ -189,7 +206,7 @@ public final class DesignScreens {
     }
     private View topTabs() {
         LinearLayout tabs = row();
-        String[] labels = {"Forecast", "Map", "To map"};
+        String[] labels = {"Forecast", "Map"};
         for (int i = 0; i < labels.length; i++) {
             final int index = i; boolean selected = i == 0 ? route.equals("home") : i == 1 && !route.equals("home");
             LinearLayout cell = col(); TextView label = text(labels[i], 13, selected ? BLUE : MUTED, false);
@@ -207,6 +224,100 @@ public final class DesignScreens {
         LinearLayout body = col(); body.setPadding(dp(padding), dp(8), dp(padding), dp(12));
         scroll.addView(body); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); return body;
     }
+    private static final String PLACE_KEY = "place_key", PLACE_NAME = "place_name";
+    /** Key of the place lookup in progress, so a redraw does not start a second one. */
+    private String placeLookup;
+
+    /**
+     * Place name of the forecast location over the old label ("Current location"). The name comes from the
+     * phone's geocoder, is cached per 0.01° cell and is looked up once in the background when missing.
+     */
+    private View placeHeader(String label) {
+        LinearLayout box = col();
+        box.setGravity(Gravity.CENTER);
+        TextView name = text(label, 13, INK, false), detail = text("", 10, MUTED, false);
+        name.setGravity(Gravity.CENTER);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        detail.setGravity(Gravity.CENTER);
+        detail.setSingleLine(true);
+        detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        detail.setVisibility(View.GONE);
+        box.addView(name, new LinearLayout.LayoutParams(-1, -2));
+        box.addView(detail, new LinearLayout.LayoutParams(-1, -2));
+        box.setOnClickListener(v -> host.go("map"));
+        box.setContentDescription(label);
+        String key = String.format(Locale.US, "%.2f,%.2f", s.forecast.latitude, s.forecast.longitude);
+        android.content.SharedPreferences prefs = a.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE);
+        if (key.equals(prefs.getString(PLACE_KEY, ""))) {
+            showPlace(box, name, detail, prefs.getString(PLACE_NAME, ""), label);
+        } else if (!key.equals(placeLookup) && android.location.Geocoder.isPresent()) {
+            placeLookup = key;
+            lookUpPlace(s.forecast.latitude, s.forecast.longitude, place -> {
+                placeLookup = null;
+                if (place == null) return;
+                prefs.edit().putString(PLACE_KEY, key).putString(PLACE_NAME, place).apply();
+                if (box.isAttachedToWindow()) showPlace(box, name, detail, place, label);
+            });
+        }
+        return box;
+    }
+
+    /** {@code place} is "Name|Region" or "Name"; empty leaves the old label alone. */
+    private void showPlace(View box, TextView name, TextView detail, String place, String label) {
+        if (place.isEmpty()) return;
+        String[] parts = place.split("[|]", 2);
+        name.setText(parts[0]);
+        detail.setText(parts.length > 1 ? parts[1] + " · " + label : label);
+        detail.setVisibility(View.VISIBLE);
+        box.setContentDescription(parts[0] + ", " + detail.getText());
+    }
+
+    /** Reverse geocoding off the main thread; the callback runs on it with "Name|Region", "" or null on error. */
+    private void lookUpPlace(double latitude, double longitude, java.util.function.Consumer<String> done) {
+        android.location.Geocoder geocoder = new android.location.Geocoder(a, Locale.ENGLISH);
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            geocoder.getFromLocation(latitude, longitude, 1, new android.location.Geocoder.GeocodeListener() {
+                @Override public void onGeocode(List<android.location.Address> addresses) {
+                    String place = placeText(addresses);
+                    a.runOnUiThread(() -> done.accept(place));
+                }
+                @Override public void onError(String message) {
+                    a.runOnUiThread(() -> done.accept(null));
+                }
+            });
+            return;
+        }
+        new Thread(() -> {
+            String place;
+            try {
+                @SuppressWarnings("deprecation")
+                List<android.location.Address> addresses = geocoder.getFromLocation(latitude, longitude, 1);
+                place = placeText(addresses);
+            } catch (Exception failed) {
+                place = null;
+            }
+            String result = place;
+            a.runOnUiThread(() -> done.accept(result));
+        }, "place-name").start();
+    }
+
+    /** Town (or the nearest named area) and its region, e.g. "Gävle|Gävleborg County". */
+    private static String placeText(List<android.location.Address> addresses) {
+        if (addresses == null || addresses.isEmpty()) return "";
+        android.location.Address address = addresses.get(0);
+        String name = firstOf(address.getLocality(), address.getSubLocality(), address.getSubAdminArea(),
+                address.getAdminArea(), address.getFeatureName());
+        if (name.isEmpty()) return "";
+        String region = firstOf(address.getAdminArea(), address.getCountryName());
+        return region.isEmpty() || region.equals(name) ? name : name + "|" + region;
+    }
+
+    private static String firstOf(String... values) {
+        for (String value : values) if (value != null && !value.trim().isEmpty()) return value.trim().replace("|", " ");
+        return "";
+    }
+
     private boolean isWeatherRoute() {
         return route.equals("home") || route.equals("forecastDetail");
     }
@@ -226,7 +337,10 @@ public final class DesignScreens {
             range.addView(choice, new LinearLayout.LayoutParams(dp(58), dp(34)));
         }
         heading.addView(range);body.addView(heading,gap(8));
-        addWindChart(body, true);
+        addWindChart(body);
+        addPressureChart(body);
+        addSeaLevelChart(body);
+        addRiverChart(body);
         section(body, "Weather by hour", s.forecast == null ? "Not loaded" : weatherTime(System.currentTimeMillis(), "z"));
         View hourly = hourlyStrip(true);
         body.addView(hourly, gap(6));
@@ -238,18 +352,21 @@ public final class DesignScreens {
         } else if (s.forecast.upcomingHours(System.currentTimeMillis()).isEmpty()) {
             hourNote = "No upcoming hours in the saved forecast.";
         }
-        body.addView(text(hourNote, 11, MUTED, false), gap(8));
+        body.addView(text(hourNote, 11, MUTED, false), gap(4));
+        body.addView(bestWindowLine(), gap(8));
+        addAllFishOutlook(body);
         section(body, "7-day forecast", forecastCaption());
         body.addView(dailyStrip(true), gap(10));
         WeatherSnapshot current=s.forecast==null?null:s.forecast.current;
         section(body,"Factors",current==null?"Not loaded":weatherTime(current.observedAt, "MMM d, HH:mm"));
         LinearLayout factors=row(),left=panel(5),right=panel(5);
-        left.addView(factor(R.drawable.ic_gauge,"Pressure",current==null?"Not loaded":pressure(current.pressureHpa)));
+        View pressureFactor=factor(R.drawable.ic_gauge,"Pressure",current==null?"Not loaded":pressure(current.pressureHpa));pressureFactor.setOnClickListener(v->choosePressureUnit());left.addView(pressureFactor);
         left.addView(factor(R.drawable.ic_wind,"Wind",current==null?"Not loaded":wind(current)));
         left.addView(factor(R.drawable.ic_cloud_rain,"Precipitation",current==null?"Not loaded":rainAmount(current.precipitationMm)));
-        left.addView(factor(R.drawable.ic_temperature,"Water temperature","Not measured"));
-        right.addView(factor(R.drawable.ic_moon,"Moon","Coming soon"));right.addView(factor(R.drawable.ic_compass,"Geomagnetic activity","Coming soon"));
-        right.addView(factor(R.drawable.ic_waves,"Waves","Not measured"));right.addView(factor(R.drawable.ic_droplet,"Humidity",current==null?"Not loaded":percent(current.humidityPercent)));
+        View water=factor(R.drawable.ic_temperature,"Water temperature",waterTemperatureLabel());water.setOnClickListener(v->editWaterTemperature());left.addView(water);
+        View daylight=factor(R.drawable.ic_sun,"Daylight",daylightLabel());daylight.setOnClickListener(v->showDaylight());left.addView(daylight);
+        View moon=factor(R.drawable.ic_moon,"Moon",moonShort()+" · day "+MoonCalc.cycleDay(System.currentTimeMillis()));moon.setOnClickListener(v->showMoon());right.addView(moon);View geomagnetic=factor(R.drawable.ic_compass,"Geomagnetic activity",kpLabel());geomagnetic.setOnClickListener(v->showGeomagnetic());right.addView(geomagnetic);
+        View seaFactor=factor(R.drawable.ic_waves,"Sea",seaLabel());seaFactor.setOnClickListener(v->showSea());right.addView(seaFactor);right.addView(factor(R.drawable.ic_droplet,"Humidity",current==null?"Not loaded":percent(current.humidityPercent)));
         factors.addView(left,weight());factors.addView(right,weight());body.addView(factors,gap(10));
         body.addView(text(s.species + " · " + todayOutlook(), 12, MUTED, false), gap(10));
         if (s.forecast == null) body.addView(forecastLoadAction(true), gap(8));
@@ -263,18 +380,373 @@ public final class DesignScreens {
         LinearLayout item=row();item.setGravity(Gravity.CENTER_VERTICAL);item.addView(icon(id,MUTED,22));LinearLayout copy=col();copy.setPadding(dp(5),dp(5),0,dp(5));copy.addView(text(title,12,INK,false));copy.addView(text(value,11,MUTED,false));item.addView(copy,new LinearLayout.LayoutParams(0,-2,1));return item;
     }
     private View today(){
-        LinearLayout root=base(false,true),body=scrollBody(root,10);WeatherSnapshot now=s.forecast==null?null:s.forecast.current;
-        LinearLayout hero=panel(7),line=row();line.setGravity(Gravity.CENTER_VERTICAL);line.addView(icon(R.drawable.ic_fish,LIME,40));LinearLayout species=col();species.setPadding(dp(8),0,0,0);species.addView(text(s.species+" · Conditions guide",17,INK,false));species.addView(text(todayOutlook(),12,MUTED,false));line.addView(species,new LinearLayout.LayoutParams(0,-2,1));line.addView(text(now==null?"—":temperature(now.temperatureC),21,INK,false));line.addView(conditionIcon(now==null?-1:now.weatherCode,AMBER,28));hero.addView(line);hero.setOnClickListener(v->openForecastFishPicker());body.addView(hero,gap(6));
-        LinearLayout metrics=row();metrics.addView(metric(R.drawable.ic_gauge,"Pressure",now==null?"—":pressure(now.pressureHpa)),weight());metrics.addView(metric(R.drawable.ic_wind,"Wind",now==null?"—":wind(now)),weight());metrics.addView(metric(R.drawable.ic_droplet,"Humidity",now==null?"—":percent(now.humidityPercent)),weight());metrics.addView(metric(R.drawable.ic_moon,"Moon","Coming soon"),weight());body.addView(metrics,gap(3));
-        section(body, "Hourly weather", s.forecast == null ? "Not loaded" : "Tap an hour · " + weatherTime(System.currentTimeMillis(), "z"));
-        body.addView(hourlyStrip(false), gap(10));
-        LinearLayout connection=row();connection.addView(tinyStatus(R.drawable.ic_bluetooth,s.connected?"Flic connected":"Flic offline",BLUE),weight());connection.addView(tinyStatus(R.drawable.ic_map_pin,gps(),MUTED),weight());connection.addView(tinyStatus(R.drawable.ic_download,"Local capture",BLUE),weight());body.addView(connection,gap(3));
-        addWindChart(body, false);
-        section(body,"Next 5 days",forecastCaption());body.addView(dailyStrip(false),gap(5));
-        if(s.forecast==null)body.addView(forecastLoadAction(false),gap(4));else body.addView(actionLink(R.drawable.ic_cloud_sun,"DETAILED FORECAST",BLUE,()->host.go("forecastDetail")),gap(4));
+        LinearLayout root=base(false,true);root.addView(forecastViewTabs(),new LinearLayout.LayoutParams(-1,dp(42)));
+        LinearLayout body=scrollBody(root,10);
+        if(forecastView==1)addBiteSummary(body);else if(forecastView==2)addCharts(body);else todayNow(body);
         LinearLayout footer=col();footer.setPadding(dp(10),dp(6),dp(10),dp(8));footer.addView(button("START TRIP",R.drawable.ic_navigation,true,()->host.go("tripSetup")));root.addView(footer);
         SwipeSwitchLayout swipe=new SwipeSwitchLayout(a);swipe.configure(false,new SwipeSwitchLayout.Listener(){public void onSwipeLeft(){host.go("map");}public void onSwipeRight(){host.go("map");}});swipe.addView(root,new FrameLayout.LayoutParams(-1,-1));return swipe;
     }
+
+    /** Views of the Forecast tab: the current weather, then the bite summary for every fish. */
+    private View forecastViewTabs() {
+        String[] labels = FORECAST_VIEWS;
+        LinearLayout tabs = row();
+        tabs.setGravity(Gravity.CENTER_VERTICAL);
+        tabs.setPadding(dp(10), dp(5), dp(10), dp(3));
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            View tab = chip(labels[i], forecastView == i, () -> { forecastView = index; host.go("home"); });
+            tab.setSelected(forecastView == i);
+            tab.setContentDescription(labels[i] + (forecastView == i ? ", selected" : ""));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
+            params.setMargins(i == 0 ? 0 : dp(3), 0, i == labels.length - 1 ? 0 : dp(3), 0);
+            tabs.addView(tab, params);
+        }
+        return tabs;
+    }
+
+    /** Weather charts for the next 5 days, one under the other, plus sea level and river flow where there is data. */
+    private void addCharts(LinearLayout body) {
+        if (s.forecast == null) {
+            section(body, "Charts", "Next 5 days");
+            body.addView(text("Load the forecast to see the charts.", 12, MUTED, false), gap(8));
+            body.addView(forecastLoadAction(true), gap(8));
+            return;
+        }
+        java.time.ZoneId zone = weatherZone().toZoneId();
+        LocalDate today = LocalDate.now(zone);
+        long start = today.atStartOfDay(zone).toInstant().toEpochMilli();
+        long end = today.plusDays(5).atStartOfDay(zone).toInstant().toEpochMilli();
+        List<ForecastHour> hours = new ArrayList<>();
+        for (ForecastHour hour : s.forecast.hours) if (hour.timeMillis >= start && hour.timeMillis < end) hours.add(hour);
+        int n = hours.size();
+        long[] times = new long[n];
+        double[] temperatures = new double[n], winds = new double[n], gusts = new double[n], rain = new double[n], clouds = new double[n];
+        double low = Double.POSITIVE_INFINITY, high = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < n; i++) {
+            ForecastHour hour = hours.get(i);
+            times[i] = hour.timeMillis;
+            temperatures[i] = Double.isFinite(hour.temperatureC) ? (s.imperial ? hour.temperatureC * 9 / 5 + 32 : hour.temperatureC) : Double.NaN;
+            winds[i] = Double.isFinite(hour.windSpeedKmh) && hour.windSpeedKmh >= 0 ? displayWind(hour.windSpeedKmh) : Double.NaN;
+            gusts[i] = Double.isFinite(hour.windGustKmh) && hour.windGustKmh >= 0 ? displayWind(hour.windGustKmh) : Double.NaN;
+            rain[i] = hour.precipitationProbabilityPercent < 0 ? Double.NaN : hour.precipitationProbabilityPercent;
+            clouds[i] = hour.cloudCoverPercent < 0 ? Double.NaN : hour.cloudCoverPercent;
+            if (Double.isFinite(hour.temperatureC)) { low = Math.min(low, hour.temperatureC); high = Math.max(high, hour.temperatureC); }
+        }
+
+        addPressureChart(body);
+
+        section(body, "Air temperature", "Next 5 days · " + (s.imperial ? "°F" : "°C"));
+        String temperatureSummary = Double.isFinite(low) ? "From " + temperature(low) + " to " + temperature(high) : "No temperature data";
+        body.addView(new SeriesChart(times, temperatures, null, AMBER, start, end, Double.NaN, Double.NaN, Double.NaN, 3,
+                "Air temperature, next 5 days. " + temperatureSummary), new LinearLayout.LayoutParams(-1, dp(110)));
+        body.addView(text(temperatureSummary, 12, INK, false), gap(10));
+
+        double strongest = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < n; i++) if (Double.isFinite(gusts[i])) strongest = Math.max(strongest, gusts[i]);
+        boolean anyGust = Double.isFinite(strongest);
+        section(body, "Wind", "Next 5 days · " + windUnit() + (anyGust ? " · dashed: gusts" : ""));
+        String windSummary = anyGust ? "Strongest gust " + Math.round(strongest) + " " + windUnit() : "Hourly mean wind";
+        body.addView(new SeriesChart(times, winds, anyGust ? gusts : null, Color.rgb(24, 225, 196), start, end, 0, Double.NaN, Double.NaN, 3,
+                "Wind, next 5 days. " + windSummary), new LinearLayout.LayoutParams(-1, dp(110)));
+        body.addView(text(windSummary, 12, INK, false), gap(10));
+
+        section(body, "Rain chance and cloud", "Next 5 days · % · dashed: cloud");
+        body.addView(new SeriesChart(times, rain, clouds, BLUE, start, end, 0, 100, 50, 3,
+                "Precipitation probability and cloud cover, next 5 days"), new LinearLayout.LayoutParams(-1, dp(96)));
+        body.addView(gapView(10));
+
+        GeomagneticForecast kp = s.forecast.geomagnetic;
+        if (kp != null && !kp.blocks.isEmpty()) {
+            List<GeomagneticForecast.Block> blocks = new ArrayList<>();
+            for (GeomagneticForecast.Block block : kp.blocks) {
+                if (block.startMillis + 3 * 3_600_000L > start && block.startMillis < end) blocks.add(block);
+            }
+            long[] kpTimes = new long[blocks.size() * 2];
+            double[] kpValues = new double[kpTimes.length];
+            for (int i = 0; i < blocks.size(); i++) {
+                // A flat step for each 3-hour block, as NOAA publishes it.
+                kpTimes[2 * i] = Math.max(start, blocks.get(i).startMillis);
+                kpTimes[2 * i + 1] = Math.min(end, blocks.get(i).startMillis + 3 * 3_600_000L);
+                kpValues[2 * i] = kpValues[2 * i + 1] = blocks.get(i).kp;
+            }
+            GeomagneticForecast.Block peak = kp.max(System.currentTimeMillis(), end);
+            String kpSummary = kpLabel() + (peak == null ? "" : String.format(Locale.US, " · peak Kp %.1f %s", peak.kp,
+                    weatherTime(peak.startMillis, "EEE HH:mm")));
+            section(body, "Geomagnetic activity", "NOAA Kp index · 3-day forecast");
+            SeriesChart chart = new SeriesChart(kpTimes, kpValues, null, PURPLE, start, end, 0, 9, 3, 3,
+                    "Geomagnetic Kp index. " + kpSummary);
+            chart.setOnClickListener(v -> showGeomagnetic());
+            body.addView(chart, new LinearLayout.LayoutParams(-1, dp(96)));
+            body.addView(text(kpSummary, 12, INK, false), gap(10));
+        }
+        addSeaLevelChart(body);
+        addRiverChart(body);
+        body.addView(text("Open-Meteo weather model · charts show the forecast, not measurements.", 11, MUTED, false), gap(8));
+    }
+
+    private View gapView(int height) {
+        View space = new View(a);
+        space.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(height)));
+        return space;
+    }
+
+    /** Every fish side by side for one day in 3-hour blocks, like a timetable; tap a fish to follow it. */
+    private void addBiteSummary(LinearLayout body) {
+        if (s.forecast == null || s.forecast.upcomingHours(System.currentTimeMillis()).isEmpty()) {
+            section(body, "Bite summary", "All " + FishingAdvisor.SPECIES.length + " fish");
+            body.addView(text("Load the forecast to compare fish.", 12, MUTED, false), gap(8));
+            if (s.forecast == null) body.addView(forecastLoadAction(true), gap(8));
+            return;
+        }
+        java.time.ZoneId zone = weatherZone().toZoneId();
+        java.time.ZonedDateTime now = java.time.ZonedDateTime.now(zone);
+        long lastHour = s.forecast.hours.get(s.forecast.hours.size() - 1).timeMillis;
+        LinearLayout days = row();
+        days.setGravity(Gravity.CENTER_VERTICAL);
+        int dayCount = 0;
+        for (int i = 0; i < 5; i++) {
+            long dayStart = now.toLocalDate().plusDays(i).atStartOfDay(zone).toInstant().toEpochMilli();
+            if (i > 0 && dayStart > lastHour) break;
+            final int index = i;
+            String label = i == 0 ? "Today" : weatherTime(dayStart + 12 * 3_600_000L, "EEE d");
+            View chip = chip(label, summaryDay == i, () -> { summaryDay = index; host.go("home"); });
+            chip.setSelected(summaryDay == i);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(32), 1);
+            params.setMargins(i == 0 ? 0 : dp(2), 0, dp(2), 0);
+            days.addView(chip, params);
+            dayCount++;
+        }
+        if (summaryDay >= dayCount) summaryDay = 0;
+        long start = summaryDay == 0
+                ? now.truncatedTo(java.time.temporal.ChronoUnit.HOURS).withHour(now.getHour() / 3 * 3).toInstant().toEpochMilli()
+                : now.toLocalDate().plusDays(summaryDay).atStartOfDay(zone).toInstant().toEpochMilli();
+        section(body, "Bite summary", summaryDay == 0 ? "Next 24 h · best fish first" : "Whole day · best fish first");
+        body.addView(days, gap(6));
+        Set<String> mine = myFish();
+        LinearLayout choice = row();
+        choice.setGravity(Gravity.CENTER_VERTICAL);
+        choice.setMinimumHeight(dp(34));
+        String count = mine.isEmpty() ? "All " + FishingAdvisor.SPECIES.length + " fish"
+                : "My fish · " + mine.size() + " of " + FishingAdvisor.SPECIES.length;
+        choice.addView(text(count, 13, INK, false), new LinearLayout.LayoutParams(0, -2, 1));
+        choice.addView(icon(R.drawable.ic_list_check, BLUE, 17));
+        TextView edit = text("CHOOSE FISH", 12, BLUE, false);
+        edit.setPadding(dp(4), 0, 0, 0);
+        choice.addView(edit);
+        choice.setContentDescription(count + ". Choose which fish to show");
+        choice.setOnClickListener(v -> chooseMyFish());
+        body.addView(choice, gap(2));
+        body.addView(biteTable(start, true, true, mine.isEmpty() ? null : mine), gap(4));
+        body.addView(text("Indicative 0–5 score for each fish in 3-hour blocks, from time of day and weather. "
+                + "It is a planning hint, not a promise. Tap a fish to follow it on the forecast.", 11, MUTED, false), gap(4));
+        body.addView(bestWindowLine(), gap(8));
+    }
+
+    private static final String MY_FISH = "my_fish";
+
+    /** Fish chosen for the bite summary; empty means all of them. */
+    private Set<String> myFish() {
+        String saved = a.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE).getString(MY_FISH, "");
+        Set<String> known = new HashSet<>(Arrays.asList(FishingAdvisor.SPECIES)), mine = new LinkedHashSet<>();
+        for (String fish : saved.split("\\|")) if (known.contains(fish)) mine.add(fish);
+        return mine;
+    }
+
+    private void chooseMyFish() {
+        String[] names = FishingAdvisor.SPECIES.clone();
+        Arrays.sort(names, String.CASE_INSENSITIVE_ORDER);
+        Set<String> mine = myFish();
+        boolean[] checked = new boolean[names.length];
+        for (int i = 0; i < names.length; i++) checked[i] = mine.contains(names[i]);
+        new AlertDialog.Builder(a).setTitle("Tick the fish to show")
+                .setMultiChoiceItems(names, checked, (dialog, which, isChecked) -> checked[which] = isChecked)
+                .setPositiveButton("Save", (dialog, which) -> {
+                    List<String> chosen = new ArrayList<>();
+                    for (int i = 0; i < names.length; i++) if (checked[i]) chosen.add(names[i]);
+                    // None or every fish ticked both mean "show all".
+                    saveMyFish(chosen.size() == names.length ? Collections.emptyList() : chosen);
+                })
+                .setNeutralButton("Show all", (dialog, which) -> saveMyFish(Collections.emptyList()))
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void saveMyFish(List<String> fish) {
+        a.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE).edit()
+                .putString(MY_FISH, android.text.TextUtils.join("|", fish)).apply();
+        host.go("home");
+    }
+
+    /** The current weather in a simple layout: a summary card, six factors, the next 24 h in 3-hour steps and 5 days. */
+    private void todayNow(LinearLayout body) {
+        WeatherSnapshot now = s.forecast == null ? null : s.forecast.current;
+        long time = System.currentTimeMillis();
+        LinearLayout hero = panel(8), top = row();
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(hourIcon(now == null ? -1 : now.weatherCode, time, AMBER, 46));
+        LinearLayout weather = col();
+        weather.setPadding(dp(8), 0, dp(6), 0);
+        weather.addView(text(now == null ? "—" : temperature(now.temperatureC), 30, INK, false));
+        weather.addView(text(now == null ? "Not loaded" : weatherCondition(now.weatherCode), 12, MUTED, false));
+        top.addView(weather, new LinearLayout.LayoutParams(0, -2, 1));
+        BiteOutlook bite = biteNow(time);
+        LinearLayout fish = col();
+        fish.setGravity(Gravity.END);
+        LinearLayout name = row();
+        name.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        name.addView(text(s.species, 17, INK, false));
+        ImageView fishIcon = icon(R.drawable.ic_fish, LIME, 18);
+        fishIcon.setPadding(dp(5), 0, 0, 0);
+        name.addView(fishIcon, new LinearLayout.LayoutParams(dp(23), dp(18)));
+        fish.addView(name);
+        if (bite != null) {
+            fish.addView(biteFish(bite.score), gap(3));
+            fish.addView(text("Bite now " + bite.score + "/" + BiteOutlook.MAX + " · indicative", 11, MUTED, false));
+        } else {
+            fish.addView(text("Change fish", 11, BLUE, false), gap(3));
+        }
+        fish.setContentDescription(s.species + (bite == null ? "" : ", bite outlook now " + bite.score + " of " + BiteOutlook.MAX)
+                + ". Change fish");
+        fish.setOnClickListener(v -> openForecastFishPicker());
+        top.addView(fish);
+        hero.addView(top);
+        TextView guide = text(todayOutlook(), 12, MUTED, false);
+        guide.setPadding(0, dp(6), 0, 0);
+        hero.addView(guide);
+        body.addView(hero, gap(4));
+        body.addView(bestWindowLine(), gap(4));
+
+        ForecastHour hourNow = hourAt(time);
+        String clouds = hourNow == null || hourNow.cloudCoverPercent < 0 ? "—" : hourNow.cloudCoverPercent + "%";
+        LinearLayout factors = row(), left = col(), right = col();
+        View pressureFactor = factor(R.drawable.ic_gauge, "Pressure", now == null ? "—" : pressure(now.pressureHpa));
+        pressureFactor.setOnClickListener(v -> choosePressureUnit());
+        pressureFactor.setContentDescription("Pressure, " + (now == null ? "not loaded" : pressure(now.pressureHpa)) + ". Change pressure unit");
+        left.addView(pressureFactor);
+        left.addView(factor(R.drawable.ic_wind, "Wind", now == null ? "—" : wind(now)));
+        left.addView(factor(R.drawable.ic_droplet, "Humidity · Clouds", (now == null ? "—" : percent(now.humidityPercent)) + " · " + clouds));
+        View kp = factor(R.drawable.ic_compass, "Geomagnetic activity", kpLabel());
+        kp.setOnClickListener(v -> showGeomagnetic());
+        right.addView(kp);
+        View sun = factor(R.drawable.ic_sun, "Sun", sunTimes());
+        sun.setOnClickListener(v -> showDaylight());
+        right.addView(sun);
+        String moonLine = moonShort() + (s.forecast == null ? "" : " · " + moonTimes(LocalDate.now(weatherZone().toZoneId()))
+                .replace("Moonrise ", "↑").replace("Moonset ", "↓"));
+        View moon = factor(R.drawable.ic_moon, "Moon", moonLine);
+        moon.setOnClickListener(v -> showMoon());
+        right.addView(moon);
+        factors.addView(left, weight());
+        factors.addView(right, weight());
+        body.addView(factors, gap(4));
+
+        addDayHours(body, time);
+        LinearLayout connection=row();connection.addView(tinyStatus(R.drawable.ic_bluetooth,s.connected?"Flic connected":"Flic offline",BLUE),weight());connection.addView(tinyStatus(R.drawable.ic_map_pin,gps(),MUTED),weight());connection.addView(tinyStatus(R.drawable.ic_download,"Local capture",BLUE),weight());body.addView(connection,gap(3));
+        section(body,"Next 5 days",forecastCaption());body.addView(dailyStrip(false),gap(5));
+        if(s.forecast==null)body.addView(forecastLoadAction(false),gap(4));else body.addView(actionLink(R.drawable.ic_cloud_sun,"DETAILED FORECAST",BLUE,()->host.go("forecastDetail")),gap(4));
+    }
+
+    /**
+     * The 3-hour grid with a day switch: the next 24 h from the current hour, or one of the next days
+     * from midnight. Past days are not shown here.
+     */
+    private void addDayHours(LinearLayout body, long time) {
+        java.time.ZoneId zone = weatherZone().toZoneId();
+        LocalDate today = LocalDate.now(zone);
+        long lastHour = s.forecast == null || s.forecast.hours.isEmpty() ? 0 : s.forecast.hours.get(s.forecast.hours.size() - 1).timeMillis;
+        int dayCount = 1;
+        while (dayCount < 5 && today.plusDays(dayCount).atStartOfDay(zone).toInstant().toEpochMilli() <= lastHour) dayCount++;
+        if (nowDay >= dayCount) nowDay = 0;
+        List<ForecastHour> slots = new ArrayList<>();
+        String title;
+        if (nowDay == 0) {
+            title = "Next 24 hours";
+            List<ForecastHour> hours = s.forecast == null ? Collections.emptyList() : s.forecast.upcomingHours(time);
+            for (int i = 0; i < 8; i++) slots.add(i * 3 < hours.size() ? hours.get(i * 3) : null);
+        } else {
+            long start = today.plusDays(nowDay).atStartOfDay(zone).toInstant().toEpochMilli();
+            title = weatherTime(start + 12 * 3_600_000L, "EEEE, MMM d");
+            // Hours by clock time from local midnight, so a daylight-saving change keeps 00, 03 ... 21.
+            for (int i = 0; i < 8; i++) {
+                long slot = today.plusDays(nowDay).atStartOfDay(zone).plusHours(i * 3L).toInstant().toEpochMilli();
+                slots.add(hourAt(slot));
+            }
+        }
+        section(body, title, s.forecast == null ? "Not loaded" : "Every 3 hours · tap for details");
+        if (dayCount > 1) {
+            LinearLayout days = row();
+            days.setGravity(Gravity.CENTER_VERTICAL);
+            for (int i = 0; i < dayCount; i++) {
+                final int index = i;
+                String label = i == 0 ? "24 h" : weatherTime(today.plusDays(i).atStartOfDay(zone).toInstant().toEpochMilli()
+                        + 12 * 3_600_000L, "EEE d");
+                View chip = chip(label, nowDay == i, () -> { nowDay = index; host.go("home"); });
+                chip.setSelected(nowDay == i);
+                chip.setContentDescription((i == 0 ? "Next 24 hours" : label) + (nowDay == i ? ", selected" : ""));
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(32), 1);
+                params.setMargins(i == 0 ? 0 : dp(2), 0, dp(2), 0);
+                days.addView(chip, params);
+            }
+            body.addView(days, gap(4));
+        }
+        body.addView(threeHourGrid(slots), gap(4));
+    }
+
+    /** Two rows of four cells; a null slot shows a dash. */
+    private View threeHourGrid(List<ForecastHour> slots) {
+        LinearLayout grid = col();
+        List<BiteOutlook> outlooks = biteOutlooks();
+        for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
+            LinearLayout line = row();
+            for (int column = 0; column < 4; column++) {
+                int offset = rowIndex * 4 + column;
+                ForecastHour hour = offset < slots.size() ? slots.get(offset) : null;
+                int index = hour == null ? -1 : s.forecast.hours.indexOf(hour);
+                ForecastHour previous = index > 0 ? s.forecast.hours.get(index - 1) : null;
+                BiteOutlook bite = index < 0 || outlooks.isEmpty() ? null : outlooks.get(index);
+                line.addView(hourCell(hour, hour == null ? Double.NaN : FishingAdvisor.pressureChangeHpa(previous, hour), bite, false), weight());
+            }
+            grid.addView(line, gap(rowIndex == 0 ? 8 : 0));
+        }
+        return grid;
+    }
+
+    /** The forecast hour that contains {@code time}, or null. */
+    private ForecastHour hourAt(long time) {
+        if (s.forecast == null) return null;
+        for (ForecastHour hour : s.forecast.hours) if (hour.timeMillis <= time && time < hour.timeMillis + 3_600_000L) return hour;
+        return null;
+    }
+
+    private BiteOutlook biteNow(long time) {
+        for (BiteOutlook bite : biteOutlooks()) if (bite.timeMillis <= time && time < bite.timeMillis + 3_600_000L) return bite;
+        return null;
+    }
+
+    /** "08:12 – 15:46" today, or the polar case. */
+    private String sunTimes() {
+        SunCalc.Day day = sunDay(LocalDate.now(weatherZone().toZoneId()));
+        if (day == null) return "Not loaded";
+        if (day.polarNight) return "Polar night";
+        if (day.midnightSun) return "Midnight sun";
+        return weatherTime(day.sunrise, "HH:mm") + " – " + weatherTime(day.sunset, "HH:mm");
+    }
+
+    /** Before sunrise or after sunset at the forecast location; false without a location. */
+    private boolean isNight(long time) {
+        if (s.forecast == null) return false;
+        SunCalc.Day day = sunDay(java.time.Instant.ofEpochMilli(time).atZone(weatherZone().toZoneId()).toLocalDate());
+        if (day == null || day.midnightSun) return false;
+        return day.polarNight || time < day.sunrise || time >= day.sunset;
+    }
+
+    /** Weather icon for a moment: a clear or partly cloudy night shows the moon or a cloud instead of the sun. */
+    private ImageView hourIcon(int code, long time, int color, int size) {
+        ImageView image = conditionIcon(code, color, size);
+        if (code >= 0 && code <= 2 && isNight(time)) image.setImageResource(code == 2 ? R.drawable.ic_cloud : R.drawable.ic_moon);
+        return image;
+    }
+
     private View dailyStrip(boolean detailed) {
         LinearLayout days = row();
         List<ForecastDay> upcoming = remainingForecastDays(detailed ? 7 : 5);
@@ -282,8 +754,10 @@ public final class DesignScreens {
             TextView empty = text(s.forecast == null ? "Load the forecast for this location." : "No upcoming days in the saved forecast.", 14, MUTED, false);
             empty.setPadding(dp(8), dp(20), dp(8), dp(20)); days.addView(empty); return days;
         }
+        List<BiteOutlook> outlooks = biteOutlooks();
         for (int i = 0; i < Math.min(detailed ? 7 : 5, upcoming.size()); i++) {
             ForecastDay d = upcoming.get(i);
+            List<BiteOutlook> window = dayWindow(outlooks, d);
             LinearLayout cell = col(); cell.setGravity(Gravity.CENTER); cell.setPadding(dp(2), dp(5), dp(2), dp(5));
             cell.addView(text(shortDate(d.date), 12, i == 0 ? BLUE : MUTED, false));
             cell.addView(conditionIcon(d.weatherCode, INK, 27));
@@ -292,10 +766,20 @@ public final class DesignScreens {
             temperatures.setAutoSizeTextTypeUniformWithConfiguration(10,15,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             cell.addView(temperatures,new LinearLayout.LayoutParams(-1,dp(19)));
             hourValue(cell, R.drawable.ic_droplet, percent(d.precipitationProbabilityPercent));
+            String bite = "";
+            if (!window.isEmpty()) {
+                int score = window.get(0).score;
+                LinearLayout metric = row();
+                metric.setGravity(Gravity.CENTER);
+                metric.addView(icon(R.drawable.ic_fish, biteColor(score), 15));
+                metric.addView(text(" " + score + "/" + BiteOutlook.MAX, 11, biteColor(score), score >= 4));
+                cell.addView(metric, gap(3));
+                bite = ", best bite outlook " + score + " of " + BiteOutlook.MAX;
+            }
             cell.setContentDescription(shortDate(d.date) + ", " + weatherCondition(d.weatherCode)
                     + ", high " + temperature(d.maxTemperatureC) + ", low " + temperature(d.minTemperatureC)
-                    + ", precipitation chance " + percent(d.precipitationProbabilityPercent));
-            cell.setOnClickListener(v -> showForecastDay(d));
+                    + ", precipitation chance " + percent(d.precipitationProbabilityPercent) + bite);
+            cell.setOnClickListener(v -> showForecastDay(d, window));
             days.addView(cell, weight());
         }
         return scrollColumns(days, 5);
@@ -444,15 +928,174 @@ public final class DesignScreens {
             default: return R.drawable.ic_fish;
         }
     }
-    private void showForecastDay(ForecastDay day) {
+    /** The selected fish's best run of hours on this forecast day, from now on; empty without hourly data. */
+    private List<BiteOutlook> dayWindow(List<BiteOutlook> outlooks, ForecastDay day) {
+        try {
+            return BiteOutlook.bestOfDay(outlooks, LocalDate.parse(day.date), weatherZone().toZoneId(),
+                    System.currentTimeMillis() - 3_600_000L);
+        } catch (java.time.format.DateTimeParseException invalid) {
+            return Collections.emptyList();
+        }
+    }
+
+    private void showForecastDay(ForecastDay day, List<BiteOutlook> window) {
         StringBuilder details = new StringBuilder(weatherCondition(day.weatherCode));
+        if (!window.isEmpty()) {
+            BiteOutlook start = window.get(0), end = window.get(window.size() - 1);
+            details.append("\n").append(s.species).append(" bite outlook ").append(start.score).append("/")
+                    .append(BiteOutlook.MAX).append(" at best, ").append(weatherTime(start.timeMillis, "HH:mm"))
+                    .append("–").append(weatherTime(end.timeMillis + 3_600_000L, "HH:mm")).append(" (indicative)");
+        }
         details.append("\nLow ").append(temperature(day.minTemperatureC)).append(" · High ").append(temperature(day.maxTemperatureC));
         details.append("\nPrecipitation ").append(percent(day.precipitationProbabilityPercent)).append(" · ").append(rainAmount(day.precipitationMm));
+        if (day.cloudCoverMeanPercent >= 0) details.append("\nCloud cover ").append(day.cloudCoverMeanPercent).append("% on average");
         details.append("\nMax wind ").append(windSpeed(day.maxWindSpeedKmh));
+        if (Double.isFinite(day.maxWindGustKmh)) details.append(" · gusts ").append(windSpeed(day.maxWindGustKmh));
+        if (day.dominantWindDirectionDegrees >= 0)
+            details.append("\nMostly from ").append(WeatherSnapshot.compass(day.dominantWindDirectionDegrees));
         if (day.sunrise.length() >= 16) details.append("\nSunrise ").append(day.sunrise.substring(11, 16));
         if (day.sunset.length() >= 16) details.append("\nSunset ").append(day.sunset.substring(11, 16));
+        try {
+            String twilight = twilightLine(LocalDate.parse(day.date));
+            if (!twilight.isEmpty()) details.append("\n").append(twilight);
+        } catch (java.time.format.DateTimeParseException ignored) {
+            // No twilight line for a date that cannot be read.
+        }
+        try {
+            LocalDate date = LocalDate.parse(day.date);
+            long noon = date.atTime(12, 0).atZone(weatherZone().toZoneId()).toInstant().toEpochMilli();
+            details.append("\nMoon ").append(MoonCalc.phaseName(MoonCalc.phase(noon)).toLowerCase(Locale.US))
+                    .append(", ").append(Math.round(MoonCalc.illumination(noon) * 100)).append("% lit");
+            String times = moonTimes(date);
+            if (!times.isEmpty()) details.append("\n").append(times);
+        } catch (java.time.format.DateTimeParseException ignored) {
+            // The day list keeps provider dates as text; skip the Moon line for one that cannot be read.
+        }
         details.append("\n\n").append(s.species).append(" · Conditions guide\n").append(guidanceFor(day));
         message(shortDate(day.date), details.toString());
+    }
+
+    /** Sun times at the forecast location, or null without a forecast. */
+    private SunCalc.Day sunDay(LocalDate date) {
+        return s.forecast == null ? null : SunCalc.day(date, s.forecast.latitude, s.forecast.longitude);
+    }
+
+    private static String duration(long millis) {
+        long minutes = Math.round(millis / 60_000d);
+        return minutes / 60 + " h " + String.format(Locale.US, "%02d", minutes % 60) + " min";
+    }
+
+    private String daylightLabel() {
+        SunCalc.Day day = sunDay(LocalDate.now(weatherZone().toZoneId()));
+        if (day == null) return "Not loaded";
+        if (day.polarNight) return "Polar night";
+        if (day.midnightSun) return "Midnight sun";
+        return duration(day.daylightMillis());
+    }
+
+    /** "Civil dawn 07:16 · dusk 16:36" plus the day length for a forecast day, or "". */
+    private String twilightLine(LocalDate date) {
+        SunCalc.Day day = sunDay(date);
+        if (day == null) return "";
+        String dawn = day.dawn < 0 ? (day.twilightAllNight ? "Light all night" : "No civil dawn")
+                : "Civil dawn " + weatherTime(day.dawn, "HH:mm");
+        String dusk = day.dusk < 0 ? "" : " · dusk " + weatherTime(day.dusk, "HH:mm");
+        return dawn + dusk + "\nDay length " + duration(day.daylightMillis());
+    }
+
+    private void showDaylight() {
+        LocalDate today = LocalDate.now(weatherZone().toZoneId());
+        SunCalc.Day day = sunDay(today), yesterday = sunDay(today.minusDays(1));
+        if (day == null) {
+            message("Daylight", "Load the forecast first.");
+            return;
+        }
+        StringBuilder body = new StringBuilder();
+        if (day.polarNight) body.append("Polar night: the Sun stays below the horizon today.\n");
+        if (day.midnightSun) body.append("Midnight sun: the Sun stays above the horizon all day.\n");
+        if (day.twilightAllNight && !day.midnightSun) body.append("Twilight lasts all night.\n");
+        body.append("Civil dawn ").append(day.dawn < 0 ? "—" : weatherTime(day.dawn, "HH:mm"))
+                .append("\nSunrise ").append(day.sunrise < 0 ? "—" : weatherTime(day.sunrise, "HH:mm"))
+                .append("\nSunset ").append(day.sunset < 0 ? "—" : weatherTime(day.sunset, "HH:mm"))
+                .append("\nCivil dusk ").append(day.dusk < 0 ? "—" : weatherTime(day.dusk, "HH:mm"))
+                .append("\n\nDay length ").append(duration(day.daylightMillis()));
+        long change = Math.round((day.daylightMillis() - yesterday.daylightMillis()) / 60_000d);
+        if (!day.polarNight && !day.midnightSun && !yesterday.polarNight && !yesterday.midnightSun)
+            body.append(change == 0 ? " (same as yesterday)" : String.format(Locale.US, " (%+d min vs yesterday)", change));
+        body.append("\n\nCivil twilight is when the Sun is less than 6° below the horizon: light enough to see without a lamp. "
+                + "Dawn and dusk fish in the species guide are timed from sunrise and sunset.")
+                .append("\n\nCalculated on this phone for the forecast location. Times can be a minute or two off.");
+        message("Daylight", body.toString());
+    }
+
+    private String kpLabel() {
+        GeomagneticForecast kp = s.forecast == null ? null : s.forecast.geomagnetic;
+        GeomagneticForecast.Block now = kp == null ? null : kp.at(System.currentTimeMillis());
+        if (now == null) return s.forecast == null ? "Not loaded" : "No data · refresh";
+        return String.format(Locale.US, "Kp %.1f · %s", now.kp, GeomagneticForecast.level(now.kp));
+    }
+
+    private void showGeomagnetic() {
+        GeomagneticForecast kp = s.forecast == null ? null : s.forecast.geomagnetic;
+        if (kp == null) {
+            message("Geomagnetic activity", "No Kp data yet. Refresh the forecast to load it from NOAA.");
+            return;
+        }
+        long now = System.currentTimeMillis();
+        StringBuilder body = new StringBuilder();
+        GeomagneticForecast.Block current = kp.at(now);
+        if (current != null) body.append(String.format(Locale.US, "Now Kp %.1f · %s (%s)", current.kp,
+                GeomagneticForecast.level(current.kp), current.kind));
+        java.time.ZoneId zone = weatherZone().toZoneId();
+        LocalDate today = LocalDate.now(zone);
+        for (int i = 0; i < 3; i++) {
+            LocalDate date = today.plusDays(i);
+            GeomagneticForecast.Block peak = kp.max(date.atStartOfDay(zone).toInstant().toEpochMilli(),
+                    date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli());
+            if (peak == null) continue;
+            body.append("\n").append(i == 0 ? "Today" : shortDate(date.toString())).append(String.format(Locale.US,
+                    ": up to Kp %.1f · %s", peak.kp, GeomagneticForecast.level(peak.kp)));
+        }
+        body.append("\n\nKp runs from 0 (calm) to 9 (extreme storm) for the whole planet. From Kp 5 NOAA calls it a "
+                + "geomagnetic storm (G1–G5), and auroras may be seen farther from the poles.")
+                .append("\n\nThe bite outlook does not use it: there is no reliable evidence that geomagnetic activity changes "
+                        + "how fish feed.")
+                .append("\n\nSource: NOAA Space Weather Prediction Center, updated with each forecast refresh.");
+        message("Geomagnetic activity", body.toString());
+    }
+
+    /** Short phase label for a narrow metric, e.g. "Waxing 34%". */
+    private String moonShort() {
+        long now = System.currentTimeMillis();
+        double phase = MoonCalc.phase(now);
+        String name = MoonCalc.phaseName(phase);
+        if (name.equals("New moon") || name.equals("Full moon")) return name;
+        return (phase < 0.5 ? "Waxing " : "Waning ") + Math.round(MoonCalc.illumination(now) * 100) + "%";
+    }
+
+    /** Moonrise and moonset on a local date at the forecast location in time order, or "" without a location. */
+    private String moonTimes(LocalDate date) {
+        if (s.forecast == null) return "";
+        long[] times = MoonCalc.riseSet(date, weatherZone().toZoneId(), s.forecast.latitude, s.forecast.longitude);
+        String rise = times[0] < 0 ? "No moonrise" : "Moonrise " + weatherTime(times[0], "HH:mm");
+        String set = times[1] < 0 ? "No moonset" : "Moonset " + weatherTime(times[1], "HH:mm");
+        return times[1] >= 0 && (times[0] < 0 || times[1] < times[0]) ? set + " · " + rise : rise + " · " + set;
+    }
+
+    private void showMoon() {
+        long now = System.currentTimeMillis();
+        double phase = MoonCalc.phase(now);
+        StringBuilder body = new StringBuilder(MoonCalc.phaseName(phase)).append(" · ")
+                .append(Math.round(MoonCalc.illumination(now) * 100)).append("% lit")
+                .append("\nDay ").append(MoonCalc.cycleDay(now)).append(" of the 29.5-day cycle");
+        String times = moonTimes(LocalDate.now(weatherZone().toZoneId()));
+        body.append("\n\n").append(times.isEmpty() ? "Load the forecast to see moonrise and moonset." : "Today: " + times);
+        long full = MoonCalc.nextPhase(now, 0.5), fresh = MoonCalc.nextPhase(now, 0);
+        if (full > 0) body.append("\nNext full moon ").append(weatherTime(full, "EEE, MMM d · HH:mm"));
+        if (fresh > 0) body.append("\nNext new moon ").append(weatherTime(fresh, "EEE, MMM d · HH:mm"));
+        body.append("\n\nCalculated on this phone for the forecast location. Times can be a few minutes off.")
+                .append("\n\nThe bite outlook does not use the Moon: studies of its effect on catches disagree.");
+        message("Moon", body.toString());
     }
 
     private View forecastLoadAction(boolean fullButton) {
@@ -520,46 +1163,386 @@ public final class DesignScreens {
         long first = hours.isEmpty() ? now : now - Math.floorMod(now - hours.get(0).timeMillis, slotMillis);
         int firstIndex = hours.isEmpty() ? 0 : s.forecast.hours.indexOf(hours.get(0));
         ForecastHour previous = firstIndex > 0 ? s.forecast.hours.get(firstIndex - 1) : null;
-        for (ForecastHour hour : hours) {
+        List<BiteOutlook> outlooks = biteOutlooks();
+        for (int i = 0; i < hours.size(); i++) {
+            ForecastHour hour = hours.get(i);
             if (hour.timeMillis >= first + range * slotMillis) break;
-            strip.addView(hourCell(hour, FishingAdvisor.pressureChangeHpa(previous, hour), detailed), weight());
+            BiteOutlook bite = outlooks.isEmpty() ? null : outlooks.get(firstIndex + i);
+            strip.addView(hourCell(hour, FishingAdvisor.pressureChangeHpa(previous, hour), bite, detailed), weight());
             previous = hour;
         }
         if (strip.getChildCount() == 0) {
-            for (int i = 0; i < Math.min(range, 6); i++) strip.addView(hourCell(null, Double.NaN, detailed), weight());
+            for (int i = 0; i < Math.min(range, 6); i++) strip.addView(hourCell(null, Double.NaN, null, detailed), weight());
         }
         return scrollColumns(strip, 6);
     }
 
-    private View hourCell(ForecastHour hour, double pressureChange, boolean detailed) {
+    private View hourCell(ForecastHour hour, double pressureChange, BiteOutlook bite, boolean detailed) {
         LinearLayout cell = col();
         cell.setGravity(Gravity.CENTER);
         cell.addView(text(hour == null ? "—" : weatherTime(hour.timeMillis, "HH:mm"), detailed ? 11 : 13, BLUE, false));
-        cell.addView(conditionIcon(hour == null ? -1 : hour.weatherCode, MUTED, detailed ? 26 : 28));
+        cell.addView(hourIcon(hour == null ? -1 : hour.weatherCode, hour == null ? 0 : hour.timeMillis, MUTED, detailed ? 26 : 28));
         String temperature = hour == null ? "—" : temperature(hour.temperatureC);
         String speed = hour == null ? "—" : windSpeed(hour.windSpeedKmh);
         if (detailed) {
             cell.addView(text(temperature, 16, INK, false));
-            hourValue(cell, R.drawable.ic_wind, speed);
+            String direction = hour == null || hour.windDirectionDegrees < 0 ? "" : WeatherSnapshot.compass(hour.windDirectionDegrees) + " ";
+            hourValue(cell, R.drawable.ic_wind, hour == null || !Double.isFinite(hour.windSpeedKmh) ? "—"
+                    : direction + Math.round(displayWind(hour.windSpeedKmh)));
             hourValue(cell, R.drawable.ic_droplet, hour == null ? "—" : percent(hour.precipitationProbabilityPercent));
+            hourValue(cell, R.drawable.ic_cloud, hour == null || hour.cloudCoverPercent < 0 ? "—" : hour.cloudCoverPercent + "%");
             hourValue(cell, R.drawable.ic_gauge, pressureDelta(pressureChange));
+            if (bite != null) {
+                LinearLayout metric = row();
+                metric.setGravity(Gravity.CENTER);
+                metric.addView(icon(R.drawable.ic_fish, biteColor(bite.score), 15));
+                metric.addView(text(" " + bite.score + "/" + BiteOutlook.MAX, 11, biteColor(bite.score), false));
+                cell.addView(metric, gap(3));
+            }
         } else {
             TextView summary = text(hour == null ? "—" : temperature + " · " + speed, 11, MUTED, false);
             summary.setGravity(Gravity.CENTER);
             summary.setSingleLine(true);
             summary.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
             cell.addView(summary, new LinearLayout.LayoutParams(-1, dp(19)));
+            TextView pressure = text(hour == null || !Double.isFinite(hour.pressureHpa) ? "—" : pressure(hour.pressureHpa), 11, MUTED, false);
+            pressure.setGravity(Gravity.CENTER);
+            pressure.setSingleLine(true);
+            cell.addView(pressure, new LinearLayout.LayoutParams(-1, -2));
+            if (bite != null) cell.addView(biteFish(bite.score), gap(2));
         }
         if (hour != null) {
             String time = weatherTime(hour.timeMillis, "EEE, MMM d · HH:mm z");
             String details = weatherCondition(hour.weatherCode) + " · " + temperature
-                    + "\nWind " + speed + "\nPrecipitation probability "
-                    + percent(hour.precipitationProbabilityPercent) + "\nPressure " + pressure(hour.pressureHpa)
-                    + "\nPressure change over 1 hour " + pressureDelta(pressureChange);
+                    + "\nWind " + hourWind(hour) + "\nPrecipitation probability "
+                    + percent(hour.precipitationProbabilityPercent)
+                    + (Double.isFinite(hour.precipitationMm) ? " · " + rainAmount(hour.precipitationMm) : "")
+                    + (hour.cloudCoverPercent < 0 ? "" : "\nCloud cover " + hour.cloudCoverPercent + "%")
+                    + "\nPressure " + pressure(hour.pressureHpa)
+                    + "\nPressure change over 1 hour " + pressureDelta(pressureChange)
+                    + biteDetails(bite);
             cell.setContentDescription(time + ", " + details);
             cell.setOnClickListener(v -> message(time, details));
         }
         return cell;
+    }
+
+    /** "NW 9 km/h, gusts 20 km/h" with whatever parts the hour has. */
+    private String hourWind(ForecastHour hour) {
+        String text = (hour.windDirectionDegrees < 0 ? "" : WeatherSnapshot.compass(hour.windDirectionDegrees) + " ")
+                + windSpeed(hour.windSpeedKmh);
+        return Double.isFinite(hour.windGustKmh) ? text + ", gusts " + windSpeed(hour.windGustKmh) : text;
+    }
+
+    /** Bite outlooks aligned with s.forecast.hours; empty without a forecast. */
+    private List<BiteOutlook> biteOutlooks() {
+        return biteOutlooks(s.species, waterEstimates());
+    }
+
+    private List<BiteOutlook> biteOutlooks(String species, WaterTemperature[] estimates) {
+        if (s.forecast == null) return Collections.emptyList();
+        WaterTemperature reading = waterReading();
+        if (reading == null && s.forecast.marine != null && FishingAdvisor.seaFish(species)) {
+            // Sea fish: modelled sea surface temperature where the marine forecast has it, else the air estimate.
+            WaterTemperature[] sea = WaterTemperature.seaSurface(s.forecast.hours, s.forecast.marine);
+            for (int i = 0; i < sea.length; i++) if (sea[i] == null && i < estimates.length) sea[i] = estimates[i];
+            estimates = sea;
+        }
+        return BiteOutlook.forHours(species, s.forecast.hours, s.forecast.days, weatherZone().toZoneId(),
+                reading, estimates);
+    }
+
+    /** Sea values for the current hour, or null inland or without marine data. */
+    private MarineForecast.Hour seaNow() {
+        return s.forecast == null || s.forecast.marine == null ? null : s.forecast.marine.at(System.currentTimeMillis());
+    }
+
+    private String seaLevel(double metres) {
+        if (!Double.isFinite(metres)) return "—";
+        return s.imperial ? String.format(Locale.US, "%+.1f ft", metres * 3.28084) : String.format(Locale.US, "%+.2f m", metres);
+    }
+
+    private String waveHeight(double metres) {
+        if (!Double.isFinite(metres)) return "—";
+        return s.imperial ? String.format(Locale.US, "%.1f ft", metres * 3.28084) : String.format(Locale.US, "%.1f m", metres);
+    }
+
+    private String seaLabel() {
+        MarineForecast.Hour sea = seaNow();
+        if (sea == null) return s.forecast == null ? "Not loaded" : "No sea nearby";
+        String temperature = Double.isFinite(sea.seaSurfaceC) ? temperature(sea.seaSurfaceC) : "";
+        String waves = Double.isFinite(sea.waveHeightM) ? "waves " + waveHeight(sea.waveHeightM) : "";
+        return temperature.isEmpty() || waves.isEmpty() ? temperature + waves : temperature + " · " + waves;
+    }
+
+    /** Next high and low water within 24 h, e.g. "High 14:00 +0.30 m · Low 20:00 -0.21 m"; "" when none. */
+    private String nextTides() {
+        if (s.forecast == null || s.forecast.marine == null) return "";
+        long now = System.currentTimeMillis();
+        StringBuilder text = new StringBuilder();
+        for (MarineForecast.TurningPoint point : s.forecast.marine.turningPoints(now, now + 24 * 3_600_000L)) {
+            if (text.length() > 0) text.append(" · ");
+            text.append(point.high ? "High " : "Low ").append(weatherTime(point.timeMillis, "HH:mm"))
+                    .append(" ").append(seaLevel(point.seaLevelM));
+            if (text.length() > 120) break;
+        }
+        return text.toString();
+    }
+
+    private void showSea() {
+        MarineForecast marine = s.forecast == null ? null : s.forecast.marine;
+        if (marine == null) {
+            message("Sea", s.forecast == null ? "Load the forecast first."
+                    : "No sea within " + Math.round(OpenMeteoMarine.MAX_DISTANCE_KM) + " km of this location, "
+                    + "so there is no sea temperature, wave or tide data here.");
+            return;
+        }
+        MarineForecast.Hour sea = seaNow();
+        StringBuilder body = new StringBuilder();
+        if (sea != null) {
+            body.append("Sea surface ").append(Double.isFinite(sea.seaSurfaceC) ? temperature(sea.seaSurfaceC) : "—")
+                    .append(Double.isFinite(sea.waveHeightM) ? "\nWaves " + waveHeight(sea.waveHeightM) : "\nNo wave data here")
+                    .append("\nSea level ").append(seaLevel(sea.seaLevelM));
+        }
+        String tides = nextTides();
+        body.append("\n\n").append(tides.isEmpty() ? "No clear high or low water in the next 24 h." : tides.replace(" · ", "\n"));
+        body.append(String.format(Locale.US, "\n\nOpen-Meteo Marine model cell %.1f km away.", marine.distanceKm))
+                .append(" Sea level includes tides and surge, relative to mean sea level. It is modelled at a coarse grid: "
+                        + "do not use it for navigation, and check the official tide table for your harbour.")
+                .append("\n\nFor sea fish the bite outlook uses this sea surface temperature when you have not entered a reading.");
+        message("Sea", body.toString());
+    }
+
+    private WaterTemperature[] waterEstimates() {
+        return s.forecast == null ? new WaterTemperature[0] : WaterTemperature.estimates(s.forecast.hours);
+    }
+
+    private static final String WATER_C = "water_c", WATER_AT = "water_at", WATER_LAT = "water_lat", WATER_LON = "water_lon";
+
+    /** The angler's reading when it is recent and near the forecast location, otherwise null. */
+    private WaterTemperature waterReading() {
+        if (s.forecast == null) return null;
+        android.content.SharedPreferences prefs = a.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE);
+        if (!prefs.contains(WATER_C)) return null;
+        boolean applies = WaterTemperature.readingApplies(prefs.getLong(WATER_AT, 0),
+                Double.longBitsToDouble(prefs.getLong(WATER_LAT, 0)), Double.longBitsToDouble(prefs.getLong(WATER_LON, 0)),
+                System.currentTimeMillis(), s.forecast.latitude, s.forecast.longitude);
+        return applies ? WaterTemperature.measured(prefs.getFloat(WATER_C, 0)) : null;
+    }
+
+    private String waterTemperatureLabel() {
+        WaterTemperature reading = waterReading();
+        if (reading != null) return temperature(reading.celsius) + " measured";
+        MarineForecast.Hour sea = seaNow();
+        if (sea != null && Double.isFinite(sea.seaSurfaceC) && FishingAdvisor.seaFish(s.species))
+            return temperature(sea.seaSurfaceC) + " sea surface";
+        WaterTemperature estimate = s.forecast == null ? null
+                : WaterTemperature.estimate(s.forecast.hours, System.currentTimeMillis());
+        return estimate == null ? "Not measured" : "≈" + temperature(estimate.celsius) + " estimated";
+    }
+
+    private void editWaterTemperature() {
+        if (s.forecast == null) {
+            message("Water temperature", "Load the forecast first so the reading can be tied to this place.");
+            return;
+        }
+        android.content.SharedPreferences prefs = a.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE);
+        EditText input = new EditText(a);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
+        input.setHint(s.imperial ? "°F" : "°C");
+        WaterTemperature reading = waterReading();
+        if (reading != null) {
+            double shown = s.imperial ? reading.celsius * 9 / 5 + 32 : reading.celsius;
+            input.setText(String.format(Locale.US, "%.1f", shown));
+        }
+        LinearLayout box = col();
+        box.setPadding(dp(20), dp(4), dp(20), 0);
+        box.addView(input);
+        AlertDialog.Builder builder = new AlertDialog.Builder(a).setTitle("Water temperature")
+                .setMessage("Enter a reading from a thermometer or sonar in " + (s.imperial ? "°F" : "°C")
+                        + ". It is used for 3 days within 25 km of here.\n\nWithout a reading, the app estimates it from "
+                        + "the 7-day mean air temperature. Water lags the air, so that is only rough.")
+                .setView(box)
+                .setPositiveButton("SAVE", (dialog, which) -> {
+                    try {
+                        double value = Double.parseDouble(input.getText().toString().trim().replace(',', '.'));
+                        double celsius = s.imperial ? (value - 32) * 5 / 9 : value;
+                        if (celsius < -2 || celsius > 40) throw new NumberFormatException();
+                        prefs.edit().putFloat(WATER_C, (float) celsius).putLong(WATER_AT, System.currentTimeMillis())
+                                .putLong(WATER_LAT, Double.doubleToRawLongBits(s.forecast.latitude))
+                                .putLong(WATER_LON, Double.doubleToRawLongBits(s.forecast.longitude)).apply();
+                        host.go(route);
+                    } catch (NumberFormatException invalid) {
+                        message("Check the reading", "Enter a water temperature between "
+                                + (s.imperial ? "28 and 104 °F." : "-2 and 40 °C."));
+                    }
+                })
+                .setNegativeButton("Cancel", null);
+        if (prefs.contains(WATER_C)) {
+            builder.setNeutralButton("CLEAR", (dialog, which) -> {
+                prefs.edit().remove(WATER_C).remove(WATER_AT).remove(WATER_LAT).remove(WATER_LON).apply();
+                host.go(route);
+            });
+        }
+        builder.show();
+    }
+
+    /** Every species' best score in each 3-hour block of the next 24 h; tap a row to pick that fish. */
+    private void addAllFishOutlook(LinearLayout body) {
+        section(body, "Bite outlook · all fish", "Next 24 h · best fish first");
+        if (s.forecast == null || s.forecast.upcomingHours(System.currentTimeMillis()).isEmpty()) {
+            body.addView(text("Load the forecast to compare fish.", 12, MUTED, false), gap(10));
+            return;
+        }
+        java.time.ZoneId zone = weatherZone().toZoneId();
+        java.time.ZonedDateTime now = java.time.ZonedDateTime.now(zone);
+        long start = now.truncatedTo(java.time.temporal.ChronoUnit.HOURS)
+                .withHour(now.getHour() / 3 * 3).toInstant().toEpochMilli();
+        body.addView(biteTable(start, showAllFishOutlook, false, null), gap(4));
+        String toggle = showAllFishOutlook ? "SHOW FEWER" : "SHOW ALL " + FishingAdvisor.SPECIES.length + " FISH";
+        body.addView(actionLink(showAllFishOutlook ? R.drawable.ic_arrow_left : R.drawable.ic_list_check, toggle, BLUE, () -> {
+            showAllFishOutlook = !showAllFishOutlook;
+            host.go("forecastDetail");
+        }), gap(2));
+        body.addView(text("Best indicative 0–5 score in each 3-hour block, from time of day and weather. Tap a fish to select it.", 11, MUTED, false), gap(10));
+    }
+
+    /**
+     * Fish × 3-hour blocks from {@code start}: the selected fish first, then the best over the 24 h. With
+     * {@code only}, just those fish and the selected one.
+     */
+    private View biteTable(long start, boolean all, boolean pictures, Set<String> only) {
+        final int blocks = 8, shortList = 8;
+        final long blockMillis = 3 * 3_600_000L;
+        List<String> species = new ArrayList<>();
+        for (String fish : FishingAdvisor.SPECIES) if (only == null || only.contains(fish) || fish.equals(s.species)) species.add(fish);
+        Map<String, int[]> scores = new HashMap<>();
+        Map<String, Integer> totals = new HashMap<>();
+        WaterTemperature[] estimates = waterEstimates();
+        for (String fish : species) {
+            int[] row = BiteOutlook.blockScores(biteOutlooks(fish, estimates), start, blocks, blockMillis);
+            int total = 0;
+            for (int value : row) total += Math.max(0, value);
+            scores.put(fish, row);
+            totals.put(fish, total);
+        }
+        // Selected fish first, then the best over the whole 24 h; a stable sort keeps the guide's order on ties.
+        species.sort((left, right) -> left.equals(s.species) ? -1 : right.equals(s.species) ? 1
+                : Integer.compare(totals.get(right), totals.get(left)));
+
+        LinearLayout table = panel(4);
+        LinearLayout header = row();
+        header.addView(text("", 11, MUTED, false), new LinearLayout.LayoutParams(dp(pictures ? 136 : 104), -2));
+        for (int i = 0; i < blocks; i++) {
+            TextView time = text(weatherTime(start + i * blockMillis, "HH"), 11, MUTED, false);
+            time.setGravity(Gravity.CENTER);
+            header.addView(time, weight());
+        }
+        header.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        table.addView(header, gap(2));
+        int shown = all ? species.size() : Math.min(shortList, species.size());
+        for (int i = 0; i < shown; i++) table.addView(allFishRow(species.get(i), scores.get(species.get(i)), start, blockMillis, pictures));
+        return table;
+    }
+
+    private View allFishRow(String fish, int[] row, long start, long blockMillis, boolean pictures) {
+        boolean selected = fish.equals(s.species);
+        LinearLayout line = row();
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setMinimumHeight(dp(pictures ? 38 : 30));
+        if (pictures) {
+            ImageView picture = new ImageView(a);
+            picture.setImageResource(fishThumbnail(fish));
+            picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            line.addView(picture, new LinearLayout.LayoutParams(dp(34), dp(24)));
+        }
+        TextView name = text(fish, 12, selected ? BLUE : INK, selected);
+        if (pictures) {
+            name.setMaxLines(2);
+            name.setPadding(dp(4), 0, dp(2), 0);
+        } else {
+            name.setSingleLine(true);
+        }
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        line.addView(name, new LinearLayout.LayoutParams(dp(pictures ? 102 : 104), -2));
+        StringBuilder description = new StringBuilder(fish).append(selected ? ", selected" : "").append(". Bite outlook");
+        for (int i = 0; i < row.length; i++) {
+            TextView cell = text(row[i] < 0 ? "—" : String.valueOf(row[i]), 12, row[i] < 0 ? MUTED : biteColor(row[i]), row[i] >= 4);
+            cell.setGravity(Gravity.CENTER);
+            if (row[i] >= 0) cell.setBackground(shape(Color.argb(28 + row[i] * 22, 171, 211, 35), Color.TRANSPARENT, 4));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(24), 1);
+            params.setMargins(dp(1), dp(1), dp(1), dp(1));
+            line.addView(cell, params);
+            description.append(", ").append(weatherTime(start + i * blockMillis, "HH:mm")).append(" ")
+                    .append(row[i] < 0 ? "no data" : row[i] + " of 5");
+        }
+        line.setContentDescription(description.toString());
+        if (!selected) line.setOnClickListener(v -> host.species(fish));
+        return line;
+    }
+
+    private int biteColor(int score) {
+        return score >= 4 ? LIME : score >= 2 ? INK : MUTED;
+    }
+
+    private View biteFish(int score) {
+        LinearLayout fish = row();
+        fish.setGravity(Gravity.CENTER);
+        for (int i = 0; i < BiteOutlook.MAX; i++) {
+            fish.addView(icon(R.drawable.ic_fish, i < score ? biteColor(score) : LINE, 14));
+        }
+        fish.setContentDescription("Bite outlook " + score + " of " + BiteOutlook.MAX);
+        return fish;
+    }
+
+    private String biteDetails(BiteOutlook bite) {
+        if (bite == null) return "";
+        StringBuilder text = new StringBuilder("\n\n").append(s.species).append(" bite outlook ")
+                .append(bite.score).append("/").append(BiteOutlook.MAX).append(" (indicative)");
+        for (String reason : bite.reasons) text.append("\n• ").append(reason);
+        return text.toString();
+    }
+
+    private View bestWindowLine() {
+        String label;
+        List<BiteOutlook> window = null;
+        if (s.forecast == null) {
+            label = "Load the forecast to see the bite outlook.";
+        } else {
+            long now = System.currentTimeMillis();
+            List<ForecastHour> upcoming = s.forecast.upcomingHours(now);
+            List<BiteOutlook> all = biteOutlooks(), next = new ArrayList<>();
+            for (ForecastHour hour : upcoming) next.add(all.get(s.forecast.hours.indexOf(hour)));
+            window = BiteOutlook.bestWindow(next);
+            if (next.isEmpty()) label = "No upcoming hours for a bite outlook.";
+            else if (window == null) label = "No standout bite window in the next 24 h.";
+            else {
+                BiteOutlook start = window.get(0), end = window.get(window.size() - 1);
+                String today = weatherTime(now, "yyyy-MM-dd");
+                String day = weatherTime(start.timeMillis, "yyyy-MM-dd").equals(today) ? "today"
+                        : weatherTime(start.timeMillis, "EEE");
+                label = "Best window " + day + " " + weatherTime(start.timeMillis, "HH:mm") + "–"
+                        + weatherTime(end.timeMillis + 3_600_000L, "HH:mm") + " · " + start.score + "/" + BiteOutlook.MAX;
+            }
+        }
+        LinearLayout line = row();
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setMinimumHeight(dp(34));
+        line.addView(icon(R.drawable.ic_fish, window == null ? MUTED : LIME, 18));
+        TextView copy = text(label, 12, window == null ? MUTED : INK, false);
+        copy.setPadding(dp(6), 0, dp(6), 0);
+        line.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        line.addView(icon(R.drawable.ic_help, MUTED, 16));
+        line.setContentDescription(label + ". Bite outlook help");
+        line.setOnClickListener(v -> message("Bite outlook",
+                "An indicative 0–5 score for " + s.species + " in each forecast hour. It is a planning hint, not a promise of fish."
+                        + "\n\nTime of day follows the species guide (see DATA SOURCE). Pressure, wind and rain adjustments are common angler rules of thumb, not measured effects."
+                        + "\n\nCold water lowers carp (FAO: feeding practically stops below about 8 °C and slows below about 15 °C) and, by 1 point below 8 °C, tench, wels catfish and crucian carp, which feed little in winter. Those three have no published threshold here, so carp's is borrowed. Bream stayed active in water below 4 °C in a UK river study, so it is not lowered."
+                        + "\n\nWater temperature is your reading from Detailed forecast › Water temperature, or an estimate from the 7-day mean air temperature."
+                        + "\n\nGusts of 50 km/h or more (near gale) take a point for safety on open water."
+                        + "\n\nThunderstorms always score 0. Tap an hour to see why it scored as it did."));
+        return line;
     }
 
     private void hourValue(LinearLayout cell, int iconId, String value) {
@@ -983,16 +1966,34 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         return s.imperial ? String.format(Locale.US, "%.2f in", mm / 25.4) : String.format(Locale.US, "%.1f mm", mm);
     }
 
+    private static final String FORECAST_PREFS = "forecast_display", PRESSURE_UNIT = "pressure_unit";
+
+    /** The unit chosen on the forecast page; until then inHg for imperial and hPa for metric. */
+    private PressureUnit pressureUnit() {
+        String saved = a.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE).getString(PRESSURE_UNIT, "");
+        return PressureUnit.parse(saved, s.imperial ? PressureUnit.INHG : PressureUnit.HPA);
+    }
+
+    private void choosePressureUnit() {
+        PressureUnit[] units = PressureUnit.values();
+        String[] labels = new String[units.length];
+        for (int i = 0; i < units.length; i++) labels[i] = units[i].label;
+        new AlertDialog.Builder(a).setTitle("Pressure unit")
+                .setSingleChoiceItems(labels, pressureUnit().ordinal(), (dialog, which) -> {
+                    a.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE).edit()
+                            .putString(PRESSURE_UNIT, units[which].name()).apply();
+                    dialog.dismiss();
+                    host.go(route);
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
     private String pressure(double hpa) {
-        if (!Double.isFinite(hpa) || hpa <= 0) return "—";
-        return s.imperial ? String.format(Locale.US, "%.2f inHg", hpa * 0.02953) : Math.round(hpa) + " hPa";
+        return pressureUnit().format(hpa);
     }
 
     private String pressureDelta(double hpa) {
-        if (!Double.isFinite(hpa)) return "—";
-        if (hpa == 0) return s.imperial ? "0 inHg" : "0 hPa";
-        return s.imperial ? String.format(Locale.US, "%+.3f inHg", hpa * 0.02953)
-                : String.format(Locale.US, "%+.1f hPa", hpa);
+        return pressureUnit().formatDelta(hpa);
     }
 
     private String percent(int value) {
@@ -1061,20 +2062,508 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
     private int pointColor(String type){if("Catch".equals(type))return LIME;if("Tackle change".equals(type))return PURPLE;if("Hazard".equals(type))return RED;if("Camp".equals(type))return BLUE;return AMBER;}
     private int dp(float v){return Math.round(v*a.getResources().getDisplayMetrics().density);}
 
-    private void addWindChart(LinearLayout body, boolean detailed) {
+    private void addWindChart(LinearLayout body) {
         List<ForecastDay> days = s.forecast == null ? Collections.emptyList() : s.forecast.days;
         WindChart chart = new WindChart(days);
-        section(body, "Daily max wind", "Next 5 days · " + windUnit());
-        body.addView(chart, new LinearLayout.LayoutParams(-1, dp(detailed ? 110 : 74)));
-        if (detailed && Double.isFinite(chart.axisMax)) body.addView(chart.dailyValues(), gap(10));
+        String caption = chart.hasGusts ? " · dashed: gusts" : "";
+        section(body, "Daily max wind", "Next 5 days · " + windUnit() + caption);
+        body.addView(chart, new LinearLayout.LayoutParams(-1, dp(110)));
+        if (Double.isFinite(chart.axisMax)) body.addView(chart.dailyValues(), gap(10));
+    }
+
+    private void addPressureChart(LinearLayout body) {
+        PressureChart chart = new PressureChart();
+        section(body, "Pressure", "Next 5 days · sea level · " + pressureUnit().symbol);
+        body.addView(chart, new LinearLayout.LayoutParams(-1, dp(110)));
+        body.addView(text(chart.summary, 12, chart.samples.isEmpty() ? MUTED : INK, false), gap(10));
+    }
+
+    /** Discharge of the largest nearby river: the last 30 days and the next week; nothing without one. */
+    private void addRiverChart(LinearLayout body) {
+        RiverForecast river = s.forecast == null ? null : s.forecast.river;
+        if (river == null) return;
+        section(body, "River flow", String.format(Locale.US, "Largest river %.0f km away · m³/s", river.distanceKm));
+        RiverChart chart = new RiverChart(river);
+        chart.setOnClickListener(v -> showRiver());
+        body.addView(chart, new LinearLayout.LayoutParams(-1, dp(96)));
+        TextView summary = text(riverSummary(river), 12, INK, false);
+        summary.setOnClickListener(v -> showRiver());
+        body.addView(summary, gap(2));
+        body.addView(text("Modelled for rivers, not lakes or small streams · tap for details", 11, MUTED, false), gap(10));
+    }
+
+    /** "Now 62 m³/s · falling 8% in 3 days · low for the last 30 days". */
+    private String riverSummary(RiverForecast river) {
+        LocalDate today = LocalDate.now(java.time.ZoneOffset.UTC);
+        RiverForecast.Day now = river.on(today);
+        if (now == null) return "No discharge for today in the saved data. Refresh to update.";
+        StringBuilder text = new StringBuilder("Now ").append(discharge(now.discharge));
+        double change = river.change(today, 3);
+        if (Double.isFinite(change)) {
+            if (Math.abs(change) < 0.05) text.append(" · steady over 3 days");
+            else text.append(change > 0 ? " · rising " : " · falling ").append(Math.round(Math.abs(change) * 100)).append("% in 3 days");
+        }
+        double rank = river.rank(today, 30);
+        if (Double.isFinite(rank)) {
+            text.append(rank >= 0.8 ? " · high for the last 30 days" : rank <= 0.2 ? " · low for the last 30 days"
+                    : " · usual for the last 30 days");
+        }
+        return text.toString();
+    }
+
+    private static String discharge(double cubicMetres) {
+        return cubicMetres >= 10 ? Math.round(cubicMetres) + " m³/s" : String.format(Locale.US, "%.1f m³/s", cubicMetres);
+    }
+
+    private void showRiver() {
+        RiverForecast river = s.forecast == null ? null : s.forecast.river;
+        if (river == null) return;
+        LocalDate today = LocalDate.now(java.time.ZoneOffset.UTC);
+        StringBuilder body = new StringBuilder(riverSummary(river).replace(" · ", "\n"));
+        RiverForecast.Day peak = null;
+        for (RiverForecast.Day day : river.days) {
+            if (day.date.isAfter(today) && (peak == null || day.discharge > peak.discharge)) peak = day;
+        }
+        if (peak != null) body.append("\nNext 7 days: highest ").append(discharge(peak.discharge)).append(" on ")
+                .append(shortDate(peak.date.toString()));
+        body.append(String.format(Locale.US, "\n\nGloFAS river model via the Open-Meteo Flood API, for the river cell "
+                        + "carrying the most water in a grid of points up to about 15 km around the forecast location "
+                        + "(this one is %.1f km away, so it may not be the water you fish).", river.distanceKm))
+                .append(" The 5 km grid resolves sizeable rivers only: it says nothing about a lake or a small stream, and "
+                        + "it is not an official flood warning.")
+                .append("\n\nRising, murky water after rain and very low water both change where fish hold; "
+                        + "the bite outlook does not use river flow.");
+        message("River flow", body.toString());
+    }
+
+    private final class RiverChart extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path past = new Path(), future = new Path();
+        private final android.graphics.DashPathEffect dash = new android.graphics.DashPathEffect(new float[]{dp(4), dp(3)}, 0);
+        private final RiverForecast river;
+        private final LocalDate first, last, today = LocalDate.now(java.time.ZoneOffset.UTC);
+        private final double high;
+
+        RiverChart(RiverForecast river) {
+            super(a);
+            this.river = river;
+            first = river.days.get(0).date;
+            last = river.days.get(river.days.size() - 1).date;
+            double max = 0;
+            for (RiverForecast.Day day : river.days) max = Math.max(max, day.discharge);
+            high = max <= 0 ? 1 : max * 1.1;
+            setContentDescription("River discharge, " + riverSummary(river));
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float left = dp(40), right = getWidth() - dp(8), top = dp(8), bottom = getHeight() - dp(20);
+            paint.setTypeface(regular);
+            paint.setTextSize(dp(11));
+            paint.setStyle(Paint.Style.FILL);
+            paint.setStrokeWidth(dp(0.5f));
+            paint.setPathEffect(null);
+            paint.setTextAlign(Paint.Align.RIGHT);
+            for (int i = 0; i < 3; i++) {
+                float y = top + (bottom - top) * i / 2;
+                paint.setColor(LINE);
+                canvas.drawLine(left, y, right, y, paint);
+                paint.setColor(MUTED);
+                double value = high * (2 - i) / 2;
+                canvas.drawText(value >= 10 ? String.valueOf(Math.round(value)) : String.format(Locale.US, "%.1f", value),
+                        left - dp(4), y + dp(3), paint);
+            }
+            long span = Math.max(1, last.toEpochDay() - first.toEpochDay());
+            paint.setTextAlign(Paint.Align.CENTER);
+            float todayX = left + (right - left) * (today.toEpochDay() - first.toEpochDay()) / span;
+            paint.setColor(MUTED);
+            canvas.drawText(shortDate(first.toString()), left + dp(18), getHeight() - dp(4), paint);
+            canvas.drawText("Today", Math.max(left, Math.min(right - dp(16), todayX)), getHeight() - dp(4), paint);
+            canvas.drawText(shortDate(last.toString()), right - dp(18), getHeight() - dp(4), paint);
+            past.reset();
+            future.reset();
+            boolean pastStarted = false, futureStarted = false;
+            float nowY = Float.NaN;
+            for (RiverForecast.Day day : river.days) {
+                float x = left + (right - left) * (day.date.toEpochDay() - first.toEpochDay()) / span;
+                float y = bottom - (bottom - top) * (float) (day.discharge / high);
+                if (!day.date.isAfter(today)) {
+                    if (pastStarted) past.lineTo(x, y); else { past.moveTo(x, y); pastStarted = true; }
+                }
+                if (!day.date.isBefore(today)) {
+                    if (futureStarted) future.lineTo(x, y); else { future.moveTo(x, y); futureStarted = true; }
+                }
+                if (day.date.equals(today)) nowY = y;
+            }
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1.5f));
+            paint.setColor(BLUE);
+            canvas.drawPath(past, paint);
+            paint.setPathEffect(dash);
+            canvas.drawPath(future, paint);
+            paint.setPathEffect(null);
+            if (Float.isFinite(nowY)) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(INK);
+                canvas.drawCircle(todayX, nowY, dp(3.5f), paint);
+            }
+        }
+    }
+
+    /** Modelled sea level for today and tomorrow; nothing inland. */
+    private void addSeaLevelChart(LinearLayout body) {
+        if (s.forecast == null || s.forecast.marine == null || !s.forecast.marine.hasSeaLevel()) return;
+        SeaLevelChart chart = new SeaLevelChart(s.forecast.marine);
+        section(body, "Sea level", "Today and tomorrow · modelled · " + (s.imperial ? "ft" : "m"));
+        chart.setOnClickListener(v -> showSea());
+        body.addView(chart, new LinearLayout.LayoutParams(-1, dp(96)));
+        String tides = nextTides();
+        body.addView(text(tides.isEmpty() ? "No clear high or low water in the next 24 h." : tides, 12, INK, false), gap(2));
+        body.addView(text("Not for navigation · check the official tide table", 11, MUTED, false), gap(10));
+    }
+
+    private final class SeaLevelChart extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path line = new Path();
+        private final List<MarineForecast.Hour> samples = new ArrayList<>();
+        private final long start, end, now = System.currentTimeMillis();
+        private final String[] dates = new String[2];
+        private final double low, high;
+
+        SeaLevelChart(MarineForecast marine) {
+            super(a);
+            java.time.ZoneId zone = weatherZone().toZoneId();
+            LocalDate today = LocalDate.now(zone);
+            start = today.atStartOfDay(zone).toInstant().toEpochMilli();
+            end = today.plusDays(dates.length).atStartOfDay(zone).toInstant().toEpochMilli();
+            for (int i = 0; i < dates.length; i++) dates[i] = shortDate(today.plusDays(i).toString());
+            double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
+            for (MarineForecast.Hour hour : marine.hours) {
+                if (hour.timeMillis < start || hour.timeMillis >= end || !Double.isFinite(hour.seaLevelM)) continue;
+                samples.add(hour);
+                min = Math.min(min, hour.seaLevelM);
+                max = Math.max(max, hour.seaLevelM);
+            }
+            // At least a 0.2 m span so a near-flat Baltic curve is not blown up into fake tides.
+            double middle = (min + max) / 2, half = Math.max(0.1, (max - min) / 2 * 1.1);
+            low = samples.isEmpty() ? Double.NaN : middle - half;
+            high = samples.isEmpty() ? Double.NaN : middle + half;
+            setContentDescription(samples.isEmpty() ? "No sea level data" : "Modelled sea level today and tomorrow, from "
+                    + seaLevel(min) + " to " + seaLevel(max) + ". " + nextTides());
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float left = dp(40), right = getWidth() - dp(8), top = dp(8), bottom = getHeight() - dp(20);
+            paint.setTypeface(regular);
+            paint.setTextSize(dp(11));
+            paint.setStyle(Paint.Style.FILL);
+            paint.setStrokeWidth(dp(0.5f));
+            paint.setTextAlign(Paint.Align.RIGHT);
+            for (int i = 0; i < 3; i++) {
+                float y = top + (bottom - top) * i / 2;
+                paint.setColor(LINE);
+                canvas.drawLine(left, y, right, y, paint);
+                if (Double.isFinite(low)) {
+                    paint.setColor(MUTED);
+                    canvas.drawText(seaLevel(high - (high - low) * i / 2), left - dp(4), y + dp(3), paint);
+                }
+            }
+            float span = end - start;
+            paint.setTextAlign(Paint.Align.CENTER);
+            for (int i = 0; i < dates.length; i++) {
+                float dayLeft = left + (right - left) * i / dates.length;
+                if (i > 0) {
+                    paint.setColor(LINE);
+                    canvas.drawLine(dayLeft, top, dayLeft, bottom, paint);
+                }
+                paint.setColor(MUTED);
+                canvas.drawText(dates[i], dayLeft + (right - left) / dates.length / 2, getHeight() - dp(4), paint);
+            }
+            if (samples.isEmpty()) return;
+            line.reset();
+            MarineForecast.Hour previous = null;
+            float nowX = Float.NaN, nowY = Float.NaN;
+            for (MarineForecast.Hour hour : samples) {
+                float x = left + (right - left) * ((hour.timeMillis - start) / span);
+                float y = bottom - (bottom - top) * (float) ((hour.seaLevelM - low) / (high - low));
+                if (previous == null || hour.timeMillis - previous.timeMillis > 3_600_000L) line.moveTo(x, y);
+                else line.lineTo(x, y);
+                if (hour.timeMillis <= now && now < hour.timeMillis + 3_600_000L) { nowX = x; nowY = y; }
+                previous = hour;
+            }
+            paint.setColor(BLUE);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1.5f));
+            canvas.drawPath(line, paint);
+            if (Float.isFinite(nowX)) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(INK);
+                canvas.drawCircle(nowX, nowY, dp(3.5f), paint);
+            }
+        }
+    }
+
+    /**
+     * A time series over whole days: a filled line, an optional dashed second line on the same axis, day labels
+     * and a dot at the current time. Axis bounds and step are fixed when finite, otherwise rounded around the data.
+     */
+    private final class SeriesChart extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path line = new Path(), fill = new Path(), second = new Path();
+        private final android.graphics.DashPathEffect dash = new android.graphics.DashPathEffect(new float[]{dp(4), dp(3)}, 0);
+        private final long[] times;
+        private final double[] values, extra;
+        private final int color;
+        private final long start, end, maxGap, now = System.currentTimeMillis();
+        private final String[] dates;
+        private final double low, high, step;
+
+        SeriesChart(long[] times, double[] values, double[] extra, int color, long start, long end,
+                    double fixedLow, double fixedHigh, double axisStep, int maxGapHours, String description) {
+            super(a);
+            this.times = times;
+            this.values = values;
+            this.extra = extra;
+            this.color = color;
+            this.start = start;
+            this.end = end;
+            this.maxGap = maxGapHours * 3_600_000L;
+            int days = (int) Math.max(1, Math.round((end - start) / 86_400_000.0));
+            dates = new String[days];
+            java.time.ZoneId zone = weatherZone().toZoneId();
+            LocalDate first = java.time.Instant.ofEpochMilli(start).atZone(zone).toLocalDate();
+            for (int i = 0; i < days; i++) dates[i] = shortDate(first.plusDays(i).toString());
+            double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
+            for (double[] series : new double[][]{values, extra}) {
+                if (series == null) continue;
+                for (double value : series) if (Double.isFinite(value)) { min = Math.min(min, value); max = Math.max(max, value); }
+            }
+            if (!Double.isFinite(min)) {
+                low = high = step = Double.NaN;
+            } else {
+                double from = Double.isFinite(fixedLow) ? fixedLow : min, to = Double.isFinite(fixedHigh) ? fixedHigh : max;
+                double rough = Math.max((to - from) / 2, 1e-9), magnitude = Math.pow(10, Math.floor(Math.log10(rough)));
+                double nice = rough / magnitude <= 1 ? 1 : rough / magnitude <= 2 ? 2 : rough / magnitude <= 5 ? 5 : 10;
+                double unit = Double.isFinite(axisStep) ? axisStep : Math.max(1, nice * magnitude);
+                step = unit;
+                low = Double.isFinite(fixedLow) ? fixedLow : Math.floor(min / unit) * unit;
+                double top = Double.isFinite(fixedHigh) ? fixedHigh : Math.ceil(max / unit) * unit;
+                high = top > low ? top : low + unit;
+            }
+            setContentDescription(description);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float left = dp(32), right = getWidth() - dp(8), top = dp(8), bottom = getHeight() - dp(20);
+            paint.setTypeface(regular);
+            paint.setTextSize(dp(11));
+            paint.setStyle(Paint.Style.FILL);
+            paint.setStrokeWidth(dp(0.5f));
+            paint.setPathEffect(null);
+            paint.setTextAlign(Paint.Align.RIGHT);
+            if (Double.isFinite(low)) {
+                int lines = (int) Math.round((high - low) / step);
+                double labelStep = lines > 4 ? (high - low) / 2 : step;
+                for (double value = low; value <= high + 1e-9; value += labelStep) {
+                    float y = bottom - (bottom - top) * (float) ((value - low) / (high - low));
+                    paint.setColor(LINE);
+                    canvas.drawLine(left, y, right, y, paint);
+                    paint.setColor(MUTED);
+                    canvas.drawText(Math.abs(value - Math.round(value)) < 1e-6 ? String.valueOf(Math.round(value))
+                            : String.format(Locale.US, "%.1f", value), left - dp(5), y + dp(3), paint);
+                }
+            }
+            float span = end - start;
+            paint.setTextAlign(Paint.Align.CENTER);
+            for (int i = 0; i < dates.length; i++) {
+                float dayLeft = left + (right - left) * i / dates.length;
+                if (i > 0) {
+                    paint.setColor(LINE);
+                    canvas.drawLine(dayLeft, top, dayLeft, bottom, paint);
+                }
+                paint.setColor(MUTED);
+                canvas.drawText(dates[i], dayLeft + (right - left) / dates.length / 2, getHeight() - dp(4), paint);
+            }
+            if (!Double.isFinite(low)) {
+                canvas.drawText("No data", (left + right) / 2, (top + bottom) / 2, paint);
+                return;
+            }
+            line.reset();
+            fill.reset();
+            second.reset();
+            float nowX = Float.NaN, nowY = Float.NaN, runStart = Float.NaN, lastX = Float.NaN;
+            long previous = Long.MIN_VALUE;
+            long previousExtra = Long.MIN_VALUE;
+            for (int i = 0; i < times.length; i++) {
+                float x = left + (right - left) * ((times[i] - start) / span);
+                if (extra != null && Double.isFinite(extra[i])) {
+                    float y = y(extra[i], top, bottom);
+                    if (previousExtra == Long.MIN_VALUE || times[i] - previousExtra > maxGap) second.moveTo(x, y);
+                    else second.lineTo(x, y);
+                    previousExtra = times[i];
+                }
+                if (!Double.isFinite(values[i])) continue;
+                float y = y(values[i], top, bottom);
+                if (previous == Long.MIN_VALUE || times[i] - previous > maxGap) {
+                    if (Float.isFinite(runStart)) { fill.lineTo(lastX, bottom); fill.lineTo(runStart, bottom); fill.close(); }
+                    line.moveTo(x, y);
+                    fill.moveTo(x, y);
+                    runStart = x;
+                } else {
+                    line.lineTo(x, y);
+                    fill.lineTo(x, y);
+                }
+                lastX = x;
+                long next = i + 1 < times.length ? times[i + 1] : times[i] + 3_600_000L;
+                if (times[i] <= now && now < Math.max(next, times[i] + 1)) { nowX = x; nowY = y; }
+                previous = times[i];
+            }
+            if (Float.isFinite(runStart)) { fill.lineTo(lastX, bottom); fill.lineTo(runStart, bottom); fill.close(); }
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Color.argb(46, Color.red(color), Color.green(color), Color.blue(color)));
+            canvas.drawPath(fill, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1.5f));
+            paint.setColor(color);
+            canvas.drawPath(line, paint);
+            if (extra != null) {
+                paint.setColor(MUTED);
+                paint.setPathEffect(dash);
+                canvas.drawPath(second, paint);
+                paint.setPathEffect(null);
+            }
+            if (Float.isFinite(nowX)) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(INK);
+                canvas.drawCircle(nowX, nowY, dp(3.5f), paint);
+            }
+        }
+
+        private float y(double value, float top, float bottom) {
+            double clamped = Math.max(low, Math.min(high, value));
+            return bottom - (bottom - top) * (float) ((clamped - low) / (high - low));
+        }
+    }
+
+    private final class PressureChart extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path line = new Path();
+        private final List<ForecastHour> samples;
+        private final long start, end, now = System.currentTimeMillis();
+        private final String[] dates = new String[5];
+        private final PressureUnit unit = pressureUnit();
+        /** Axis bounds in the display unit. */
+        private final double low, high;
+        final String summary;
+
+        PressureChart() {
+            super(a);
+            java.time.ZoneId zone = weatherZone().toZoneId();
+            LocalDate today = LocalDate.now(zone);
+            start = today.atStartOfDay(zone).toInstant().toEpochMilli();
+            end = today.plusDays(dates.length).atStartOfDay(zone).toInstant().toEpochMilli();
+            for (int i = 0; i < dates.length; i++) dates[i] = shortDate(today.plusDays(i).toString());
+            samples = PressureTrend.samples(s.forecast == null ? null : s.forecast.hours, start, end);
+            double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
+            for (ForecastHour hour : samples) {
+                min = Math.min(min, hour.pressureHpa);
+                max = Math.max(max, hour.pressureHpa);
+            }
+            double[] range = samples.isEmpty() ? null
+                    : PressureUnit.axisRange(unit.fromHpa(min), unit.fromHpa(max), unit.axisStep);
+            low = range == null ? Double.NaN : range[0];
+            high = range == null ? Double.NaN : range[1];
+            summary = describe(min, max);
+            setContentDescription(samples.isEmpty() ? summary : "Sea-level pressure, next 5 days. " + summary
+                    + ". Range " + pressure(min) + " to " + pressure(max));
+        }
+
+        private String describe(double min, double max) {
+            if (s.forecast == null) return "Load the forecast to see pressure.";
+            if (samples.isEmpty()) return "No hourly pressure in the saved forecast. Refresh to load it.";
+            List<ForecastHour> hours = s.forecast.hours;
+            ForecastHour current = PressureTrend.current(hours, now);
+            double change = PressureTrend.change24h(hours, now);
+            PressureTrend.Tendency tendency = PressureTrend.tendency(change);
+            StringBuilder text = new StringBuilder();
+            if (current != null) text.append("Now ").append(pressure(current.pressureHpa));
+            if (tendency != null) {
+                if (text.length() > 0) text.append(" · ");
+                text.append(tendency.label);
+                if (tendency != PressureTrend.Tendency.STEADY) text.append(" ").append(pressureDelta(change));
+                text.append(" in 24 h");
+            }
+            if (text.length() == 0) text.append("Range ").append(pressure(min)).append(" to ").append(pressure(max));
+            return text.toString();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float left = dp(unit == PressureUnit.INHG ? 34 : 32), right = getWidth() - dp(8), top = dp(8), bottom = getHeight() - dp(20);
+            paint.setTypeface(regular);
+            paint.setTextSize(dp(11));
+            paint.setStyle(Paint.Style.FILL);
+            paint.setStrokeWidth(dp(0.5f));
+            paint.setTextAlign(Paint.Align.RIGHT);
+            for (int i = 0; i < 3; i++) {
+                float y = top + (bottom - top) * i / 2;
+                paint.setColor(LINE);
+                canvas.drawLine(left, y, right, y, paint);
+                if (Double.isFinite(low)) {
+                    paint.setColor(MUTED);
+                    canvas.drawText(unit.axisLabel(high - (high - low) * i / 2), left - dp(5), y + dp(3), paint);
+                }
+            }
+            float span = end - start;
+            paint.setTextAlign(Paint.Align.CENTER);
+            for (int i = 0; i < dates.length; i++) {
+                float dayLeft = left + (right - left) * i / dates.length;
+                if (i > 0) {
+                    paint.setColor(LINE);
+                    canvas.drawLine(dayLeft, top, dayLeft, bottom, paint);
+                }
+                paint.setColor(MUTED);
+                canvas.drawText(dates[i], dayLeft + (right - left) / dates.length / 2, getHeight() - dp(4), paint);
+            }
+            if (!Double.isFinite(low)) {
+                canvas.drawText("No pressure data", (left + right) / 2, (top + bottom) / 2, paint);
+                return;
+            }
+            line.reset();
+            ForecastHour previous = null;
+            float nowX = Float.NaN, nowY = Float.NaN;
+            for (ForecastHour hour : samples) {
+                float x = left + (right - left) * ((hour.timeMillis - start) / span);
+                float y = bottom - (bottom - top) * (float) ((unit.fromHpa(hour.pressureHpa) - low) / (high - low));
+                if (previous == null || hour.timeMillis - previous.timeMillis > 3_600_000L) line.moveTo(x, y);
+                else line.lineTo(x, y);
+                if (hour.timeMillis <= now && now < hour.timeMillis + 3_600_000L) { nowX = x; nowY = y; }
+                previous = hour;
+            }
+            paint.setColor(AMBER);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1.5f));
+            canvas.drawPath(line, paint);
+            if (Float.isFinite(nowX)) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(BLUE);
+                canvas.drawCircle(nowX, nowY, dp(3.5f), paint);
+            }
+        }
     }
 
     private final class WindChart extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path line = new Path();
+        private final Path gustLine = new Path();
+        private final android.graphics.DashPathEffect dash = new android.graphics.DashPathEffect(new float[]{dp(4), dp(3)}, 0);
         private final double[] speeds = new double[5];
+        private final double[] gusts = new double[speeds.length];
         private final String[] dates = new String[speeds.length];
         private final double axisMax;
+        private final boolean hasGusts;
 
         WindChart(List<ForecastDay> days) {
             super(a);
@@ -1083,16 +2572,22 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             for (ForecastDay day : days) byDate.put(day.date, day);
             StringBuilder description = new StringBuilder("Daily maximum wind");
             double max = -1;
+            boolean anyGust = false;
             for (int i = 0; i < speeds.length; i++) {
                 String isoDate = today.plusDays(i).toString();
                 dates[i] = shortDate(isoDate);
                 ForecastDay day = byDate.get(isoDate);
                 double kmh = day == null ? Double.NaN : day.maxWindSpeedKmh;
                 speeds[i] = Double.isFinite(kmh) && kmh >= 0 ? displayWind(kmh) : Double.NaN;
+                double gust = day == null ? Double.NaN : day.maxWindGustKmh;
+                gusts[i] = Double.isFinite(gust) && Double.isFinite(speeds[i]) ? displayWind(gust) : Double.NaN;
                 if (Double.isFinite(speeds[i])) max = Math.max(max, speeds[i]);
+                if (Double.isFinite(gusts[i])) { max = Math.max(max, gusts[i]); anyGust = true; }
                 description.append(", ").append(dates[i]).append(" ")
                         .append(Double.isFinite(speeds[i]) ? windSpeed(kmh) : "unavailable");
+                if (Double.isFinite(gusts[i])) description.append(" gusts ").append(windSpeed(gust));
             }
+            hasGusts = anyGust;
             axisMax = max < 0 ? Double.NaN : Math.max(10, Math.ceil(max / 10) * 10);
             setContentDescription(Double.isFinite(axisMax) ? description.toString() : a.getString(R.string.forecast_wind_empty));
         }
@@ -1101,9 +2596,11 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             LinearLayout values = row();
             for (int i = 0; i < speeds.length; i++) {
                 String value = Double.isFinite(speeds[i]) ? Math.round(speeds[i]) + " " + windUnit() : "—";
-                TextView label = text(value, 12, INK, false);
+                String gust = Double.isFinite(gusts[i]) ? " / " + Math.round(gusts[i]) : "";
+                TextView label = text(Double.isFinite(speeds[i]) ? Math.round(speeds[i]) + gust : value, 12, INK, false);
                 label.setGravity(Gravity.CENTER);
-                label.setContentDescription(dates[i] + ", maximum wind " + value);
+                label.setContentDescription(dates[i] + ", maximum wind " + value
+                        + (gust.isEmpty() ? "" : ", gusts " + Math.round(gusts[i]) + " " + windUnit()));
                 values.addView(label, weight());
             }
             return values;
@@ -1133,8 +2630,14 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
                 return;
             }
             line.reset();
+            gustLine.reset();
             for (int i = 0; i < speeds.length; i++) {
                 float x = left + (right - left) * i / (speeds.length - 1);
+                if (Double.isFinite(gusts[i])) {
+                    float gy = bottom - (bottom - top) * (float) (gusts[i] / axisMax);
+                    if (i == 0 || !Double.isFinite(gusts[i - 1])) gustLine.moveTo(x, gy);
+                    else gustLine.lineTo(x, gy);
+                }
                 float halfLabel = paint.measureText(dates[i]) / 2;
                 paint.setColor(MUTED);
                 canvas.drawText(dates[i], Math.min(x, getWidth() - halfLabel), getHeight() - dp(4), paint);
@@ -1149,6 +2652,13 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(dp(1.5f));
             canvas.drawPath(line, paint);
+            if (hasGusts) {
+                paint.setColor(AMBER);
+                paint.setStrokeWidth(dp(1.2f));
+                paint.setPathEffect(dash);
+                canvas.drawPath(gustLine, paint);
+                paint.setPathEffect(null);
+            }
         }
     }
     private String pointCoordinates(SavedPoint point) {

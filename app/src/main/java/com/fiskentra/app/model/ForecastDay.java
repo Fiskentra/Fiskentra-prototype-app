@@ -15,6 +15,10 @@ public final class ForecastDay {
     public final double precipitationMm;
     public final double maxWindSpeedKmh;
     public final int dominantWindDirectionDegrees;
+    /** Highest gust of the day, NaN when the provider sent none. */
+    public final double maxWindGustKmh;
+    /** Mean total cloud cover 0-100, or -1 when unknown. */
+    public final int cloudCoverMeanPercent;
     public final String sunrise;
     public final String sunset;
 
@@ -22,6 +26,25 @@ public final class ForecastDay {
             double maxTemperatureC, int precipitationProbabilityPercent,
             double precipitationMm, double maxWindSpeedKmh,
             int dominantWindDirectionDegrees, String sunrise, String sunset) {
+        this(date, weatherCode, minTemperatureC, maxTemperatureC, precipitationProbabilityPercent, precipitationMm,
+                maxWindSpeedKmh, dominantWindDirectionDegrees, sunrise, sunset, Double.NaN);
+    }
+
+    public ForecastDay(String date, int weatherCode, double minTemperatureC,
+            double maxTemperatureC, int precipitationProbabilityPercent,
+            double precipitationMm, double maxWindSpeedKmh,
+            int dominantWindDirectionDegrees, String sunrise, String sunset, double maxWindGustKmh) {
+        this(date, weatherCode, minTemperatureC, maxTemperatureC, precipitationProbabilityPercent, precipitationMm,
+                maxWindSpeedKmh, dominantWindDirectionDegrees, sunrise, sunset, maxWindGustKmh, -1);
+    }
+
+    public ForecastDay(String date, int weatherCode, double minTemperatureC,
+            double maxTemperatureC, int precipitationProbabilityPercent,
+            double precipitationMm, double maxWindSpeedKmh,
+            int dominantWindDirectionDegrees, String sunrise, String sunset, double maxWindGustKmh,
+            int cloudCoverMeanPercent) {
+        this.cloudCoverMeanPercent = cloudCoverMeanPercent >= 0 && cloudCoverMeanPercent <= 100 ? cloudCoverMeanPercent : -1;
+        this.maxWindGustKmh = maxWindGustKmh >= 0 ? maxWindGustKmh : Double.NaN;
         this.date = date == null ? "" : date;
         this.weatherCode = weatherCode >= 0 ? weatherCode : -1;
         this.minTemperatureC = minTemperatureC;
@@ -74,6 +97,8 @@ public final class ForecastDay {
         value.put("precipitation_probability_percent", precipitationProbabilityPercent);
         if (Double.isFinite(precipitationMm)) value.put("precipitation_mm", precipitationMm);
         if (Double.isFinite(maxWindSpeedKmh)) value.put("max_wind_speed_kmh", maxWindSpeedKmh);
+        if (Double.isFinite(maxWindGustKmh)) value.put("max_wind_gust_kmh", maxWindGustKmh);
+        if (cloudCoverMeanPercent >= 0) value.put("cloud_cover_mean_percent", cloudCoverMeanPercent);
         value.put("dominant_wind_direction_degrees", dominantWindDirectionDegrees);
         value.put("sunrise", sunrise);
         value.put("sunset", sunset);
@@ -92,7 +117,9 @@ public final class ForecastDay {
                 value.optDouble("max_wind_speed_kmh", Double.NaN),
                 value.optInt("dominant_wind_direction_degrees", -1),
                 value.optString("sunrise", ""),
-                value.optString("sunset", ""));
+                value.optString("sunset", ""),
+                value.optDouble("max_wind_gust_kmh", Double.NaN),
+                value.optInt("cloud_cover_mean_percent", -1));
         return day.hasValues() ? day : null;
     }
 }
