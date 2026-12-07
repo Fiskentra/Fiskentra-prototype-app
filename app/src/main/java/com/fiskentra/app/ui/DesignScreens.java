@@ -423,10 +423,58 @@ public final class DesignScreens {
                 : now.toLocalDate().plusDays(summaryDay).atStartOfDay(zone).toInstant().toEpochMilli();
         section(body, "Bite summary", summaryDay == 0 ? "Next 24 h · best fish first" : "Whole day · best fish first");
         body.addView(days, gap(6));
-        body.addView(biteTable(start, true, true), gap(4));
+        Set<String> mine = myFish();
+        LinearLayout choice = row();
+        choice.setGravity(Gravity.CENTER_VERTICAL);
+        choice.setMinimumHeight(dp(34));
+        String count = mine.isEmpty() ? "All " + FishingAdvisor.SPECIES.length + " fish"
+                : "My fish · " + mine.size() + " of " + FishingAdvisor.SPECIES.length;
+        choice.addView(text(count, 13, INK, false), new LinearLayout.LayoutParams(0, -2, 1));
+        choice.addView(icon(R.drawable.ic_list_check, BLUE, 17));
+        TextView edit = text("CHOOSE FISH", 12, BLUE, false);
+        edit.setPadding(dp(4), 0, 0, 0);
+        choice.addView(edit);
+        choice.setContentDescription(count + ". Choose which fish to show");
+        choice.setOnClickListener(v -> chooseMyFish());
+        body.addView(choice, gap(2));
+        body.addView(biteTable(start, true, true, mine.isEmpty() ? null : mine), gap(4));
         body.addView(text("Indicative 0–5 score for each fish in 3-hour blocks, from time of day and weather. "
                 + "It is a planning hint, not a promise. Tap a fish to follow it on the forecast.", 11, MUTED, false), gap(4));
         body.addView(bestWindowLine(), gap(8));
+    }
+
+    private static final String MY_FISH = "my_fish";
+
+    /** Fish chosen for the bite summary; empty means all of them. */
+    private Set<String> myFish() {
+        String saved = a.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE).getString(MY_FISH, "");
+        Set<String> known = new HashSet<>(Arrays.asList(FishingAdvisor.SPECIES)), mine = new LinkedHashSet<>();
+        for (String fish : saved.split("\\|")) if (known.contains(fish)) mine.add(fish);
+        return mine;
+    }
+
+    private void chooseMyFish() {
+        String[] names = FishingAdvisor.SPECIES.clone();
+        Arrays.sort(names, String.CASE_INSENSITIVE_ORDER);
+        Set<String> mine = myFish();
+        boolean[] checked = new boolean[names.length];
+        for (int i = 0; i < names.length; i++) checked[i] = mine.contains(names[i]);
+        new AlertDialog.Builder(a).setTitle("Tick the fish to show")
+                .setMultiChoiceItems(names, checked, (dialog, which, isChecked) -> checked[which] = isChecked)
+                .setPositiveButton("Save", (dialog, which) -> {
+                    List<String> chosen = new ArrayList<>();
+                    for (int i = 0; i < names.length; i++) if (checked[i]) chosen.add(names[i]);
+                    // None or every fish ticked both mean "show all".
+                    saveMyFish(chosen.size() == names.length ? Collections.emptyList() : chosen);
+                })
+                .setNeutralButton("Show all", (dialog, which) -> saveMyFish(Collections.emptyList()))
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void saveMyFish(List<String> fish) {
+        a.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE).edit()
+                .putString(MY_FISH, android.text.TextUtils.join("|", fish)).apply();
+        host.go("home");
     }
 
     /** The current weather in a simple layout: a summary card, six factors, the next 24 h in 3-hour steps and 5 days. */
@@ -1206,7 +1254,7 @@ public final class DesignScreens {
         java.time.ZonedDateTime now = java.time.ZonedDateTime.now(zone);
         long start = now.truncatedTo(java.time.temporal.ChronoUnit.HOURS)
                 .withHour(now.getHour() / 3 * 3).toInstant().toEpochMilli();
-        body.addView(biteTable(start, showAllFishOutlook, false), gap(4));
+        body.addView(biteTable(start, showAllFishOutlook, false, null), gap(4));
         String toggle = showAllFishOutlook ? "SHOW FEWER" : "SHOW ALL " + FishingAdvisor.SPECIES.length + " FISH";
         body.addView(actionLink(showAllFishOutlook ? R.drawable.ic_arrow_left : R.drawable.ic_list_check, toggle, BLUE, () -> {
             showAllFishOutlook = !showAllFishOutlook;
@@ -1215,11 +1263,15 @@ public final class DesignScreens {
         body.addView(text("Best indicative 0–5 score in each 3-hour block, from time of day and weather. Tap a fish to select it.", 11, MUTED, false), gap(10));
     }
 
-    /** Fish × 3-hour blocks from {@code start}: the selected fish first, then the best over the 24 h. */
-    private View biteTable(long start, boolean all, boolean pictures) {
+    /**
+     * Fish × 3-hour blocks from {@code start}: the selected fish first, then the best over the 24 h. With
+     * {@code only}, just those fish and the selected one.
+     */
+    private View biteTable(long start, boolean all, boolean pictures, Set<String> only) {
         final int blocks = 8, shortList = 8;
         final long blockMillis = 3 * 3_600_000L;
-        List<String> species = new ArrayList<>(Arrays.asList(FishingAdvisor.SPECIES));
+        List<String> species = new ArrayList<>();
+        for (String fish : FishingAdvisor.SPECIES) if (only == null || only.contains(fish) || fish.equals(s.species)) species.add(fish);
         Map<String, int[]> scores = new HashMap<>();
         Map<String, Integer> totals = new HashMap<>();
         WaterTemperature[] estimates = waterEstimates();
