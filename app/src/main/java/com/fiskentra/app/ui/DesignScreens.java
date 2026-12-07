@@ -184,10 +184,14 @@ public final class DesignScreens {
             }
             else if (!s.gps || !s.gpsEnabled || s.location == null) locationLabel = "Location needed";
         }
-        TextView location = text(locationLabel, 13, INK, false);
-        location.setGravity(Gravity.CENTER); location.setMaxLines(1);
-        location.setOnClickListener(v -> host.go("map"));
-        bar.addView(location, new LinearLayout.LayoutParams(0, -1, 1));
+        if (isWeatherRoute() && s.forecast != null) {
+            bar.addView(placeHeader(locationLabel), new LinearLayout.LayoutParams(0, -1, 1));
+        } else {
+            TextView location = text(locationLabel, 13, INK, false);
+            location.setGravity(Gravity.CENTER); location.setMaxLines(1);
+            location.setOnClickListener(v -> host.go("map"));
+            bar.addView(location, new LinearLayout.LayoutParams(0, -1, 1));
+        }
         View refresh = iconButton(R.drawable.ic_refresh, "Refresh weather", () -> host.command("refresh"));
         refresh.setEnabled(!s.forecastLoading);
         if (s.forecastLoading) refresh.setAlpha(0.45f);
@@ -220,6 +224,100 @@ public final class DesignScreens {
         LinearLayout body = col(); body.setPadding(dp(padding), dp(8), dp(padding), dp(12));
         scroll.addView(body); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); return body;
     }
+    private static final String PLACE_KEY = "place_key", PLACE_NAME = "place_name";
+    /** Key of the place lookup in progress, so a redraw does not start a second one. */
+    private String placeLookup;
+
+    /**
+     * Place name of the forecast location over the old label ("Current location"). The name comes from the
+     * phone's geocoder, is cached per 0.01° cell and is looked up once in the background when missing.
+     */
+    private View placeHeader(String label) {
+        LinearLayout box = col();
+        box.setGravity(Gravity.CENTER);
+        TextView name = text(label, 13, INK, false), detail = text("", 10, MUTED, false);
+        name.setGravity(Gravity.CENTER);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        detail.setGravity(Gravity.CENTER);
+        detail.setSingleLine(true);
+        detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        detail.setVisibility(View.GONE);
+        box.addView(name, new LinearLayout.LayoutParams(-1, -2));
+        box.addView(detail, new LinearLayout.LayoutParams(-1, -2));
+        box.setOnClickListener(v -> host.go("map"));
+        box.setContentDescription(label);
+        String key = String.format(Locale.US, "%.2f,%.2f", s.forecast.latitude, s.forecast.longitude);
+        android.content.SharedPreferences prefs = a.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE);
+        if (key.equals(prefs.getString(PLACE_KEY, ""))) {
+            showPlace(box, name, detail, prefs.getString(PLACE_NAME, ""), label);
+        } else if (!key.equals(placeLookup) && android.location.Geocoder.isPresent()) {
+            placeLookup = key;
+            lookUpPlace(s.forecast.latitude, s.forecast.longitude, place -> {
+                placeLookup = null;
+                if (place == null) return;
+                prefs.edit().putString(PLACE_KEY, key).putString(PLACE_NAME, place).apply();
+                if (box.isAttachedToWindow()) showPlace(box, name, detail, place, label);
+            });
+        }
+        return box;
+    }
+
+    /** {@code place} is "Name|Region" or "Name"; empty leaves the old label alone. */
+    private void showPlace(View box, TextView name, TextView detail, String place, String label) {
+        if (place.isEmpty()) return;
+        String[] parts = place.split("[|]", 2);
+        name.setText(parts[0]);
+        detail.setText(parts.length > 1 ? parts[1] + " · " + label : label);
+        detail.setVisibility(View.VISIBLE);
+        box.setContentDescription(parts[0] + ", " + detail.getText());
+    }
+
+    /** Reverse geocoding off the main thread; the callback runs on it with "Name|Region", "" or null on error. */
+    private void lookUpPlace(double latitude, double longitude, java.util.function.Consumer<String> done) {
+        android.location.Geocoder geocoder = new android.location.Geocoder(a, Locale.ENGLISH);
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            geocoder.getFromLocation(latitude, longitude, 1, new android.location.Geocoder.GeocodeListener() {
+                @Override public void onGeocode(List<android.location.Address> addresses) {
+                    String place = placeText(addresses);
+                    a.runOnUiThread(() -> done.accept(place));
+                }
+                @Override public void onError(String message) {
+                    a.runOnUiThread(() -> done.accept(null));
+                }
+            });
+            return;
+        }
+        new Thread(() -> {
+            String place;
+            try {
+                @SuppressWarnings("deprecation")
+                List<android.location.Address> addresses = geocoder.getFromLocation(latitude, longitude, 1);
+                place = placeText(addresses);
+            } catch (Exception failed) {
+                place = null;
+            }
+            String result = place;
+            a.runOnUiThread(() -> done.accept(result));
+        }, "place-name").start();
+    }
+
+    /** Town (or the nearest named area) and its region, e.g. "Gävle|Gävleborg County". */
+    private static String placeText(List<android.location.Address> addresses) {
+        if (addresses == null || addresses.isEmpty()) return "";
+        android.location.Address address = addresses.get(0);
+        String name = firstOf(address.getLocality(), address.getSubLocality(), address.getSubAdminArea(),
+                address.getAdminArea(), address.getFeatureName());
+        if (name.isEmpty()) return "";
+        String region = firstOf(address.getAdminArea(), address.getCountryName());
+        return region.isEmpty() || region.equals(name) ? name : name + "|" + region;
+    }
+
+    private static String firstOf(String... values) {
+        for (String value : values) if (value != null && !value.trim().isEmpty()) return value.trim().replace("|", " ");
+        return "";
+    }
+
     private boolean isWeatherRoute() {
         return route.equals("home") || route.equals("forecastDetail");
     }
