@@ -93,6 +93,8 @@ public final class DesignScreens {
     private int forecastHourRange;
     /** Forecast tab view (0 now, 1 bite summary, 2 charts) and the bite summary's day (0 today). */
     private int forecastView, summaryDay;
+    /** Day shown in the Now view's 3-hour grid: 0 for the next 24 h, then days from today. */
+    private int nowDay;
     private static final String[] FORECAST_VIEWS = {"Now", "Bite summary", "Charts"};
     private boolean showAllFishOutlook;
     private View fishFilterButton;
@@ -540,23 +542,67 @@ public final class DesignScreens {
         factors.addView(right, weight());
         body.addView(factors, gap(4));
 
-        section(body, "Next 24 hours", s.forecast == null ? "Not loaded" : "Every 3 hours · tap for details");
-        body.addView(threeHourGrid(time), gap(4));
+        addDayHours(body, time);
         LinearLayout connection=row();connection.addView(tinyStatus(R.drawable.ic_bluetooth,s.connected?"Flic connected":"Flic offline",BLUE),weight());connection.addView(tinyStatus(R.drawable.ic_map_pin,gps(),MUTED),weight());connection.addView(tinyStatus(R.drawable.ic_download,"Local capture",BLUE),weight());body.addView(connection,gap(3));
         section(body,"Next 5 days",forecastCaption());body.addView(dailyStrip(false),gap(5));
         if(s.forecast==null)body.addView(forecastLoadAction(false),gap(4));else body.addView(actionLink(R.drawable.ic_cloud_sun,"DETAILED FORECAST",BLUE,()->host.go("forecastDetail")),gap(4));
     }
 
-    /** Two rows of four cells, 3 hours apart, starting with the current hour. */
-    private View threeHourGrid(long time) {
+    /**
+     * The 3-hour grid with a day switch: the next 24 h from the current hour, or one of the next days
+     * from midnight. Past days are not shown here.
+     */
+    private void addDayHours(LinearLayout body, long time) {
+        java.time.ZoneId zone = weatherZone().toZoneId();
+        LocalDate today = LocalDate.now(zone);
+        long lastHour = s.forecast == null || s.forecast.hours.isEmpty() ? 0 : s.forecast.hours.get(s.forecast.hours.size() - 1).timeMillis;
+        int dayCount = 1;
+        while (dayCount < 5 && today.plusDays(dayCount).atStartOfDay(zone).toInstant().toEpochMilli() <= lastHour) dayCount++;
+        if (nowDay >= dayCount) nowDay = 0;
+        List<ForecastHour> slots = new ArrayList<>();
+        String title;
+        if (nowDay == 0) {
+            title = "Next 24 hours";
+            List<ForecastHour> hours = s.forecast == null ? Collections.emptyList() : s.forecast.upcomingHours(time);
+            for (int i = 0; i < 8; i++) slots.add(i * 3 < hours.size() ? hours.get(i * 3) : null);
+        } else {
+            long start = today.plusDays(nowDay).atStartOfDay(zone).toInstant().toEpochMilli();
+            title = weatherTime(start + 12 * 3_600_000L, "EEEE, MMM d");
+            // Hours by clock time from local midnight, so a daylight-saving change keeps 00, 03 ... 21.
+            for (int i = 0; i < 8; i++) {
+                long slot = today.plusDays(nowDay).atStartOfDay(zone).plusHours(i * 3L).toInstant().toEpochMilli();
+                slots.add(hourAt(slot));
+            }
+        }
+        section(body, title, s.forecast == null ? "Not loaded" : "Every 3 hours · tap for details");
+        if (dayCount > 1) {
+            LinearLayout days = row();
+            days.setGravity(Gravity.CENTER_VERTICAL);
+            for (int i = 0; i < dayCount; i++) {
+                final int index = i;
+                String label = i == 0 ? "24 h" : weatherTime(today.plusDays(i).atStartOfDay(zone).toInstant().toEpochMilli()
+                        + 12 * 3_600_000L, "EEE d");
+                View chip = chip(label, nowDay == i, () -> { nowDay = index; host.go("home"); });
+                chip.setSelected(nowDay == i);
+                chip.setContentDescription((i == 0 ? "Next 24 hours" : label) + (nowDay == i ? ", selected" : ""));
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(32), 1);
+                params.setMargins(i == 0 ? 0 : dp(2), 0, dp(2), 0);
+                days.addView(chip, params);
+            }
+            body.addView(days, gap(4));
+        }
+        body.addView(threeHourGrid(slots), gap(4));
+    }
+
+    /** Two rows of four cells; a null slot shows a dash. */
+    private View threeHourGrid(List<ForecastHour> slots) {
         LinearLayout grid = col();
-        List<ForecastHour> hours = s.forecast == null ? Collections.emptyList() : s.forecast.upcomingHours(time);
         List<BiteOutlook> outlooks = biteOutlooks();
         for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
             LinearLayout line = row();
             for (int column = 0; column < 4; column++) {
-                int offset = (rowIndex * 4 + column) * 3;
-                ForecastHour hour = offset < hours.size() ? hours.get(offset) : null;
+                int offset = rowIndex * 4 + column;
+                ForecastHour hour = offset < slots.size() ? slots.get(offset) : null;
                 int index = hour == null ? -1 : s.forecast.hours.indexOf(hour);
                 ForecastHour previous = index > 0 ? s.forecast.hours.get(index - 1) : null;
                 BiteOutlook bite = index < 0 || outlooks.isEmpty() ? null : outlooks.get(index);
