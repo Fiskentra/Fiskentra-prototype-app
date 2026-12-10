@@ -76,6 +76,21 @@ public final class PointStore {
                 appearance.getInt(type + "_color", 0), appearance.getInt(type + "_size", 18),
                 eventId, trip, false, 1, "UNLOCATED", 0, Double.NaN, "");
     }
+    /**
+     * Saves a point read from a GPX file. The event id is derived from its content, so importing
+     * the same file again does not duplicate it, and it never joins the trip in progress.
+     */
+    public SavedPoint importWaypoint(String eventId, double lat, double lon, long occurredAtUtc,
+            String type, String title, String note) {
+        if (!com.fiskentra.app.model.FieldNavigation.validCoordinate(lat, lon)) throw new IllegalArgumentException("Invalid coordinates");
+        // Returns null when this file entry was imported before, even if the point was later deleted.
+        if (ledger.findEvent(eventId) != null) return null;
+        long now = System.currentTimeMillis();
+        long time = occurredAtUtc > 0L && occurredAtUtc <= now ? occurredAtUtc : now;
+        SavedPoint point = ledger.insert(candidate(eventId, time, 0L, type, note).withLocation(lat, lon, time, Double.NaN, "gpx"));
+        if (point != null && title != null && !title.isEmpty() && point.title.isEmpty()) point = updateMetadata(point.id, title, point.type, point.note);
+        return point;
+    }
     public void delete(long id) { ledger.delete(id); }
     public SavedPoint updateWeather(long id, WeatherSnapshot weather) { return ledger.edit(id, p -> p.withWeather(weather)); }
     public SavedPoint updateCatchDetails(long id, CatchDetails details) { return ledger.edit(id, p -> p.withCatchDetails(details)); }

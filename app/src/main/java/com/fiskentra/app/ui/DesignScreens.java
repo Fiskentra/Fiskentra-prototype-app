@@ -117,7 +117,6 @@ public final class DesignScreens {
         route = "species".equals(screen) ? "home" : screen;
         switch (route) {
             case "map": return mapScreen(false, false);
-            case "mapTools": return mapScreen(true, false);
             case "offlineMaps": return offlineMaps();
             case "tripActive": return mapScreen(false, true);
             case "log": return journal();
@@ -1580,14 +1579,12 @@ public final class DesignScreens {
         body.addView(infoCard(R.drawable.ic_map_pin, "Selected spot", coords(), () -> host.go("map")), gap(7));
         body.addView(infoCard(R.drawable.ic_calendar, "Planned time", date(System.currentTimeMillis(), "EEE, MMM d, yyyy") + " · Start when ready", () -> soon("Scheduled trips")), gap(7));
         body.addView(infoCard(R.drawable.ic_route, "Route", "Choose on the map", () -> host.go("map")), gap(7));
-        body.addView(infoCard(R.drawable.ic_map, "Offline map", "Downloads not available yet", () -> host.go("mapTools")), gap(7));
         body.addView(infoCard(R.drawable.ic_cloud_sun, "Conditions guide", s.species, () -> host.go("forecastDetail")), gap(7));
         body.addView(infoCard(R.drawable.ic_list_check, "Gear checklist", "Review before leaving", () -> checklist()), gap(7));
         LinearLayout status = panel(5); status.addView(infoRow(R.drawable.ic_bluetooth, "Flic 2", s.connected ? "Connected" : "Not connected", () -> host.go("device")));
         status.addView(infoRow(R.drawable.ic_map_pin, "GPS & location", gps(), () -> host.command("permissions")));
         status.addView(infoRow(R.drawable.ic_cloud, a.getString(R.string.cloud_points_title), pointSyncStatus(), this::openPointSync));
         body.addView(status, gap(8));
-        body.addView(toggle(R.drawable.ic_volume, "Voice guidance", false, null), gap(5));
         body.addView(infoRow(R.drawable.ic_route, "Track recording", "Enabled during trip", null), gap(10));
         body.addView(button("START TRIP", R.drawable.ic_navigation, true, () -> host.command("startTrip")), gap(8));
         body.addView(button("CHANGE ROUTE", R.drawable.ic_route, false, () -> host.go("map")), gap(0)); return root;
@@ -1603,19 +1600,9 @@ public final class DesignScreens {
         View locate=iconButton(R.drawable.ic_current_location,"My location",()->host.command("recenter"));locate.setBackground(shape(BG,LINE,24));controls.addView(locate,gap(8));
         View north=iconButton(R.drawable.ic_compass,"North up",map::northUp);north.setBackground(shape(BG,LINE,24));controls.addView(north,gap(8));
         LinearLayout zoom=col();zoom.setBackground(shape(BG,LINE,24));zoom.addView(iconButton(R.drawable.ic_plus,"Zoom in",()->map.zoomBy(1)));zoom.addView(iconButton(R.drawable.ic_minus,"Zoom out",()->map.zoomBy(-1)));controls.addView(zoom,gap(8));
-        View layers=iconButton(R.drawable.ic_layers,"Map layers",()->host.go("mapTools"));layers.setBackground(shape(BG,LINE,24));controls.addView(layers);
+        View layers=iconButton(R.drawable.ic_layers,"Map layers",()->host.go("map"));layers.setBackground(shape(BG,LINE,24));controls.addView(layers);
         FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(dp(40),-2,Gravity.TOP|Gravity.END);cp.setMargins(0,dp(10),dp(8),0);field.addView(controls,cp);
-        if(tools){LinearLayout sheet=panel(10);section(sheet,"Map & layers","");
-            sheet.addView(toggle(R.drawable.ic_map,"Offline map",s.offlineComplete,()->host.go("offlineMaps")));
-            sheet.addView(toggle(R.drawable.ic_droplet,"Depth",false,null));
-            sheet.addView(toggle(R.drawable.ic_fish,"Fishing zones",false,null));
-            sheet.addView(toggle(R.drawable.ic_layers,"Satellite",MapTilerMapView.STYLE_HYBRID.equals(s.mapStyle),()->host.command("style:"+(MapTilerMapView.STYLE_HYBRID.equals(s.mapStyle)?MapTilerMapView.STYLE_OUTDOOR:MapTilerMapView.STYLE_HYBRID))));
-            sheet.addView(toggle(R.drawable.ic_map_pin,"My points",showPoints,()->{showPoints=!showPoints;map.setOverlayVisibility(showPoints,showTrack);}));
-            sheet.addView(toggle(R.drawable.ic_route,"Recorded track",showTrack,()->{showTrack=!showTrack;map.setOverlayVisibility(showPoints,showTrack);}));
-            section(sheet,"Tools","");LinearLayout tools1=row();tools1.addView(tool(R.drawable.ic_ruler,"Ruler",()->soon("Map ruler")),weight());tools1.addView(tool(R.drawable.ic_current_location,"Coordinates",()->message("Coordinates",coords())),weight());tools1.addView(tool(R.drawable.ic_upload,"Import GPX",()->soon("GPX import")),weight());sheet.addView(tools1,gap(5));
-            LinearLayout tools2=row();tools2.addView(tool(R.drawable.ic_download,"Export GPX",()->host.command("exportGpx")),weight());tools2.addView(tool(R.drawable.ic_map,"Offline maps",()->host.go("offlineMaps")),weight());tools2.addView(tool(R.drawable.ic_microphone,"Voice",()->soon("Voice navigation")),weight());sheet.addView(tools2,gap(8));
-            ScrollView scroll=new ScrollView(a);scroll.addView(sheet);LinearLayout dock=col();dock.setBackgroundColor(BG);dock.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));View done=button("DONE",0,true,()->host.go("map"));LinearLayout.LayoutParams doneLp=new LinearLayout.LayoutParams(-1,dp(44));doneLp.setMargins(dp(8),dp(4),dp(8),dp(6));dock.addView(done,doneLp);FrameLayout.LayoutParams sp=new FrameLayout.LayoutParams(-1,dp(410),Gravity.BOTTOM);field.addView(dock,sp);
-        }else if(active){LinearLayout actions=col();actions.setPadding(dp(8),dp(6),dp(8),dp(6));actions.addView(fieldButton("WAYPOINT","1 PRESS",R.drawable.ic_map_pin,AMBER,()->host.command("save:Waypoint")),gap(5));actions.addView(fieldButton("CATCH","2 PRESSES",R.drawable.ic_fish,LIME,()->host.command("save:Catch")),gap(5));actions.addView(fieldButton(s.paused?"RESUME TRACK":"PAUSE TRACK","HOLD",R.drawable.ic_route,PURPLE,()->host.command("toggleTrack")),gap(5));TextView background=text(s.paused?"● Track recording paused":"● Route recording continues with the screen locked",11,s.paused?AMBER:LIME,false);background.setGravity(Gravity.CENTER);actions.addView(background,gap(5));LinearLayout bottom=row();bottom.addView(tool(R.drawable.ic_player_pause,s.paused?"Resume":"Pause",()->host.command("toggleTrack")),weight());bottom.addView(tool(R.drawable.ic_alert_triangle,"SOS / Share",()->soon("SOS sharing")),weight());bottom.addView(tool(R.drawable.ic_player_stop,"Finish",()->host.command("finishTrip")),weight());actions.addView(bottom);root.addView(actions);
+        if(active){LinearLayout actions=col();actions.setPadding(dp(8),dp(6),dp(8),dp(6));actions.addView(fieldButton("WAYPOINT","1 PRESS",R.drawable.ic_map_pin,AMBER,()->host.command("save:Waypoint")),gap(5));actions.addView(fieldButton("CATCH","2 PRESSES",R.drawable.ic_fish,LIME,()->host.command("save:Catch")),gap(5));actions.addView(fieldButton(s.paused?"RESUME TRACK":"PAUSE TRACK","HOLD",R.drawable.ic_route,PURPLE,()->host.command("toggleTrack")),gap(5));TextView background=text(s.paused?"● Track recording paused":"● Route recording continues with the screen locked",11,s.paused?AMBER:LIME,false);background.setGravity(Gravity.CENTER);actions.addView(background,gap(5));LinearLayout bottom=row();bottom.addView(tool(R.drawable.ic_player_pause,s.paused?"Resume":"Pause",()->host.command("toggleTrack")),weight());bottom.addView(tool(R.drawable.ic_player_stop,"Finish",()->host.command("finishTrip")),weight());actions.addView(bottom);root.addView(actions);
         }else{LinearLayout destination=panel(8);LinearLayout detail=row();detail.addView(icon(R.drawable.ic_navigation,BLUE,32));LinearLayout label=col();label.setPadding(dp(8),0,0,0);label.addView(text(s.selected!=null?"Selected point":s.location!=null?"Your position":"Recent saved area · "+gps(),13,MUTED,false));label.addView(text(coords(),17,INK,false));detail.addView(label);destination.addView(detail,gap(8));destination.addView(button(s.active?"ACTIVE TRIP":"START TRIP",R.drawable.ic_navigation,true,()->host.go(s.active?"tripActive":"tripSetup")),gap(6));destination.addView(button("SAVE POINT",R.drawable.ic_map_pin,false,()->host.command("save:Waypoint")));root.addView(destination,gap(0));}
         return root;
     }
