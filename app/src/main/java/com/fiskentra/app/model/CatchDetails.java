@@ -15,9 +15,20 @@ public final class CatchDetails {
     public final String notes;
     public final boolean released;
     public final String localPhotoPath;
+    /** Water depth where the fish was caught, in metres; 0 when not recorded. */
+    public final double depthM;
+    /** Rod, line, rig or method used; empty when not recorded. */
+    public final String tackle;
 
     public CatchDetails(String species, double lengthCm, double weightKg, String lure,
             String notes, boolean released, String localPhotoPath) {
+        this(species, lengthCm, weightKg, lure, notes, released, localPhotoPath, 0d, "");
+    }
+
+    public CatchDetails(String species, double lengthCm, double weightKg, String lure,
+            String notes, boolean released, String localPhotoPath, double depthM, String tackle) {
+        this.depthM = Double.isFinite(depthM) ? Math.max(0d, depthM) : 0d;
+        this.tackle = clean(tackle);
         this.species = clean(species);
         this.lengthCm = Math.max(0d, lengthCm);
         this.weightKg = Math.max(0d, weightKg);
@@ -28,7 +39,7 @@ public final class CatchDetails {
     }
 
     public CatchDetails withLocalPhotoPath(String path) {
-        return new CatchDetails(species, lengthCm, weightKg, lure, notes, released, path);
+        return new CatchDetails(species, lengthCm, weightKg, lure, notes, released, path, depthM, tackle);
     }
 
     public JSONObject toJson() throws Exception {
@@ -46,6 +57,8 @@ public final class CatchDetails {
         value.put("lure", lure);
         value.put("notes", notes);
         value.put("released", released);
+        if (depthM > 0d) value.put("depth_m", depthM);
+        if (!tackle.isEmpty()) value.put("tackle", tackle);
         return value;
     }
 
@@ -58,7 +71,9 @@ public final class CatchDetails {
                 value.optString("lure", ""),
                 value.optString("notes", ""),
                 value.optBoolean("released", false),
-                value.optString("local_photo_path", ""));
+                value.optString("local_photo_path", ""),
+                value.optDouble("depth_m", 0d),
+                value.optString("tackle", ""));
     }
 
     public String summary() {
@@ -73,6 +88,8 @@ public final class CatchDetails {
     public String secondarySummary() {
         List<String> parts = new ArrayList<>();
         if (!lure.isEmpty()) parts.add("Lure: " + lure);
+        if (!tackle.isEmpty()) parts.add("Tackle: " + tackle);
+        if (depthM > 0d) parts.add(String.format(Locale.getDefault(), "Depth %.1f m", depthM));
         if (!notes.isEmpty()) parts.add(notes);
         return join(parts, " · ");
     }

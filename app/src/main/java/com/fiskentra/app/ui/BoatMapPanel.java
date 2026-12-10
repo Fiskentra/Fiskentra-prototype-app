@@ -152,7 +152,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         }
         map = new MapTilerMapView(activity, baseStyle, null);
         stage.addView(map, new FrameLayout.LayoutParams(-1, -1));
-        map.setDirectGuidance(true);
+        map.setDirectGuidance(true);map.setRangeRing(prefs.getBoolean("range_ring",false),imperial);
         hazardDialogs = new MapHazardDialogs(activity, map, actions::hazardsChanged);
 
         searchBar=row();searchBar.setMinimumHeight(dp(52));searchBar.setPadding(dp(14),dp(2),dp(2),dp(2));
@@ -334,7 +334,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     public MapTilerMapView map() { return map; }
     public void update(Location current, String signalText) {
         if(disposed)return;lastPosition=current;
-        imperial=new UserPreferences(activity).usesImperialUnits();
+        imperial=new UserPreferences(activity).usesImperialUnits();map.setRangeRing(prefs.getBoolean("range_ring",false),imperial);
         lastSignals = signalText;
         location = FiskentraLocationManager.isFresh(current) ? current : null;
         boolean connected = signalText.contains("Flic · connected");
@@ -974,10 +974,16 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         tools.setVisibility(sheet==null?VISIBLE:GONE);map.setControlInsets(safeTop,bottom+dp(8));
     }
     private void mapTools(){
-        new AlertDialog.Builder(activity).setTitle("Map tools").setItems(new String[]{"Point filters","Trip & recording","Trip details","Map workspace","Import GPX","Imported routes","Connections & GPS","Offline maps","Layer options & sources"},(d,w)->{
+        new AlertDialog.Builder(activity).setTitle("Map tools").setItems(new String[]{"Point filters","Trip & recording","Trip details","Map workspace","Import GPX","Imported routes",rangeRingLabel(),"Connections & GPS","Offline maps","Layer options & sources"},(d,w)->{
             if(w==0)filters();else if(w==1)trips();else if(w==2){mode=tracks.isActive()?"Track":"Trip";renderPanel();if(card.getParent() instanceof ViewGroup)((ViewGroup)card.getParent()).removeView(card);showOverlay("TRIP",card);}
-            else if(w==3)modeMenu();else if(w==4)actions.importGpx();else if(w==5)importedRoutes();else if(w==6)signalDetails();else if(w==7)offline();else layerOptions();
+            else if(w==3)modeMenu();else if(w==4)actions.importGpx();else if(w==5)importedRoutes();else if(w==6)rangeRingMenu();else if(w==7)signalDetails();else if(w==8)offline();else layerOptions();
         }).show();
+    }
+    private String rangeRingLabel(){return prefs.getBoolean("range_ring",false)?"Distance ring: on":"Distance ring: off";}
+    /** Scale ring around the live position; its distance follows the zoom. */
+    private void rangeRingMenu(){
+        boolean on=!prefs.getBoolean("range_ring",false);prefs.edit().putBoolean("range_ring",on).apply();map.setRangeRing(on,imperial);
+        Toast.makeText(activity,!on?"Distance ring off":lastPosition==null?"Distance ring on · appears when GPS finds your position":"Distance ring on · zoom to change the distance",Toast.LENGTH_SHORT).show();
     }
     /** Reloads the imported GPX reference lines; pass a route to frame it once it is drawn. */
     public void refreshImportedRoutes(long frameRouteId){
