@@ -33,9 +33,6 @@ public final class BacktrackMapController implements AutoCloseable {
         void stopped();
         void preview(BacktrackRoute.Point point);
         void overview(BacktrackRoute route);
-        void speak(String message);
-        boolean voiceEnabled();
-        void toggleVoice();
     }
     public final LinearLayout panel;
     private final Activity activity;
@@ -44,15 +41,13 @@ public final class BacktrackMapController implements AutoCloseable {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final TextView title, remaining, detail;
-    private final Button voice, next, showNext;
+    private final Button next, showNext;
     private volatile int generation;
     private volatile boolean closed, active;
     private BacktrackProgress engine; // accessed only on worker
     private volatile BacktrackProgress.Fix current;
     private BacktrackRoute displayedRoute;
     private BacktrackProgress.Snapshot displayed;
-    private BacktrackProgress.Status announced;
-    private long lastAnnouncement;
     private AlertDialog dialog;
     public BacktrackMapController(Activity activity, Actions actions) {
         this.activity = activity; this.actions = actions; store = new BacktrackStore(activity);
@@ -67,7 +62,7 @@ public final class BacktrackMapController implements AutoCloseable {
             }
         }; panel.setOrientation(LinearLayout.VERTICAL); panel.setPadding(dp(14), dp(10), dp(14), dp(10)); panel.setBackground(surface()); panel.setVisibility(View.GONE);
         LinearLayout heading = row(); title = text("", 18); title.setTypeface(Typeface.DEFAULT_BOLD); heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        voice = button(R.string.backtrack_voice_off, () -> { actions.toggleVoice(); renderVoice(); if (actions.voiceEnabled() && displayed != null) actions.speak(statusLabel(displayed.status)); }); heading.addView(voice); panel.addView(heading);
+        panel.addView(heading);
         remaining = text("", 23); remaining.setTypeface(Typeface.DEFAULT_BOLD); panel.addView(remaining);
         detail = text("", 13); detail.setTextColor(0xffb7c9e6); panel.addView(detail);
         next = button(R.string.backtrack_continue, this::continueGap); panel.addView(next, new LinearLayout.LayoutParams(-1, -2));
@@ -142,8 +137,7 @@ public final class BacktrackMapController implements AutoCloseable {
         });
     }
     private void activate(BacktrackRoute route, BacktrackProgress.Snapshot state, boolean announce) {
-        active = true; displayedRoute = route; displayed = state; announced = state.status; actions.started(route); render(route, state);
-        if (announce && actions.voiceEnabled()) { actions.speak(activity.getString(R.string.backtrack_title)); announced = state.status; lastAnnouncement = SystemClock.elapsedRealtime(); }
+        active = true; displayedRoute = route; displayed = state; actions.started(route); render(route, state);
     }
     public void update(Location location) {
         BacktrackProgress.Fix fix = location == null ? null : new BacktrackProgress.Fix(location.getLatitude(), location.getLongitude(), location.hasAccuracy() ? location.getAccuracy() : Double.NaN, location.getElapsedRealtimeNanos() / 1_000_000, FiskentraLocationManager.isFresh(location));
@@ -177,14 +171,8 @@ public final class BacktrackMapController implements AutoCloseable {
         detail.setText(secondary); next.setVisibility(state.status == BacktrackProgress.Status.TRACK_GAP ? View.VISIBLE : View.GONE);
         showNext.setVisibility(state.status == BacktrackProgress.Status.TRACK_GAP ? View.VISIBLE : View.GONE);
         if (state.status == BacktrackProgress.Status.TRACK_GAP) detail.setText(activity.getString(R.string.backtrack_gap_message));
-        renderVoice(); actions.changed(route, state, label, secondary);
-        long now = SystemClock.elapsedRealtime();
-        if (actions.voiceEnabled() && state.status != announced && (announced == null || now - lastAnnouncement >= 20000 || state.status == BacktrackProgress.Status.ARRIVED || state.status == BacktrackProgress.Status.TRACK_GAP)) {
-            if (state.status != BacktrackProgress.Status.APPROACH && state.status != BacktrackProgress.Status.CHOOSE_SEGMENT) actions.speak(label);
-            announced = state.status; lastAnnouncement = now;
-        }
+        actions.changed(route, state, label, secondary);
     }
-    private void renderVoice() { voice.setText(actions.voiceEnabled() ? R.string.backtrack_voice_on : R.string.backtrack_voice_off); }
     private String statusLabel(BacktrackProgress.Status state) {
         switch (state) {
             case CHOOSE_SEGMENT: case GPS_PAUSED: return activity.getString(R.string.backtrack_gps);

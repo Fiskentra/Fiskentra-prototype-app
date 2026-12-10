@@ -50,7 +50,6 @@
     <string name="map_filter_no_trip">No active trip. Choose All points to see your history.</string>
     <string name="map_filter_hidden">Selected point hidden by filters</string>
     <string name="map_filter_bad_dates">Choose an end date on or after the start date</string>
-    <string name="map_layers_filter">Filters and visible points</string>
     <string name="map_visible_points">Visible points</string>
     <plurals name="map_visible_count">
         <item quantity="one">%1$d on map · %2$d point without location</item>
@@ -68,8 +67,6 @@
     <string name="map_gps_permission">Location permission required</string>
     <string name="map_gps_disabled">Location is turned off</string>
     <string name="map_gps_unknown">GPS accuracy unavailable</string>
-    <string name="map_offline_choose">Move the map, then use this center</string>
-    <string name="map_use_center">Use map center</string>
     <string name="map_target_deleted">Navigation stopped: destination was deleted</string>
     <string name="map_retry_sync">Retry sync</string>
     <string name="map_return">Return along track</string>

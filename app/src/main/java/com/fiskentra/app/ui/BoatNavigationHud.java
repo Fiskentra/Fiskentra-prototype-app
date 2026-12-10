@@ -18,7 +18,6 @@ import com.fiskentra.app.R;
 final class BoatNavigationHud {
     interface Actions {
         void destination();
-        void voice();
         void options();
         void stop();
     }
@@ -57,11 +56,11 @@ final class BoatNavigationHud {
         turnPanel.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
         turnPanel.setOnClickListener(v -> actions.options());
 
-        profile(false, false);
+        profile(false);
         status("Boat guidance");
     }
 
-    void profile(boolean hasDestination, boolean voice) {
+    void profile(boolean hasDestination) {
         this.hasDestination = hasDestination;
         renderSummary();
     }

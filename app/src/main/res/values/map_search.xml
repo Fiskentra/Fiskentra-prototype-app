@@ -1,8 +1,6 @@
 <resources>
     <string name="map_search_title">Search destination</string>
     <string name="map_search_address_hint">Address, city or place</string>
-    <string name="map_search_drive">Start driving</string>
-    <string name="map_search_walk">Start walking</string>
     <string name="map_search_hint">Name, type or note</string>
     <string name="map_search_my_points">My points</string>
     <string name="map_search_places">Places</string>
@@ -73,8 +71,6 @@
     <string name="backtrack_finished_manually">Guidance finished manually</string>
     <string name="backtrack_finish_message">Finish this guidance without confirming arrival by GPS?</string>
     <string name="backtrack_cancel">Cancel</string>
-    <string name="backtrack_voice_on">Voice on</string>
-    <string name="backtrack_voice_off">Voice off</string>
     <string name="backtrack_next_section">Show next recorded section</string>
     <string name="map_basemap_retry">Retry basemap</string>
     <string name="map_basemap_loading">Loading %1$s map…</string>

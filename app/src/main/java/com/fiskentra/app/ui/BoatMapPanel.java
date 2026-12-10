@@ -15,7 +15,6 @@ import com.fiskentra.app.model.HazardPolygonGeometry;
 import com.fiskentra.app.model.MapHazard;
 import com.fiskentra.app.model.SavedPoint;
 import com.fiskentra.app.model.FieldNavigation;
-import com.fiskentra.app.navigation.NavigationVoice;
 import com.fiskentra.app.R;
 import com.fiskentra.app.model.MapFilterPolicy;
 import com.fiskentra.app.model.MapCameraPolicy;
@@ -102,8 +101,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private final ImageView bluetoothIcon;
     private String mode;
     private final BoatNavigationHud hud;
-    private final NavigationVoice voice;
-    private boolean voiceEnabled;
     private final SensorManager sensors;
     private final Sensor rotation;
     private Location location;
@@ -135,7 +132,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         points = new PointStore(activity); tracks = new TrackStore(activity);
         prefs = activity.getSharedPreferences("field_map", 0);
         // Previously selected walking/driving destinations resume with offline boat guidance.
-        // Road routing code is retained elsewhere for a later release, with no active entrypoint.
         prefs.edit().putString("route_profile", "direct").apply();
         layers = new boolean[LAYER_KEYS.length];for(int i=0;i<layers.length;i++)layers[i]=prefs.getBoolean(LAYER_KEYS[i],i<=3); // Wind (index 3) is on by default
         depthOpacity=Math.max(.2f,Math.min(1f,prefs.getFloat("depth_opacity",.60f)));heatOpacity=Math.max(.2f,Math.min(1f,prefs.getFloat("heat_opacity",.70f)));
@@ -231,13 +227,10 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         windHud.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());
         hud=new BoatNavigationHud(activity,new BoatNavigationHud.Actions(){
             public void destination(){showDestination();}
-            public void voice(){toggleVoice();}
             public void options(){routeOptions();}
             public void stop(){if(backtrack!=null&&backtrack.active())backtrack.stop();else navigate(null);}
         });
-        voiceEnabled=prefs.getBoolean("navigation_voice",false);
-        voice=new NavigationVoice(activity,()->{voiceEnabled=false;prefs.edit().putBoolean("navigation_voice",false).apply();hud.profile(destination!=null,false);toast("English voice unavailable. Check Android text-to-speech settings.");});
-        voice.setEnabled(voiceEnabled);guidance=hud.turnPanel;navigation=text("Choose a destination",14);
+        guidance=hud.turnPanel;navigation=text("Choose a destination",14);
         LayoutParams guidanceLp=new LayoutParams(-1,-2);guidanceLp.topMargin=dp(4);information.addView(guidance,guidanceLp);
 
         lower=new LinearLayout(activity);lower.setOrientation(HORIZONTAL);lower.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);lower.setPadding(dp(14),0,dp(14),dp(12));
@@ -274,12 +267,9 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         backtrack=new BacktrackMapController(activity,new BacktrackMapController.Actions(){
             public void started(com.fiskentra.app.model.BacktrackRoute route){navigate(null);mode="Track";map.setBacktrackRoute(route);renderPanel();}
             public void changed(com.fiskentra.app.model.BacktrackRoute route,com.fiskentra.app.model.BacktrackProgress.Snapshot snapshot,String title,String detail){backtrackTitle=title;backtrackDetail=detail.equals(title)?"":detail.startsWith(title+" ")?detail.substring(title.length()).trim():detail;compass.setTarget(snapshot.bearing);updateNavigation();updateMapInsets();}
-            public void stopped(){map.setBacktrack(null);voice.pause();renderPanel();updateNavigation();}
+            public void stopped(){map.setBacktrack(null);renderPanel();updateNavigation();}
             public void preview(com.fiskentra.app.model.BacktrackRoute.Point p){map.lookAt(p.latitude,p.longitude);}
             public void overview(com.fiskentra.app.model.BacktrackRoute route){map.showBacktrackRoute(route);}
-            public void speak(String message){voice.announce(message);}
-            public boolean voiceEnabled(){return voiceEnabled;}
-            public void toggleVoice(){BoatMapPanel.this.toggleVoice();}
         });
         backtrackDock=new LinearLayout(activity);backtrackDock.setOrientation(VERTICAL);backtrackDock.setPadding(dp(14),0,dp(14),dp(12));backtrackDock.addView(backtrack.panel,new LayoutParams(-1,-2));backtrackDock.setVisibility(GONE);
         stage.addView(backtrackDock,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
@@ -598,7 +588,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         if(point!=null&&backtrack!=null&&backtrack.active()){
             new AlertDialog.Builder(activity).setTitle(R.string.backtrack_replace_title).setMessage(R.string.map_replace_backtrack).setNegativeButton(R.string.map_cancel,null).setPositiveButton(R.string.map_navigate,(d,w)->{backtrack.stop();navigate(point);}).show();return;
         }
-        voice.reset();
         map.setDirectGuidance(true);
         destination = point; arrived = false;nearDestination=false;arrivalPolicy.reset();map.setDestination(point);
         SharedPreferences.Editor edit = prefs.edit().putString("route_profile","direct");
@@ -619,12 +608,11 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         }
         if(destination==null){search();return;}
         new AlertDialog.Builder(activity).setTitle("Boat guidance")
-                .setItems(new String[]{"Guidance overview","Show destination","Change destination",voiceEnabled?"Mute voice guidance":"Enable voice guidance","Stop guidance","Guidance information"},(d,w)->{
+                .setItems(new String[]{"Guidance overview","Show destination","Change destination","Stop guidance","Guidance information"},(d,w)->{
                     if(w==0)map.showRoute();
                     else if(w==1)showDestination();
                     else if(w==2)search();
-                    else if(w==3)toggleVoice();
-                    else if(w==4)navigate(null);
+                    else if(w==3)navigate(null);
                     else new AlertDialog.Builder(activity).setTitle("Boat guidance").setMessage("Offline GPS distance and bearing to your selected point. The line shows the direction; it does not calculate a navigable water route. Return along a recorded track is available from Trip tools.").setPositiveButton("Close",null).show();
                 }).show();
     }
@@ -636,7 +624,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         }
         boolean ready=guidanceReady();
         updateNavigationState(ready);
-        hud.profile(destination!=null,voiceEnabled);
+        hud.profile(destination!=null);
         hud.status(navigation.getText().toString());
         if(destination!=null&&ready){
             double meters=FieldNavigation.distance(location.getLatitude(),location.getLongitude(),destination.latitude,destination.longitude);
@@ -645,7 +633,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         }else hud.summary(destination==null?"":guidanceWaitMessage(),destination==null?"":destination.title);
         updateMapInsets();
     }
-    private void toggleVoice() { voiceEnabled=!voiceEnabled;prefs.edit().putBoolean("navigation_voice",voiceEnabled).apply();voice.setEnabled(voiceEnabled);updateNavigation(); }
     private void updateNavigationState(boolean ready) {
         nearDestination=false;
         map.setNavigating(destination!=null);compass.setVisibility(VISIBLE);guidance.setVisibility(destination!=null&&sheet==null?VISIBLE:GONE);
@@ -655,7 +642,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         double meters=FieldNavigation.distance(location.getLatitude(),location.getLongitude(),destination.latitude,destination.longitude);
         double bearing=(FieldNavigation.bearing(location.getLatitude(),location.getLongitude(),destination.latitude,destination.longitude)+360)%360;
         nearDestination=arrivalPolicy.update(meters,location.hasAccuracy()?location.getAccuracy():Double.NaN);
-        if(nearDestination&&!arrived){toast("Destination reached");voice.announce("You have reached the destination area");arrived=true;}
+        if(nearDestination&&!arrived){toast("Destination reached");arrived=true;}
         String direction=!nearDestination&&Double.isFinite(heading)?" - turn "+Math.round(FieldNavigation.turn(bearing,heading))+"\u00b0":"";
         setTextIfChanged(navigation,(nearDestination?"Destination reached":BoatArrivalPolicy.distanceLabel(meters,imperial)+" to destination")+"\n"+name+direction);compass.setTarget(nearDestination?Double.NaN:bearing);
     }
@@ -789,12 +776,11 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
             }).show();
     }
     public void resumeSensors() {
-        voice.setActive(true);
         if(!listening)invalidateHeading();
         if (!listening && rotation != null) listening = sensors.registerListener(this, rotation, SensorManager.SENSOR_DELAY_UI);
         if (rotation == null) compass.setHeading(Double.NaN);
     }
-    public void pauseSensors() { sensors.unregisterListener(this); listening = false; voice.setActive(false); invalidateHeading(); }
+    public void pauseSensors() { sensors.unregisterListener(this); listening = false; invalidateHeading(); }
     private void invalidateHeading(){ui.removeCallbacks(headingExpired);heading=Double.NaN;compass.setHeading(heading);map.setHeading(heading);if(!disposed)updateNavigation();}
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -825,7 +811,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
             backtrack.close();
         }
         pauseSensors();
-        voice.close();
         super.onDetachedFromWindow();
     }
     @Override public void onSensorChanged(SensorEvent event) {
