@@ -41,6 +41,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         void requestLocation();
         void toggleTrip(); void history(); void offline(); void export(); void navigationChanged(); void forecast();
         default void hazardsChanged() {}
+        default void importGpx() {}
     }
     private final Activity activity;
     private final Actions actions;
@@ -973,10 +974,41 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         tools.setVisibility(sheet==null?VISIBLE:GONE);map.setControlInsets(safeTop,bottom+dp(8));
     }
     private void mapTools(){
-        new AlertDialog.Builder(activity).setTitle("Map tools").setItems(new String[]{"Point filters","Trip & recording","Trip details","Map workspace","Connections & GPS","Offline maps","Layer options & sources"},(d,w)->{
+        new AlertDialog.Builder(activity).setTitle("Map tools").setItems(new String[]{"Point filters","Trip & recording","Trip details","Map workspace","Import GPX","Imported routes","Connections & GPS","Offline maps","Layer options & sources"},(d,w)->{
             if(w==0)filters();else if(w==1)trips();else if(w==2){mode=tracks.isActive()?"Track":"Trip";renderPanel();if(card.getParent() instanceof ViewGroup)((ViewGroup)card.getParent()).removeView(card);showOverlay("TRIP",card);}
-            else if(w==3)modeMenu();else if(w==4)signalDetails();else if(w==5)offline();else layerOptions();
+            else if(w==3)modeMenu();else if(w==4)actions.importGpx();else if(w==5)importedRoutes();else if(w==6)signalDetails();else if(w==7)offline();else layerOptions();
         }).show();
+    }
+    /** Reloads the imported GPX reference lines; pass a route to frame it once it is drawn. */
+    public void refreshImportedRoutes(long frameRouteId){
+        dataWorker.execute(()->{
+            List<com.fiskentra.app.data.ImportedRouteStore.Route> routes=new com.fiskentra.app.data.ImportedRouteStore(activity).all();
+            List<List<double[]>> segments=new ArrayList<>();List<double[]> frame=new ArrayList<>();
+            for(com.fiskentra.app.data.ImportedRouteStore.Route route:routes){segments.addAll(route.segments);if(route.id==frameRouteId)for(List<double[]> s:route.segments)frame.addAll(s);}
+            ui.post(()->{if(disposed)return;map.setImportedRoutes(segments);if(frame.size()>=2)map.showTrack(frame);});
+        });
+    }
+    private void importedRoutes(){
+        dataWorker.execute(()->{
+            List<com.fiskentra.app.data.ImportedRouteStore.Route> routes=new com.fiskentra.app.data.ImportedRouteStore(activity).all();
+            ui.post(()->{
+                if(disposed)return;
+                if(routes.isEmpty()){new AlertDialog.Builder(activity).setTitle("Imported routes").setMessage("No imported routes yet. Use Import GPX to add tracks or routes from a GPX file.").setPositiveButton("Import GPX",(d,w)->actions.importGpx()).setNegativeButton("Close",null).show();return;}
+                String[] labels=new String[routes.size()];
+                for(int i=0;i<routes.size();i++){com.fiskentra.app.data.ImportedRouteStore.Route r=routes.get(i);labels[i]=r.name+" · "+r.pointCount()+" points";}
+                new AlertDialog.Builder(activity).setTitle("Imported routes").setItems(labels,(d,w)->routeMenu(routes.get(w)))
+                        .setNegativeButton("Close",null).setNeutralButton("Delete all",(d,w)->new AlertDialog.Builder(activity).setTitle("Delete all imported routes?")
+                                .setMessage("The lines are removed from the map. Your GPX files and saved points stay unchanged.")
+                                .setPositiveButton("Delete",(x,y)->dataWorker.execute(()->{new com.fiskentra.app.data.ImportedRouteStore(activity).clear();ui.post(()->{if(!disposed)refreshImportedRoutes(0);});}))
+                                .setNegativeButton("Cancel",null).show()).show();
+            });
+        });
+    }
+    private void routeMenu(com.fiskentra.app.data.ImportedRouteStore.Route route){
+        new AlertDialog.Builder(activity).setTitle(route.name).setItems(new String[]{"Show on map","Delete route"},(d,w)->{
+            if(w==0){List<double[]> all=new ArrayList<>();for(List<double[]> s:route.segments)all.addAll(s);map.showTrack(all);}
+            else dataWorker.execute(()->{new com.fiskentra.app.data.ImportedRouteStore(activity).delete(route.id);ui.post(()->{if(!disposed)refreshImportedRoutes(0);});});
+        }).setNegativeButton("Close",null).show();
     }
     private void filters(){MapFilterPanel body=new MapFilterPanel(activity,filter,allPoints,currentTrip,new FishingDayStore(activity).all(),new MapFilterPanel.Actions(){public void apply(MapFilterPolicy value){applyFilter(value);}public void list(){visiblePoints();}});showOverlay("FILTERS",body);}
     private void applyFilter(MapFilterPolicy value){filter=value;if(debugFixture==null)prefs.edit().putString("filter_scope",value.scope).putString("filter_trip",value.tripId).putLong("filter_from",value.fromUtc).putLong("filter_to",value.toUtc).putStringSet("filter_types",value.types).putBoolean("filter_favorite",value.favorite).apply();closeOverlay();update(lastPosition,lastSignals);}

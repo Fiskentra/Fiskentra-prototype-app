@@ -87,6 +87,7 @@ public final class MainActivity extends ComponentActivity implements
     private static final int REQUEST_CREATE_GPX = 1003;
     private static final int REQUEST_HAZARD_PERMISSIONS = 1004;
     private static final int REQUEST_WEATHER_LOCATION = 1005;
+    private static final int REQUEST_IMPORT_GPX = 1006;
     private static final int BG = Color.rgb(0, 21, 34);
     private static final int SURFACE = Color.rgb(6, 27, 43);
     private static final int SURFACE_2 = Color.rgb(10, 34, 53);
@@ -213,7 +214,9 @@ public final class MainActivity extends ComponentActivity implements
             @Override public void export() { exportGpx(); }
             @Override public void navigationChanged() { ensureBackgroundService(); stopBackgroundServiceIfIdle(); }
             @Override public void hazardsChanged() { updateHazardMonitoring(); }
+            @Override public void importGpx() { chooseGpxFile(); }
         });
+        fieldPanel.refreshImportedRoutes(0L);
         activeMapView = fieldPanel.map();
         if(BuildConfig.DEBUG&&!"off".equals(debugMapDataset))fieldPanel.setDebugDataset(debugMapDataset);
         updateField();
@@ -475,8 +478,8 @@ public final class MainActivity extends ComponentActivity implements
         if ("map".equals(screen) && fieldPanel != null && fieldPanel.handleBack()) return;
         switch(screen){
             case "home":if (Build.VERSION.SDK_INT >= 31 && isTaskRoot()) moveTaskToBack(true); else finish();break;
-            case "mapTools":case "tripActive":render("map");break;
-            case "offlineMaps":render("mapTools");break;
+            case "tripActive":render("map");break;
+            case "offlineMaps":render("device");break;
             case "pointEdit":case "catchEdit":render("saved");break;
             case "tripSummary":render("log");break;
             case "profile":if(!authManager.isSignedIn()&&!"landing".equals(authFormMode)){openAuthForm("landing");break;}
@@ -563,6 +566,8 @@ public final class MainActivity extends ComponentActivity implements
     }
 
     private void render(String next) {
+        // The old design map tools sheet duplicated the live map; its entry points open the map itself.
+        if ("mapTools".equals(next)) next = "map";
         boolean openFishPicker = "species".equals(next);
         if (openFishPicker) next = "home";
         if (next.equals(screen) && design.isFishPickerShowing()) {
@@ -1715,6 +1720,10 @@ public final class MainActivity extends ComponentActivity implements
             writeGpx(data.getData(), document);
             return;
         }
+        if (requestCode == REQUEST_IMPORT_GPX) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) importGpx(data.getData());
+            return;
+        }
         if (requestCode != REQUEST_CATCH_PHOTO) return;
         long pointId = pendingCatchPhotoPointId;
         pendingCatchPhotoPointId = -1L;
@@ -1766,6 +1775,82 @@ public final class MainActivity extends ComponentActivity implements
             pendingGpxDocument = null;
             Toast.makeText(this, "No file app is available for GPX export", Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void chooseGpxFile() {
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        picker.addCategory(Intent.CATEGORY_OPENABLE);
+        // Many file apps report GPX as octet-stream or XML, so the content is checked after picking.
+        picker.setType("*/*");
+        picker.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/gpx+xml", "application/gpx", "application/xml", "text/xml", "application/octet-stream"});
+        try {
+            startActivityForResult(picker, REQUEST_IMPORT_GPX);
+        } catch (RuntimeException error) {
+            Toast.makeText(this, "No file app is available for GPX import", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void importGpx(Uri source) {
+        Toast.makeText(this, "Importing GPX…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String message;
+            long frame = 0L;
+            List<SavedPoint> imported = new ArrayList<>();
+            try (java.io.InputStream input = getContentResolver().openInputStream(source)) {
+                if (input == null) throw new IllegalArgumentException("The file could not be opened");
+                java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+                byte[] chunk = new byte[16384];
+                for (int read; (read = input.read(chunk)) != -1; ) {
+                    buffer.write(chunk, 0, read);
+                    if (buffer.size() > com.fiskentra.app.export.GpxImporter.MAX_BYTES) throw new IllegalArgumentException("The file is larger than 10 MB");
+                }
+                byte[] bytes = buffer.toByteArray();
+                com.fiskentra.app.export.GpxImporter.Result result = com.fiskentra.app.export.GpxImporter.parse(bytes);
+                if (result.isEmpty()) throw new IllegalArgumentException("The file has no waypoints, tracks or routes");
+                String digest = sha256(bytes);
+                int added = 0;
+                for (int i = 0; i < result.waypoints.size(); i++) {
+                    com.fiskentra.app.export.GpxImporter.Waypoint w = result.waypoints.get(i);
+                    String note = w.description.isEmpty() ? "Imported from GPX" : w.description;
+                    SavedPoint saved = pointStore.importWaypoint("gpx:" + digest + ":" + i, w.latitude, w.longitude, w.timestamp, w.type, w.name, note);
+                    if (saved != null) { added++; imported.add(saved); }
+                }
+                int routes = 0;
+                if (!result.lines.isEmpty()) {
+                    List<String> names = new ArrayList<>(), keys = new ArrayList<>();
+                    List<List<List<double[]>>> lines = new ArrayList<>();
+                    for (int i = 0; i < result.lines.size(); i++) {
+                        com.fiskentra.app.export.GpxImporter.Line line = result.lines.get(i);
+                        names.add(line.name); keys.add("gpx:" + digest + ":line:" + i); lines.add(line.segments);
+                    }
+                    com.fiskentra.app.data.ImportedRouteStore store = new com.fiskentra.app.data.ImportedRouteStore(this);
+                    routes = store.add(names, keys, lines);
+                    for (com.fiskentra.app.data.ImportedRouteStore.Route route : store.all()) if (keys.get(0).equals(route.sourceKey)) frame = route.id;
+                }
+                int repeated = result.waypoints.size() - added + result.lines.size() - routes;
+                message = "Imported " + added + (added == 1 ? " point" : " points") + " and " + routes + (routes == 1 ? " route" : " routes")
+                        + (repeated > 0 ? " · " + repeated + " already imported" : "")
+                        + (result.skipped > 0 ? " · " + result.skipped + " invalid or over the limit skipped" : "");
+            } catch (IllegalArgumentException invalid) {
+                message = "GPX not imported: " + invalid.getMessage();
+            } catch (Exception error) {
+                message = "GPX not imported: the file could not be read";
+            }
+            final String text = message;
+            final long frameId = frame;
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                for (SavedPoint point : imported) syncPoint(point);
+                Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+                if (fieldPanel != null) fieldPanel.refreshImportedRoutes(frameId);
+            });
+        }, "fiskentra-gpx-import").start();
+    }
+
+    private static String sha256(byte[] bytes) throws java.security.NoSuchAlgorithmException {
+        StringBuilder hex = new StringBuilder(64);
+        for (byte b : java.security.MessageDigest.getInstance("SHA-256").digest(bytes)) hex.append(String.format(Locale.US, "%02x", b));
+        return hex.toString();
     }
 
     private void writeGpx(Uri destination, String document) {

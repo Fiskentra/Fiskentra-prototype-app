@@ -228,6 +228,7 @@ public final class MapTilerMapView extends FrameLayout {
             map.getUiSettings().setIndoorLevelPickerEnabled(false);
             map.setIndoorEnabled(false);
             applyControlInsets();
+            drawImportedRoutes();
             loadBaseStyle();
             map.setOnCameraMoveListener(overlay::invalidate);
             map.setOnCameraIdleListener(() -> { renderer.refreshCamera();overlay.invalidate(); persistCamera(); if(marineLayers!=null)marineLayers.refreshView();refreshWind(); if(listener!=null)listener.onCameraIdle(); });
@@ -378,6 +379,17 @@ public final class MapTilerMapView extends FrameLayout {
     public void setCoverage(double n,double e,double s,double w,boolean ready){coverage=new double[]{n,e,s,w};coverageReady=ready;overlay.invalidate();}
     public void clearCoverage(){coverage=null;overlay.invalidate();}
     public double zoom(){return map==null?0:map.getCameraPosition().zoom;}
+    private List<List<double[]>> importedSegments=Collections.emptyList();
+    private final List<com.google.android.gms.maps.model.Polyline> importedLines=new java.util.ArrayList<>();
+    /** Reference lines from imported GPX files, drawn under the recorded track. */
+    public void setImportedRoutes(List<List<double[]>> segments){importedSegments=segments==null?Collections.emptyList():segments;drawImportedRoutes();}
+    private void drawImportedRoutes(){
+        for(com.google.android.gms.maps.model.Polyline line:importedLines)line.remove();importedLines.clear();
+        if(destroyed||map==null)return;
+        List<com.google.android.gms.maps.model.PatternItem> dash=java.util.Arrays.asList(new com.google.android.gms.maps.model.Dash(dp(10)),new com.google.android.gms.maps.model.Gap(dp(6)));
+        for(List<double[]> segment:importedSegments){List<LatLng> part=new java.util.ArrayList<>();for(double[] p:segment)part.add(new LatLng(p[0],p[1]));if(part.size()<2)continue;
+            importedLines.add(map.addPolyline(new com.google.android.gms.maps.model.PolylineOptions().addAll(part).color(0xffffa630).width(dp(3)).pattern(dash).geodesic(true).zIndex(0.5f)));}
+    }
     public void setBacktrack(List<double[]> line){geometryGeneration++;backtrack=line==null?Collections.emptyList():line;renderData();overlay.invalidate();}
     public void setBacktrackRoute(BacktrackRoute route) {
         if (destroyed) return; long request = ++geometryGeneration;
