@@ -13,7 +13,6 @@ import com.fiskentra.app.model.HazardPolygonGeometry;
 import com.fiskentra.app.model.MapHazard;
 import com.fiskentra.app.model.SavedPoint;
 import com.fiskentra.app.model.FishingDay;
-import com.fiskentra.app.model.RoadRoute;
 import com.fiskentra.app.model.BacktrackRoute;
 import com.fiskentra.app.model.FieldNavigation;
 import com.fiskentra.app.model.MapFilterPolicy;
@@ -94,7 +93,6 @@ public final class MapTilerMapView extends FrameLayout {
     private Polygon hazardDraftPolygon;
     private List<double[]> track = Collections.emptyList();
     private SavedPoint selected, destination;
-    private RoadRoute roadRoute;
     private boolean directGuidance=true;
     private final MapCameraPolicy camera = new MapCameraPolicy();
     private GoogleMapFeatureRenderer renderer;
@@ -450,7 +448,7 @@ public final class MapTilerMapView extends FrameLayout {
         selectionGeneration++;pendingSelectedId=Long.MIN_VALUE;selected=null;focusedId=-1;overlay.prepareMarkers();renderData();overlay.invalidate();
         if(map!=null&&selectionCamera!=null){selectionRestore=selectionCamera;selectionRestoreMode=selectionMode;selectionCamera=null;map.stopAnimation();queueSelectionCamera();}
     }
-    private void renderData(){if(!destroyed&&renderer!=null){renderer.visibility(showPoints,showTrack,showLabels);renderer.data(points,track,selected,roadRoute,backtrack);refreshFishingLayers();}}
+    private void renderData(){if(!destroyed&&renderer!=null){renderer.visibility(showPoints,showTrack,showLabels);renderer.data(points,track,selected,backtrack);refreshFishingLayers();}}
     public void setFishingLayers(boolean wind,boolean depths,boolean seamarks,boolean heatmap,boolean history,
             List<SavedPoint> catches,List<FishingDay> trips,Set<String> ids,float depthsAlpha,float heatAlpha,boolean imperial){
         if(destroyed)return;
@@ -500,12 +498,10 @@ public final class MapTilerMapView extends FrameLayout {
     private void persistCamera(){if(map==null||destroyed||debugCamera)return;CameraPosition p=map.getCameraPosition();if(p.target==null)return;getContext().getSharedPreferences("field_map",0).edit().putString("camera_mode",camera.mode().name()).putString("camera_lat",Double.toString(p.target.latitude)).putString("camera_lon",Double.toString(p.target.longitude)).putFloat("camera_zoom",(float)p.zoom).putFloat("camera_bearing",(float)p.bearing).apply();}
     public void setDestination(SavedPoint point) { destination = point; overlay.prepareMarkers();overlay.invalidate(); }
     public void setDirectGuidance(boolean direct) { directGuidance=direct; overlay.invalidate(); }
-    public void setRoadRoute(RoadRoute route) { roadRoute=route; renderData(); overlay.invalidate(); }
     public void showRoute() {
         if(map==null) return;
         LatLngBounds.Builder bounds=new LatLngBounds.Builder();
-        if(roadRoute!=null)for(RoadRoute.Coordinate p:roadRoute.shape)bounds.include(new LatLng(p.lat,p.lon));
-        else {
+        {
             if(destination==null||!destination.hasLocation())return;
             bounds.include(new LatLng(destination.latitude,destination.longitude));
             if(location!=null&&FieldNavigation.validCoordinate(location.getLatitude(),location.getLongitude()))bounds.include(new LatLng(location.getLatitude(),location.getLongitude()));
@@ -837,7 +833,7 @@ public final class MapTilerMapView extends FrameLayout {
             if (destination != null) {
                 PointF target = project(destination.latitude, destination.longitude);
                 paint.setColor(0xff00a7ff); paint.setStrokeWidth(dp(3));
-                if (location != null && positionLive && directGuidance && roadRoute==null
+                if (location != null && positionLive && directGuidance
                         && LocationQualityPolicy.guidance(location.getElapsedRealtimeNanos(), android.os.SystemClock.elapsedRealtimeNanos(),
                         location.hasAccuracy() ? location.getAccuracy() : Double.NaN)) {
                     PointF start = project(location.getLatitude(), location.getLongitude());

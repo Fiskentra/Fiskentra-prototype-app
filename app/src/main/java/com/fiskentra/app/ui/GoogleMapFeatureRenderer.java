@@ -10,7 +10,6 @@ import android.graphics.PointF;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import com.fiskentra.app.model.FieldNavigation;
-import com.fiskentra.app.model.RoadRoute;
 import com.fiskentra.app.model.SavedPoint;
 import com.google.android.gms.maps.CameraUpdateFactory;
 import com.google.android.gms.maps.GoogleMap;
@@ -63,7 +62,7 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
     }
 
     void data(List<SavedPoint> pointList, List<double[]> line, SavedPoint chosen,
-            RoadRoute dormantRoadRoute, List<double[]> reverse) {
+            List<double[]> reverse) {
         if (closed) return;
         points = pointList == null ? Collections.emptyList() : pointList;
         selected = chosen;
@@ -83,7 +82,6 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
         if (nextReturn != returnSignature) {
             returnSignature = nextReturn; replaceLines(returnLines, reverse, 8, 5, true);
         }
-        // Road routing is intentionally dormant. Boat guidance never follows a road route.
     }
 
     /** Recluster after camera movement, retaining unchanged native marker instances. */

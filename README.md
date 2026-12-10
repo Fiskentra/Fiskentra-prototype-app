@@ -26,7 +26,7 @@ Compact Google map with top search, continuous compass, measured GPS speed (`km/
 
 The active Android app is the Android project in this repository. The field map uses Google Maps SDK for Android; Walk and Driving are disabled. Boat guidance uses the existing direct bearing/distance and recorded-track backtracking. It does not calculate a verified navigable waterway or check depth, shoreline or hazards. Google Maps is the base map, not a marine routing service.
 
-`MainActivity` opens `BoatMapPanel`, with Google overlays drawn by `GoogleMapFeatureRenderer`. The previous `FieldMapPanel` and MapLibre renderer remain dormant source for future work; the active navigation flow does not use them.
+`MainActivity` opens `BoatMapPanel`, with Google overlays drawn by `GoogleMapFeatureRenderer`. The earlier `FieldMapPanel`, MapLibre renderer, road routing and voice guidance were removed in 0.30.5; older notes such as ADDRESS_NAVIGATION.md describe that removed flow.
 
 Before running, configure `GOOGLE_MAPS_API_KEY` as described under [Google Maps setup](#google-maps-setup). Local GPS capture, saved points, Flic actions and trip storage remain local-first. Google base-map tiles require connectivity; explicit offline area downloads are unavailable for Google Maps. Old provider packs are not Google offline maps.
 
