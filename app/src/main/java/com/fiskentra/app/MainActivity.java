@@ -2554,6 +2554,10 @@ public final class MainActivity extends ComponentActivity implements
                 | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         EditText lure = catchField("Lure or bait", InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        EditText depth = catchField(imperial ? "Depth (ft)" : "Depth (m)", InputType.TYPE_CLASS_NUMBER
+                | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        EditText tackle = catchField("Tackle: rod, line, rig", InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         EditText notes = catchField("Notes", InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         notes.setMinLines(2);
@@ -2566,6 +2570,8 @@ public final class MainActivity extends ComponentActivity implements
             if (existing.lengthCm > 0d) length.setText(decimalInput(displayLength(existing.lengthCm)));
             if (existing.weightKg > 0d) weight.setText(decimalInput(displayWeight(existing.weightKg)));
             lure.setText(existing.lure);
+            if (existing.depthM > 0d) depth.setText(decimalInput(imperial ? existing.depthM / 0.3048d : existing.depthM));
+            tackle.setText(existing.tackle);
             notes.setText(existing.notes);
             released.setChecked(existing.released);
         }
@@ -2573,6 +2579,8 @@ public final class MainActivity extends ComponentActivity implements
         form.addView(length, matchWrap());
         form.addView(weight, matchWrap());
         form.addView(lure, matchWrap());
+        form.addView(depth, matchWrap());
+        form.addView(tackle, matchWrap());
         form.addView(notes, matchWrap());
         form.addView(released, matchWrap());
 
@@ -2591,7 +2599,9 @@ public final class MainActivity extends ComponentActivity implements
                             lure.getText().toString(),
                             notes.getText().toString(),
                             released.isChecked(),
-                            photoPath);
+                            photoPath,
+                            positiveNumber(depth.getText().toString()) * (imperial ? 0.3048d : 1d),
+                            tackle.getText().toString());
                     SavedPoint updated = pointStore.updateCatchDetails(point.id, details);
                     if (updated == null) return;
                     Toast.makeText(this, "Catch details saved", Toast.LENGTH_SHORT).show();

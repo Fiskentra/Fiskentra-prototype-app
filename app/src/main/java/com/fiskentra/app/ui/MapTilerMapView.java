@@ -228,7 +228,7 @@ public final class MapTilerMapView extends FrameLayout {
             map.getUiSettings().setIndoorLevelPickerEnabled(false);
             map.setIndoorEnabled(false);
             applyControlInsets();
-            drawImportedRoutes();
+            drawImportedRoutes();drawRangeRing();
             loadBaseStyle();
             map.setOnCameraMoveListener(overlay::invalidate);
             map.setOnCameraIdleListener(() -> { renderer.refreshCamera();overlay.invalidate(); persistCamera(); if(marineLayers!=null)marineLayers.refreshView();refreshWind(); if(listener!=null)listener.onCameraIdle(); });
@@ -382,6 +382,17 @@ public final class MapTilerMapView extends FrameLayout {
     private List<List<double[]>> importedSegments=Collections.emptyList();
     private final List<com.google.android.gms.maps.model.Polyline> importedLines=new java.util.ArrayList<>();
     /** Reference lines from imported GPX files, drawn under the recorded track. */
+    private double rangeRingMeters;
+    private Circle rangeRing;
+    /** Distance ring that follows the live GPS position; 0 turns it off. */
+    public void setRangeRing(double meters){rangeRingMeters=Double.isFinite(meters)&&meters>0?meters:0;drawRangeRing();}
+    private void drawRangeRing(){
+        if(destroyed||map==null||rangeRingMeters<=0||location==null){if(rangeRing!=null){rangeRing.remove();rangeRing=null;}return;}
+        LatLng center=new LatLng(location.getLatitude(),location.getLongitude());
+        if(rangeRing==null){List<com.google.android.gms.maps.model.PatternItem> dash=java.util.Arrays.asList(new com.google.android.gms.maps.model.Dash(dp(12)),new com.google.android.gms.maps.model.Gap(dp(8)));
+            rangeRing=map.addCircle(new CircleOptions().center(center).radius(rangeRingMeters).strokeColor(0xff3fd2ff).strokeWidth(dp(2.5f)).strokePattern(dash).fillColor(0x143fd2ff).clickable(false).zIndex(0.6f));}
+        else{rangeRing.setCenter(center);rangeRing.setRadius(rangeRingMeters);}
+    }
     public void setImportedRoutes(List<List<double[]>> segments){importedSegments=segments==null?Collections.emptyList():segments;drawImportedRoutes();}
     private void drawImportedRoutes(){
         for(com.google.android.gms.maps.model.Polyline line:importedLines)line.remove();importedLines.clear();
@@ -575,7 +586,7 @@ public final class MapTilerMapView extends FrameLayout {
         this.points = points == null ? Collections.emptyList() : points;
         this.track = track == null ? Collections.emptyList() : track;
         selected = selectedPoint;
-        overlay.prepareMarkers();overlay.prepareAccuracy();
+        overlay.prepareMarkers();overlay.prepareAccuracy();drawRangeRing();
         updateOrientation(); renderData(); updateCamera(); overlay.invalidate();
     }
     private void updateCamera() {

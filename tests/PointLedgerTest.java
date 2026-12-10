@@ -41,13 +41,16 @@ public final class PointLedgerTest {
             check(one.favorite && one.tripId == 77 && one.eventId.equals("flic:a:1"), "location copy preserves metadata");
             SavedPoint base = one; List<SavedPoint> old = store.snapshot().points;
             store.edit(one.id, p -> p.withMetadata("Renamed","Catch","note").withAppearance("Renamed","flag",0xFFAA00FF,26)
-                    .withCatchDetails(new CatchDetails("Pike",62,2.4,"spoon","notes",true,"/private/photo.jpg")));
+                    .withCatchDetails(new CatchDetails("Pike",62,2.4,"spoon","notes",true,"/private/photo.jpg",4.5,"Spinning rod, 0.12 braid")));
             SavedPoint enriched = store.find(one.id);
             check(old.contains(base) && !old.contains(enriched), "snapshot remains unchanged after edit");
             check(enriched.favorite && enriched.tripId == 77 && enriched.locatedAtUtc == 22000, "all copy methods preserve capture metadata");
             check(enriched.revision == base.revision + 1, "one data edit increments one revision");
             store = open(file);
             check(store.find(one.id).catchDetails.localPhotoPath.equals("/private/photo.jpg"), "photo and catch persist across reopen");
+            check(store.find(one.id).catchDetails.depthM == 4.5 && store.find(one.id).catchDetails.tackle.equals("Spinning rod, 0.12 braid"), "catch depth and tackle persist across reopen");
+            check(!enriched.catchDetails.toCloudJson().has("local_photo_path") && enriched.catchDetails.toCloudJson().getDouble("depth_m") == 4.5, "cloud catch keeps depth, drops device path");
+            check(!new CatchDetails("Perch",0,0,"","",false,"").toCloudJson().has("depth_m"), "unset depth is not sent");
             // Never-uploaded delete completes locally and is crash-atomic with the tombstone.
             store.delete(one.id); store = open(file);
             check(store.find(one.id) == null && store.isDeleted(one.id), "offline delete survived reopen");

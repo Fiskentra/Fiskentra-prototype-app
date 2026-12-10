@@ -51,7 +51,7 @@ public final class BackupCodec {
         if (value.has("catch_details")) {
             JSONObject details = value.getJSONObject("catch_details");
             if (details.has("local_photo_path")) throw new IllegalArgumentException("Device photo path in backup");
-            for (String key : new String[]{"length_cm", "weight_kg"}) {
+            for (String key : new String[]{"length_cm", "weight_kg", "depth_m"}) {
                 double number = details.optDouble(key, 0);
                 if (!Double.isFinite(number) || number < 0) throw new IllegalArgumentException("Invalid catch measurement");
             }
