@@ -387,11 +387,14 @@ public final class MapTilerMapView extends FrameLayout {
     public void setRangeRing(boolean on,boolean imperial){rangeRingOn=on;rangeRingImperial=imperial;overlay.invalidate();}
     /** Rounds down to 1, 2 or 5 times a power of ten. */
     static double niceDistance(double value){if(!(value>0)||!Double.isFinite(value))return 0;double p=Math.pow(10,Math.floor(Math.log10(value)));double f=value/p;return (f>=5?5:f>=2?2:1)*p;}
-    /** Ring radius in metres and its label for a wanted radius given in metres. */
+    private static String ringNumber(double v){if(Math.abs(v-Math.rint(v))<1e-9)return String.valueOf(Math.round(v));return new java.math.BigDecimal(v).setScale(2,java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();}
+    /** Outer ring radius in metres, then outer and inner (half) labels, both in the outer ring's unit. */
     static Object[] rangeRingStep(double wantedMeters,boolean imperial){
-        if(imperial){double feet=wantedMeters/0.3048;if(feet<2640){double ft=Math.max(10,niceDistance(feet));return new Object[]{ft*0.3048,String.format(Locale.US,"%d ft",Math.round(ft))};}
-            double mi=niceDistance(wantedMeters/1609.344);return new Object[]{mi*1609.344,(mi<1?String.format(Locale.US,"%.1f",mi):String.valueOf(Math.round(mi)))+" mi"};}
-        double m=Math.max(5,niceDistance(wantedMeters));return new Object[]{m,m<1000?String.format(Locale.US,"%d m",Math.round(m)):String.format(Locale.US,"%d km",Math.round(m/1000))};
+        if(imperial){double feet=wantedMeters/0.3048;if(feet<2640){double ft=Math.max(10,niceDistance(feet));return new Object[]{ft*0.3048,ringNumber(ft)+" ft",ringNumber(ft/2)+" ft"};}
+            double mi=niceDistance(wantedMeters/1609.344);return new Object[]{mi*1609.344,ringNumber(mi)+" mi",ringNumber(mi/2)+" mi"};}
+        double m=Math.max(10,niceDistance(wantedMeters));
+        if(m<1000)return new Object[]{m,ringNumber(m)+" m",ringNumber(m/2)+" m"};
+        return new Object[]{m,ringNumber(m/1000)+" km",m/2<1000?ringNumber(m/2)+" m":ringNumber(m/2000)+" km"};
     }
     public void setImportedRoutes(List<List<double[]>> segments){importedSegments=segments==null?Collections.emptyList():segments;drawImportedRoutes();}
     private void drawImportedRoutes(){
@@ -779,15 +782,20 @@ public final class MapTilerMapView extends FrameLayout {
             PointF edge=project(east[0],east[1]);double pixelsPer100=Math.hypot(edge.x-center.x,edge.y-center.y);
             if(!(pixelsPer100>0.5)||!Double.isFinite(pixelsPer100))return;
             double metersPerPixel=100/pixelsPer100,wanted=Math.min(getWidth(),getHeight())*0.32*metersPerPixel;
-            Object[] step=rangeRingStep(wanted,rangeRingImperial);float radius=(float)((double)step[0]/metersPerPixel);String label=(String)step[1];
-            ringPaint.setStyle(Paint.Style.STROKE);ringPaint.setStrokeWidth(dp(2.5f));ringPaint.setPathEffect(ringDash);
-            ringPaint.setColor(0xaa001e2e);ringPaint.setStrokeWidth(dp(4.5f));canvas.drawCircle(center.x,center.y,radius,ringPaint);
-            ringPaint.setColor(0xff3fd2ff);ringPaint.setStrokeWidth(dp(2.5f));canvas.drawCircle(center.x,center.y,radius,ringPaint);ringPaint.setPathEffect(null);
+            Object[] step=rangeRingStep(wanted,rangeRingImperial);float radius=(float)((double)step[0]/metersPerPixel);
+            ringPaint.setStyle(Paint.Style.STROKE);ringPaint.setPathEffect(ringDash);
+            for(float r:new float[]{radius,radius/2f}){ringPaint.setColor(0xaa001e2e);ringPaint.setStrokeWidth(dp(4.5f));canvas.drawCircle(center.x,center.y,r,ringPaint);
+                ringPaint.setColor(0xff3fd2ff);ringPaint.setStrokeWidth(dp(2.5f));canvas.drawCircle(center.x,center.y,r,ringPaint);}
+            ringPaint.setPathEffect(null);
             ringText.setTextSize(dp(13));ringText.setFakeBoldText(true);ringText.setColor(Color.WHITE);ringText.setTextAlign(Paint.Align.CENTER);
-            float w=ringText.measureText(label)/2f+dp(8),y=center.y-radius;
-            ringPaint.setStyle(Paint.Style.FILL);ringPaint.setColor(0xee001e2e);canvas.drawRoundRect(center.x-w,y-dp(12),center.x+w,y+dp(12),dp(12),dp(12),ringPaint);
-            ringPaint.setStyle(Paint.Style.STROKE);ringPaint.setStrokeWidth(dp(1.5f));ringPaint.setColor(0xff3fd2ff);canvas.drawRoundRect(center.x-w,y-dp(12),center.x+w,y+dp(12),dp(12),dp(12),ringPaint);
-            canvas.drawText(label,center.x,y+dp(4.5f),ringText);
+            ringLabel(canvas,center.x,center.y-radius,(String)step[1]);
+            if(radius/2f>dp(40))ringLabel(canvas,center.x,center.y-radius/2f,(String)step[2]);
+        }
+        private void ringLabel(Canvas canvas,float x,float y,String label){
+            float w=ringText.measureText(label)/2f+dp(8);
+            ringPaint.setStyle(Paint.Style.FILL);ringPaint.setColor(0xee001e2e);canvas.drawRoundRect(x-w,y-dp(12),x+w,y+dp(12),dp(12),dp(12),ringPaint);
+            ringPaint.setStyle(Paint.Style.STROKE);ringPaint.setStrokeWidth(dp(1.5f));ringPaint.setColor(0xff3fd2ff);canvas.drawRoundRect(x-w,y-dp(12),x+w,y+dp(12),dp(12),dp(12),ringPaint);
+            canvas.drawText(label,x,y+dp(4.5f),ringText);
         }
         private double accuracyLat=Double.NaN,accuracyLon=Double.NaN,accuracyMeters=Double.NaN;
         MarkerOverlay(Context context) {
