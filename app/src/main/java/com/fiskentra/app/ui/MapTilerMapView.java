@@ -228,7 +228,7 @@ public final class MapTilerMapView extends FrameLayout {
             map.getUiSettings().setIndoorLevelPickerEnabled(false);
             map.setIndoorEnabled(false);
             applyControlInsets();
-            drawImportedRoutes();drawRangeRing();
+            drawImportedRoutes();
             loadBaseStyle();
             map.setOnCameraMoveListener(overlay::invalidate);
             map.setOnCameraIdleListener(() -> { renderer.refreshCamera();overlay.invalidate(); persistCamera(); if(marineLayers!=null)marineLayers.refreshView();refreshWind(); if(listener!=null)listener.onCameraIdle(); });
@@ -382,16 +382,16 @@ public final class MapTilerMapView extends FrameLayout {
     private List<List<double[]>> importedSegments=Collections.emptyList();
     private final List<com.google.android.gms.maps.model.Polyline> importedLines=new java.util.ArrayList<>();
     /** Reference lines from imported GPX files, drawn under the recorded track. */
-    private double rangeRingMeters;
-    private Circle rangeRing;
-    /** Distance ring that follows the live GPS position; 0 turns it off. */
-    public void setRangeRing(double meters){rangeRingMeters=Double.isFinite(meters)&&meters>0?meters:0;drawRangeRing();}
-    private void drawRangeRing(){
-        if(destroyed||map==null||rangeRingMeters<=0||location==null){if(rangeRing!=null){rangeRing.remove();rangeRing=null;}return;}
-        LatLng center=new LatLng(location.getLatitude(),location.getLongitude());
-        if(rangeRing==null){List<com.google.android.gms.maps.model.PatternItem> dash=java.util.Arrays.asList(new com.google.android.gms.maps.model.Dash(dp(12)),new com.google.android.gms.maps.model.Gap(dp(8)));
-            rangeRing=map.addCircle(new CircleOptions().center(center).radius(rangeRingMeters).strokeColor(0xff3fd2ff).strokeWidth(dp(2.5f)).strokePattern(dash).fillColor(0x143fd2ff).clickable(false).zIndex(0.6f));}
-        else{rangeRing.setCenter(center);rangeRing.setRadius(rangeRingMeters);}
+    private boolean rangeRingOn,rangeRingImperial;
+    /** Scale ring around the live position: its radius follows the zoom and is labelled with the distance. */
+    public void setRangeRing(boolean on,boolean imperial){rangeRingOn=on;rangeRingImperial=imperial;overlay.invalidate();}
+    /** Rounds down to 1, 2 or 5 times a power of ten. */
+    static double niceDistance(double value){if(!(value>0)||!Double.isFinite(value))return 0;double p=Math.pow(10,Math.floor(Math.log10(value)));double f=value/p;return (f>=5?5:f>=2?2:1)*p;}
+    /** Ring radius in metres and its label for a wanted radius given in metres. */
+    static Object[] rangeRingStep(double wantedMeters,boolean imperial){
+        if(imperial){double feet=wantedMeters/0.3048;if(feet<2640){double ft=Math.max(10,niceDistance(feet));return new Object[]{ft*0.3048,String.format(Locale.US,"%d ft",Math.round(ft))};}
+            double mi=niceDistance(wantedMeters/1609.344);return new Object[]{mi*1609.344,(mi<1?String.format(Locale.US,"%.1f",mi):String.valueOf(Math.round(mi)))+" mi"};}
+        double m=Math.max(5,niceDistance(wantedMeters));return new Object[]{m,m<1000?String.format(Locale.US,"%d m",Math.round(m)):String.format(Locale.US,"%d km",Math.round(m/1000))};
     }
     public void setImportedRoutes(List<List<double[]>> segments){importedSegments=segments==null?Collections.emptyList():segments;drawImportedRoutes();}
     private void drawImportedRoutes(){
@@ -586,7 +586,7 @@ public final class MapTilerMapView extends FrameLayout {
         this.points = points == null ? Collections.emptyList() : points;
         this.track = track == null ? Collections.emptyList() : track;
         selected = selectedPoint;
-        overlay.prepareMarkers();overlay.prepareAccuracy();drawRangeRing();
+        overlay.prepareMarkers();overlay.prepareAccuracy();
         updateOrientation(); renderData(); updateCamera(); overlay.invalidate();
     }
     private void updateCamera() {
@@ -772,6 +772,23 @@ public final class MapTilerMapView extends FrameLayout {
         private final SavedPoint[] emphasizedPoints=new SavedPoint[3];
         private final Hit[] emphasizedHits=new Hit[3];
         private LatLng[] accuracyVertices;
+        private final Paint ringPaint=new Paint(Paint.ANTI_ALIAS_FLAG),ringText=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final DashPathEffect ringDash=new DashPathEffect(new float[]{dp(10),dp(7)},0);
+        private void drawRangeRing(Canvas canvas,PointF center){
+            double[] east=LocationQualityPolicy.offset(location.getLatitude(),location.getLongitude(),100,90);
+            PointF edge=project(east[0],east[1]);double pixelsPer100=Math.hypot(edge.x-center.x,edge.y-center.y);
+            if(!(pixelsPer100>0.5)||!Double.isFinite(pixelsPer100))return;
+            double metersPerPixel=100/pixelsPer100,wanted=Math.min(getWidth(),getHeight())*0.32*metersPerPixel;
+            Object[] step=rangeRingStep(wanted,rangeRingImperial);float radius=(float)((double)step[0]/metersPerPixel);String label=(String)step[1];
+            ringPaint.setStyle(Paint.Style.STROKE);ringPaint.setStrokeWidth(dp(2.5f));ringPaint.setPathEffect(ringDash);
+            ringPaint.setColor(0xaa001e2e);ringPaint.setStrokeWidth(dp(4.5f));canvas.drawCircle(center.x,center.y,radius,ringPaint);
+            ringPaint.setColor(0xff3fd2ff);ringPaint.setStrokeWidth(dp(2.5f));canvas.drawCircle(center.x,center.y,radius,ringPaint);ringPaint.setPathEffect(null);
+            ringText.setTextSize(dp(13));ringText.setFakeBoldText(true);ringText.setColor(Color.WHITE);ringText.setTextAlign(Paint.Align.CENTER);
+            float w=ringText.measureText(label)/2f+dp(8),y=center.y-radius;
+            ringPaint.setStyle(Paint.Style.FILL);ringPaint.setColor(0xee001e2e);canvas.drawRoundRect(center.x-w,y-dp(12),center.x+w,y+dp(12),dp(12),dp(12),ringPaint);
+            ringPaint.setStyle(Paint.Style.STROKE);ringPaint.setStrokeWidth(dp(1.5f));ringPaint.setColor(0xff3fd2ff);canvas.drawRoundRect(center.x-w,y-dp(12),center.x+w,y+dp(12),dp(12),dp(12),ringPaint);
+            canvas.drawText(label,center.x,y+dp(4.5f),ringText);
+        }
         private double accuracyLat=Double.NaN,accuracyLon=Double.NaN,accuracyMeters=Double.NaN;
         MarkerOverlay(Context context) {
             super(context); setWillNotDraw(false); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -831,6 +848,7 @@ public final class MapTilerMapView extends FrameLayout {
             if (location != null) {
                 PointF current = project(location.getLatitude(), location.getLongitude());
                 boolean fresh=positionLive&&FiskentraLocationManager.isFresh(location);
+                if(rangeRingOn)drawRangeRing(canvas,current);
                 if(accuracyVertices!=null){
                     accuracyPath.reset();for(int i=0;i<accuracyVertices.length;i++){PointF p=toScreen(accuracyVertices[i]);if(i==0)accuracyPath.moveTo(p.x,p.y);else accuracyPath.lineTo(p.x,p.y);}accuracyPath.close();
                     paint.setColor(fresh?0x4435dfd1:0x33778899);canvas.drawPath(accuracyPath,paint);paint.setStyle(Paint.Style.STROKE);paint.setColor(fresh?0xff35dfd1:0xff8899aa);paint.setStrokeWidth(dp(1.5f));canvas.drawPath(accuracyPath,paint);paint.setStyle(Paint.Style.FILL);

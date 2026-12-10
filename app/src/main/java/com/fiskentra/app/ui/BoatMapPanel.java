@@ -152,7 +152,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         }
         map = new MapTilerMapView(activity, baseStyle, null);
         stage.addView(map, new FrameLayout.LayoutParams(-1, -1));
-        map.setDirectGuidance(true);map.setRangeRing(rangeRingMeters());
+        map.setDirectGuidance(true);map.setRangeRing(prefs.getBoolean("range_ring",false),imperial);
         hazardDialogs = new MapHazardDialogs(activity, map, actions::hazardsChanged);
 
         searchBar=row();searchBar.setMinimumHeight(dp(52));searchBar.setPadding(dp(14),dp(2),dp(2),dp(2));
@@ -334,7 +334,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     public MapTilerMapView map() { return map; }
     public void update(Location current, String signalText) {
         if(disposed)return;lastPosition=current;
-        imperial=new UserPreferences(activity).usesImperialUnits();
+        imperial=new UserPreferences(activity).usesImperialUnits();map.setRangeRing(prefs.getBoolean("range_ring",false),imperial);
         lastSignals = signalText;
         location = FiskentraLocationManager.isFresh(current) ? current : null;
         boolean connected = signalText.contains("Flic · connected");
@@ -979,16 +979,11 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
             else if(w==3)modeMenu();else if(w==4)actions.importGpx();else if(w==5)importedRoutes();else if(w==6)rangeRingMenu();else if(w==7)signalDetails();else if(w==8)offline();else layerOptions();
         }).show();
     }
-    private static final int[] RANGE_RING_METERS={50,100,200,500,1000,2000};
-    private static final double[] RANGE_RING_FEET={150,300,600,1500,3000,6000};
-    private double rangeRingMeters(){return Math.max(0,prefs.getFloat("range_ring_m",0f));}
-    private String rangeRingLabel(){double m=rangeRingMeters();return m>0?"Distance ring: "+MapUi.distance(m,imperial):"Distance ring";}
-    /** Ring around the live position, for judging distance to shore, hazards or other boats. */
+    private String rangeRingLabel(){return prefs.getBoolean("range_ring",false)?"Distance ring: on":"Distance ring: off";}
+    /** Scale ring around the live position; its distance follows the zoom. */
     private void rangeRingMenu(){
-        double current=rangeRingMeters();String[] labels=new String[RANGE_RING_METERS.length+1];double[] meters=new double[labels.length];int checked=0;
-        labels[0]="Off";for(int i=0;i<RANGE_RING_METERS.length;i++){meters[i+1]=imperial?RANGE_RING_FEET[i]*0.3048:RANGE_RING_METERS[i];labels[i+1]=MapUi.distance(meters[i+1],imperial);if(Math.abs(meters[i+1]-current)<1)checked=i+1;}
-        new AlertDialog.Builder(activity).setTitle("Distance ring around you").setSingleChoiceItems(labels,checked,(d,w)->{prefs.edit().putFloat("range_ring_m",(float)meters[w]).apply();map.setRangeRing(meters[w]);d.dismiss();
-            if(w>0&&lastPosition==null)Toast.makeText(activity,"The ring appears when GPS finds your position",Toast.LENGTH_SHORT).show();}).setNegativeButton("Cancel",null).show();
+        boolean on=!prefs.getBoolean("range_ring",false);prefs.edit().putBoolean("range_ring",on).apply();map.setRangeRing(on,imperial);
+        Toast.makeText(activity,!on?"Distance ring off":lastPosition==null?"Distance ring on · appears when GPS finds your position":"Distance ring on · zoom to change the distance",Toast.LENGTH_SHORT).show();
     }
     /** Reloads the imported GPX reference lines; pass a route to frame it once it is drawn. */
     public void refreshImportedRoutes(long frameRouteId){

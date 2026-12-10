@@ -5,7 +5,7 @@ The current Android version is **0.30.4 / versionCode 49**. Every update merged 
 - 0.30.1 — reworked forecast page (bite outlook, charts, more weather data).
 - 0.30.2 — journal keeps entries when one stored entry is damaged; trip days marked in the calendar.
 - 0.30.3 — Map tools: Import GPX (waypoints as saved points, tracks/routes as reference lines, no duplicates on re-import) and Imported routes; old map-tools stubs removed, voice navigation and SOS hidden.
-- 0.30.4 — Catch details gain depth and tackle (saved, synced and backed up); audio-note and location-sharing stubs removed; Map tools "Distance ring" draws a 50 m–2 km circle that follows the live GPS position.
+- 0.30.4 — Catch details gain depth and tackle (saved, synced and backed up); audio-note and location-sharing stubs removed; Map tools "Distance ring" (on/off) draws a circle around the live GPS position whose radius follows the zoom (round steps like 50 m, 200 m, 1 km) and is labelled with the distance.
 
 Earlier candidate **0.29.2 / versionCode 47**. Personal danger zones can be drawn with one finger. The app alerts within 100 m of the nearest boundary. See the [Android 0.29.2 notes](README.md#android-0292-versioncode-47) for drawing and alert behavior. The Wind layer now stays visible on short or zoomed displays (compact panel, then a one-line row), no longer requires Android's validated-network flag and shows the failure reason. APK file `artifacts/Fiskentra-0.29.2-wind-fix-debug.apk`.
 
