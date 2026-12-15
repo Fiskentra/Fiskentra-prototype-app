@@ -25,6 +25,20 @@ public final class GeomagneticTest {
         check(kp.max(Instant.parse("2026-12-04T00:00:00Z").toEpochMilli(),
                 Instant.parse("2026-12-05T00:00:00Z").toEpochMilli()).kp == 5.67, "daily peak");
 
+        String gap = "[{\"time_tag\":\"2026-12-06T15:00:00\",\"kp\":2.00,\"observed\":\"observed\"},"
+                + "{\"time_tag\":\"2026-12-06T18:00:00\",\"kp\":1.33,\"observed\":\"estimated\"},"
+                + "{\"time_tag\":\"2026-12-08T00:00:00\",\"kp\":3.00,\"observed\":\"predicted\"}]";
+        GeomagneticForecast gappy = NoaaKp.parse(gap);
+        long hour = 3_600_000L, inGap = Instant.parse("2026-12-07T12:00:00Z").toEpochMilli();
+        check(gappy.at(inGap) == null && gappy.lastMeasured(inGap, 36 * hour).kp == 1.33, "gap falls back to the newest measured block");
+        check(gappy.lastMeasured(inGap, 15 * hour) != null && gappy.lastMeasured(inGap, 14 * hour) == null,
+                "age counts from the end of the block");
+        check(gappy.lastMeasured(Instant.parse("2026-12-06T20:00:00Z").toEpochMilli(), 36 * hour).kp == 2,
+                "a running block is not a past one");
+        check(gappy.lastMeasured(Instant.parse("2026-12-08T04:00:00Z").toEpochMilli(), 36 * hour).kp == 1.33,
+                "an old prediction is never a measured value");
+        check(gappy.lastMeasured(Instant.parse("2026-12-06T10:00:00Z").toEpochMilli(), 36 * hour) == null, "nothing before the feed");
+
         String legacy = "[[\"time_tag\",\"kp\",\"observed\",\"noaa_scale\"],[\"2026-12-04 15:00:00\",\"2.33\",\"observed\",null]]";
         GeomagneticForecast old = NoaaKp.parse(legacy);
         check(old != null && old.blocks.size() == 1 && old.blocks.get(0).kp == 2.33, "older row format with a header");

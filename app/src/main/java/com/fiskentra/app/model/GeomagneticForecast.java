@@ -43,6 +43,19 @@ public final class GeomagneticForecast {
         return null;
     }
 
+    /**
+     * The newest measured block that ended in the {@code maxAgeMillis} before {@code millis}, for gaps in
+     * NOAA's feed. Predictions are skipped: an old prediction is not a known value. Null without one.
+     */
+    public Block lastMeasured(long millis, long maxAgeMillis) {
+        Block last = null;
+        for (Block block : blocks) {
+            long end = block.startMillis + BLOCK_MILLIS;
+            if (end <= millis && millis - end <= maxAgeMillis && !"predicted".equals(block.kind)) last = block;
+        }
+        return last;
+    }
+
     /** Highest block starting in [fromMillis, toMillis), or null. */
     public Block max(long fromMillis, long toMillis) {
         Block best = null;

@@ -1030,8 +1030,23 @@ public final class DesignScreens {
     private String kpLabel() {
         GeomagneticForecast kp = s.forecast == null ? null : s.forecast.geomagnetic;
         GeomagneticForecast.Block now = kp == null ? null : kp.at(System.currentTimeMillis());
-        if (now == null) return s.forecast == null ? "Not loaded" : "No data · refresh";
-        return String.format(Locale.US, "Kp %.1f · %s", now.kp, GeomagneticForecast.level(now.kp));
+        if (now != null) return String.format(Locale.US, "Kp %.1f · %s", now.kp, GeomagneticForecast.level(now.kp));
+        GeomagneticForecast.Block last = lastKp(kp);
+        if (last == null) return s.forecast == null ? "Not loaded" : "No data · refresh";
+        return String.format(Locale.US, "Kp %.1f · at %s", last.kp, kpTime(last));
+    }
+
+    /** NOAA's feed can miss a day, so a measured value up to 36 hours old is shown with its time. */
+    private GeomagneticForecast.Block lastKp(GeomagneticForecast kp) {
+        return kp == null ? null : kp.lastMeasured(System.currentTimeMillis(), 36 * 3_600_000L);
+    }
+
+    /** When a measured block ended: "21:00" today, "Sun 21:00" before that. */
+    private String kpTime(GeomagneticForecast.Block block) {
+        long end = block.startMillis + GeomagneticForecast.BLOCK_MILLIS;
+        java.time.ZoneId zone = weatherZone().toZoneId();
+        boolean today = java.time.Instant.ofEpochMilli(end).atZone(zone).toLocalDate().equals(LocalDate.now(zone));
+        return weatherTime(end, today ? "HH:mm" : "EEE HH:mm");
     }
 
     private void showGeomagnetic() {
@@ -1045,6 +1060,9 @@ public final class DesignScreens {
         GeomagneticForecast.Block current = kp.at(now);
         if (current != null) body.append(String.format(Locale.US, "Now Kp %.1f · %s (%s)", current.kp,
                 GeomagneticForecast.level(current.kp), current.kind));
+        GeomagneticForecast.Block last = current == null ? lastKp(kp) : null;
+        if (last != null) body.append(String.format(Locale.US, "NOAA has no value for now. Last measured: Kp %.1f · %s at %s",
+                last.kp, GeomagneticForecast.level(last.kp), kpTime(last)));
         java.time.ZoneId zone = weatherZone().toZoneId();
         LocalDate today = LocalDate.now(zone);
         for (int i = 0; i < 3; i++) {
