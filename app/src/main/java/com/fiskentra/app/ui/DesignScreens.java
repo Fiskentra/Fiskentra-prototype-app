@@ -28,6 +28,7 @@ import com.fiskentra.app.weather.MoonCalc;
 import com.fiskentra.app.weather.OpenMeteoMarine;
 import com.fiskentra.app.weather.PressureTrend;
 import com.fiskentra.app.weather.PressureUnit;
+import com.fiskentra.app.weather.WindUnit;
 import com.fiskentra.app.weather.SunCalc;
 import com.fiskentra.app.weather.WaterTemperature;
 import java.io.BufferedReader;
@@ -360,7 +361,7 @@ public final class DesignScreens {
         section(body,"Factors",current==null?"Not loaded":weatherTime(current.observedAt, "MMM d, HH:mm"));
         LinearLayout factors=row(),left=panel(5),right=panel(5);
         View pressureFactor=factor(R.drawable.ic_gauge,"Pressure",current==null?"Not loaded":pressure(current.pressureHpa));pressureFactor.setOnClickListener(v->choosePressureUnit());left.addView(pressureFactor);
-        left.addView(factor(R.drawable.ic_wind,"Wind",current==null?"Not loaded":wind(current)));
+        left.addView(windFactor(current, "Not loaded"));
         left.addView(factor(R.drawable.ic_cloud_rain,"Precipitation",current==null?"Not loaded":rainAmount(current.precipitationMm)));
         View water=factor(R.drawable.ic_temperature,"Water temperature",waterTemperatureLabel());water.setOnClickListener(v->editWaterTemperature());left.addView(water);
         View daylight=factor(R.drawable.ic_sun,"Daylight",daylightLabel());daylight.setOnClickListener(v->showDaylight());left.addView(daylight);
@@ -444,8 +445,8 @@ public final class DesignScreens {
         double strongest = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < n; i++) if (Double.isFinite(gusts[i])) strongest = Math.max(strongest, gusts[i]);
         boolean anyGust = Double.isFinite(strongest);
-        section(body, "Wind", "Next 5 days · " + windUnit() + (anyGust ? " · dashed: gusts" : ""));
-        String windSummary = anyGust ? "Strongest gust " + Math.round(strongest) + " " + windUnit() : "Hourly mean wind";
+        section(body, "Wind", "Next 5 days · " + windUnit().symbol + (anyGust ? " · dashed: gusts" : ""));
+        String windSummary = anyGust ? "Strongest gust " + Math.round(strongest) + " " + windUnit().symbol : "Hourly mean wind";
         body.addView(new SeriesChart(times, winds, anyGust ? gusts : null, Color.rgb(24, 225, 196), start, end, 0, Double.NaN, Double.NaN, 3,
                 "Wind, next 5 days. " + windSummary), new LinearLayout.LayoutParams(-1, dp(110)));
         body.addView(text(windSummary, 12, INK, false), gap(10));
@@ -622,7 +623,7 @@ public final class DesignScreens {
         pressureFactor.setOnClickListener(v -> choosePressureUnit());
         pressureFactor.setContentDescription("Pressure, " + (now == null ? "not loaded" : pressure(now.pressureHpa)) + ". Change pressure unit");
         left.addView(pressureFactor);
-        left.addView(factor(R.drawable.ic_wind, "Wind", now == null ? "—" : wind(now)));
+        left.addView(windFactor(now, "—"));
         left.addView(factor(R.drawable.ic_droplet, "Humidity · Clouds", (now == null ? "—" : percent(now.humidityPercent)) + " · " + clouds));
         View kp = factor(R.drawable.ic_compass, "Geomagnetic activity", kpLabel());
         kp.setOnClickListener(v -> showGeomagnetic());
@@ -1557,7 +1558,7 @@ public final class DesignScreens {
                         + "\n\nTime of day follows the species guide (see DATA SOURCE). Pressure, wind and rain adjustments are common angler rules of thumb, not measured effects."
                         + "\n\nCold water lowers carp (FAO: feeding practically stops below about 8 °C and slows below about 15 °C) and, by 1 point below 8 °C, tench, wels catfish and crucian carp, which feed little in winter. Those three have no published threshold here, so carp's is borrowed. Bream stayed active in water below 4 °C in a UK river study, so it is not lowered."
                         + "\n\nWater temperature is your reading from Detailed forecast › Water temperature, or an estimate from the 7-day mean air temperature."
-                        + "\n\nGusts of 50 km/h or more (near gale) take a point for safety on open water."
+                        + "\n\nGusts of " + windSpeed(50) + " or more (near gale) take a point for safety on open water."
                         + "\n\nThunderstorms always score 0. Tap an hour to see why it scored as it did."));
         return line;
     }
@@ -1584,6 +1585,15 @@ public final class DesignScreens {
             }
         });
         return scroll;
+    }
+
+    /** The wind factor; a tap changes the wind unit. */
+    private View windFactor(WeatherSnapshot observation, String missing) {
+        String value = observation == null ? missing : wind(observation);
+        View factor = factor(R.drawable.ic_wind, "Wind", value);
+        factor.setContentDescription("Wind, " + value + ". Change wind unit");
+        factor.setOnClickListener(v -> chooseWindUnit());
+        return factor;
     }
 
     private String wind(WeatherSnapshot observation) {
@@ -1953,16 +1963,31 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
     }
 
     private String windSpeed(double kmh) {
-        if (!Double.isFinite(kmh) || kmh < 0) return "—";
-        return Math.round(displayWind(kmh)) + " " + windUnit();
+        return windUnit().format(kmh);
     }
 
     private double displayWind(double kmh) {
-        return s.imperial ? kmh * 0.621371 : kmh;
+        return windUnit().fromKmh(kmh);
     }
 
-    private String windUnit() {
-        return s.imperial ? "mph" : "km/h";
+    /** The unit chosen on the forecast page; until then mph for imperial and km/h for metric. */
+    private WindUnit windUnit() {
+        String saved = a.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE).getString(WIND_UNIT, "");
+        return WindUnit.parse(saved, s.imperial ? WindUnit.MPH : WindUnit.KMH);
+    }
+
+    private void chooseWindUnit() {
+        WindUnit[] units = WindUnit.values();
+        String[] labels = new String[units.length];
+        for (int i = 0; i < units.length; i++) labels[i] = units[i].label;
+        new AlertDialog.Builder(a).setTitle("Wind unit")
+                .setSingleChoiceItems(labels, windUnit().ordinal(), (dialog, which) -> {
+                    a.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE).edit()
+                            .putString(WIND_UNIT, units[which].name()).apply();
+                    dialog.dismiss();
+                    host.go(route);
+                })
+                .setNegativeButton("Cancel", null).show();
     }
 
     private String rainAmount(double mm) {
@@ -1970,7 +1995,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         return s.imperial ? String.format(Locale.US, "%.2f in", mm / 25.4) : String.format(Locale.US, "%.1f mm", mm);
     }
 
-    private static final String FORECAST_PREFS = "forecast_display", PRESSURE_UNIT = "pressure_unit";
+    private static final String FORECAST_PREFS = "forecast_display", PRESSURE_UNIT = "pressure_unit", WIND_UNIT = "wind_unit";
 
     /** The unit chosen on the forecast page; until then inHg for imperial and hPa for metric. */
     private PressureUnit pressureUnit() {
@@ -2070,7 +2095,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         List<ForecastDay> days = s.forecast == null ? Collections.emptyList() : s.forecast.days;
         WindChart chart = new WindChart(days);
         String caption = chart.hasGusts ? " · dashed: gusts" : "";
-        section(body, "Daily max wind", "Next 5 days · " + windUnit() + caption);
+        section(body, "Daily max wind", "Next 5 days · " + windUnit().symbol + caption);
         body.addView(chart, new LinearLayout.LayoutParams(-1, dp(110)));
         if (Double.isFinite(chart.axisMax)) body.addView(chart.dailyValues(), gap(10));
     }
@@ -2592,19 +2617,19 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
                 if (Double.isFinite(gusts[i])) description.append(" gusts ").append(windSpeed(gust));
             }
             hasGusts = anyGust;
-            axisMax = max < 0 ? Double.NaN : Math.max(10, Math.ceil(max / 10) * 10);
+            axisMax = max < 0 ? Double.NaN : windUnit().axisMax(max);
             setContentDescription(Double.isFinite(axisMax) ? description.toString() : a.getString(R.string.forecast_wind_empty));
         }
 
         private View dailyValues() {
             LinearLayout values = row();
             for (int i = 0; i < speeds.length; i++) {
-                String value = Double.isFinite(speeds[i]) ? Math.round(speeds[i]) + " " + windUnit() : "—";
+                String value = Double.isFinite(speeds[i]) ? Math.round(speeds[i]) + " " + windUnit().symbol : "—";
                 String gust = Double.isFinite(gusts[i]) ? " / " + Math.round(gusts[i]) : "";
                 TextView label = text(Double.isFinite(speeds[i]) ? Math.round(speeds[i]) + gust : value, 12, INK, false);
                 label.setGravity(Gravity.CENTER);
                 label.setContentDescription(dates[i] + ", maximum wind " + value
-                        + (gust.isEmpty() ? "" : ", gusts " + Math.round(gusts[i]) + " " + windUnit()));
+                        + (gust.isEmpty() ? "" : ", gusts " + Math.round(gusts[i]) + " " + windUnit().symbol));
                 values.addView(label, weight());
             }
             return values;
