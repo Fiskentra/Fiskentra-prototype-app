@@ -8,7 +8,7 @@ $json = Join-Path $repo 'build\test-deps\json-20240303.jar'
 if (-not (Test-Path -LiteralPath $json)) { throw 'Run Test-RoutingParser.ps1 to prepare the shared JSON test dependency.' }
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $source = Join-Path $repo 'app\src\main\java\com\fiskentra\app'
-$files = @('data\PointLedger.java', 'model\SavedPoint.java', 'model\WeatherSnapshot.java',
+$files = @('data\PointLedger.java', 'model\SavedPoint.java', 'model\BiteScores.java', 'model\WeatherSnapshot.java',
     'model\CatchDetails.java', 'model\CapturePolicy.java', 'model\LocationQualityPolicy.java',
     'backend\CloudDataPolicy.java', 'backend\AccountBackupTransport.java') | ForEach-Object { Join-Path $source $_ }
 $stubs = Get-ChildItem -LiteralPath (Join-Path $repo 'tests\accounttransport') -Filter '*.java' -Recurse -File |

@@ -91,7 +91,8 @@ public final class BackupLocalStoreTest {
         File photo = new File(photos, "source.png"); Files.write(photo.toPath(), original());
         SavedPoint point = f.points.insert(new SavedPoint(1000, 56.15, 24.16, 1000, "Catch", "original Ω note", WEATHER,
                 new CatchDetails("Pike", 62.4, 2.45, "spoon", "catch notes", false, photo.getAbsolutePath()),
-                "Favorite place", "fish", 0xff123456, 24, "button-event-1", 2000, true, 1, "LOCATED", 999, 3.3, "gps"));
+                "Favorite place", "fish", 0xff123456, 24, "button-event-1", 2000, true, 1, "LOCATED", 999, 3.3, "gps")
+                .withBiteScores(new com.fiskentra.app.model.BiteScores(990, 1, java.util.Map.of("Pike", 4))));
         JSONArray route = new JSONArray().put(new JSONObject().put("lat",56.1).put("lon",24.1).put("time",900).put("segment",false))
                 .put(new JSONObject().put("lat",56.2).put("lon",24.2).put("time",1500).put("segment",true));
         f.tripPrefs.values.put("sessions", new JSONArray().put(new JSONObject().put("id",2000).put("started_at",900).put("ended_at",1900)
@@ -113,6 +114,15 @@ public final class BackupLocalStoreTest {
 
         Fixture target = new Fixture(); String backupId = UUID.randomUUID().toString();
         BackupLocalStore.RestoreResult restored = target.store.restore(A, backupId, snap.data, snap.photos);
+        check(target.points.snapshot().points.get(0).biteScores.of("Pike")==4, "bite outlook is restored from a backup");
+        JSONObject backupRow = BackupCodec.point(originalPoint);
+        JSONObject future = new JSONObject(backupRow.toString()); future.getJSONObject("bite_outlook").put("new_key", "x").getJSONObject("scores").put("Future fish", 5);
+        BackupCodec.validatePoint(future); check(true, "unknown fish and keys from a later version are accepted");
+        for (Object bad : new Object[]{6, -1, 2.5, "3", JSONObject.NULL}) {
+            JSONObject damaged = new JSONObject(backupRow.toString()); damaged.getJSONObject("bite_outlook").getJSONObject("scores").put("Pike", bad);
+            fails(() -> BackupCodec.validatePoint(damaged), "a score of " + bad + " is rejected");
+        }
+        JSONObject noOutlook = BackupCodec.point(originalPoint.withBiteScores(null)); check(!noOutlook.has("bite_outlook"), "no outlook, no key");
         check(restored.complete && restored.points==1 && restored.trips==2 && restored.photos==1 && restored.conflicts==0, "fresh phone full restore complete");
         SavedPoint imported = target.points.snapshot().points.get(0);
         check(imported.timestamp==originalPoint.timestamp && imported.favorite && imported.title.equals(originalPoint.title)

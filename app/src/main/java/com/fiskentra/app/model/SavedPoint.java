@@ -23,6 +23,8 @@ public final class SavedPoint {
     public final long locatedAtUtc;
     public final double locationAccuracy;
     public final String locationSource;
+    /** Bite outlook in the hour of a catch, or null when no forecast covered it. */
+    public final BiteScores biteScores;
 
     public SavedPoint(long id, double latitude, double longitude, long timestamp, String type, String note) {
         this(id, latitude, longitude, timestamp, type, note, null, null, "");
@@ -78,6 +80,16 @@ public final class SavedPoint {
             String symbol, int color, int size, String eventId, long tripId, boolean favorite,
             long revision, String locationState, long locatedAtUtc, double locationAccuracy,
             String locationSource) {
+        this(id, latitude, longitude, timestamp, type, note, weather, catchDetails, title, symbol, color, size,
+                eventId, tripId, favorite, revision, locationState, locatedAtUtc, locationAccuracy, locationSource, null);
+    }
+
+    public SavedPoint(long id, double latitude, double longitude, long timestamp, String type,
+            String note, WeatherSnapshot weather, CatchDetails catchDetails, String title,
+            String symbol, int color, int size, String eventId, long tripId, boolean favorite,
+            long revision, String locationState, long locatedAtUtc, double locationAccuracy,
+            String locationSource, BiteScores biteScores) {
+        this.biteScores = biteScores;
         this.id = id;
         this.latitude = latitude;
         this.longitude = longitude;
@@ -109,7 +121,13 @@ public final class SavedPoint {
             String title, String symbol, int color, int size, long trip, boolean starred, long rev) {
         return new SavedPoint(id, latitude, longitude, timestamp, type, note, weather, details, title,
                 symbol, color, size, eventId, trip, starred, rev, locationState, locatedAtUtc,
-                locationAccuracy, locationSource);
+                locationAccuracy, locationSource, biteScores);
+    }
+
+    public SavedPoint withBiteScores(BiteScores value) {
+        return new SavedPoint(id, latitude, longitude, timestamp, type, note, weather, catchDetails, title,
+                symbol, color, size, eventId, tripId, favorite, revision, locationState, locatedAtUtc,
+                locationAccuracy, locationSource, value);
     }
 
     public SavedPoint withWeather(WeatherSnapshot value) {
@@ -135,6 +153,14 @@ public final class SavedPoint {
         if (!Double.isFinite(lat) || !Double.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180)
             throw new IllegalArgumentException("Invalid coordinates");
         return new SavedPoint(id, lat, lon, timestamp, type, note, weather, catchDetails, title,
-                symbol, color, size, eventId, tripId, favorite, revision, "LOCATED", fixTime, accuracy, source);
+                symbol, color, size, eventId, tripId, favorite, revision, "LOCATED", fixTime, accuracy, source,
+                near(lat, lon) ? biteScores : null);
+    }
+
+    /** Within about 10 km, as far as one forecast reaches; a catch moved further loses its bite scores. */
+    private boolean near(double lat, double lon) {
+        if (!hasLocation()) return false;
+        double north = (lat - latitude) * 111.2, east = (lon - longitude) * 111.2 * Math.cos(Math.toRadians(lat));
+        return Math.hypot(north, east) <= 10;
     }
 }

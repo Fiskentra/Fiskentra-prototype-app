@@ -1,4 +1,5 @@
 import com.fiskentra.app.data.PointLedger;
+import com.fiskentra.app.model.BiteScores;
 import com.fiskentra.app.model.SavedPoint;
 import com.fiskentra.app.model.CatchDetails;
 import com.fiskentra.app.model.CapturePolicy;
@@ -51,6 +52,22 @@ public final class PointLedgerTest {
             check(store.find(one.id).catchDetails.depthM == 4.5 && store.find(one.id).catchDetails.tackle.equals("Spinning rod, 0.12 braid"), "catch depth and tackle persist across reopen");
             check(!enriched.catchDetails.toCloudJson().has("local_photo_path") && enriched.catchDetails.toCloudJson().getDouble("depth_m") == 4.5, "cloud catch keeps depth, drops device path");
             check(!new CatchDetails("Perch",0,0,"","",false,"").toCloudJson().has("depth_m"), "unset depth is not sent");
+            String beforeUpdate = PointLedger.encode(store.find(one.id)).toString();
+            check(PointLedger.encode(PointLedger.decode(new JSONObject(beforeUpdate))).toString().equals(beforeUpdate), "an old record reads and writes back unchanged");
+            // Bite outlook of the catch hour: optional, kept by every other edit, tied to the place.
+            check(!PointLedger.encode(store.find(one.id)).has("bite_outlook") && store.find(one.id).biteScores == null, "records without an outlook stay as they were");
+            store.edit(one.id, p -> p.withBiteScores(new BiteScores(900, 1, java.util.Map.of("Pike", 4, "Roach", 2))));
+            store.edit(one.id, p -> p.withMetadata("Later", p.type, "n").withWeather(null).withFavorite(false).withTripId(5)
+                    .withCatchDetails(p.catchDetails).withAppearance("Later", "fish", 1, 20));
+            store = open(file); BiteScores kept = store.find(one.id).biteScores;
+            check(kept != null && kept.of(" pike ") == 4 && kept.of("Roach") == 2 && kept.of("Wrasse") == -1 && kept.forecastAt == 900 && kept.rules == 1,
+                    "outlook survives other edits and a restart");
+            check(store.find(one.id).withLocation(56.11, 24.21, 1, 1, "manual").biteScores != null, "a small position fix keeps the outlook");
+            check(store.find(one.id).withLocation(57, 24.2, 1, 1, "manual").biteScores == null, "another place drops the outlook");
+            check(BiteScores.fromJson(new JSONObject("{\"scores\":{\"Pike\":9,\"Roach\":\"x\",\"Perch\":2.5}}")) == null && BiteScores.fromJson(new JSONObject("{\"scores\":5}")) == null
+                    && BiteScores.fromJson(null) == null, "a damaged outlook is ignored");
+            JSONObject broken = PointLedger.encode(store.find(one.id)).put("bite_outlook", "damaged");
+            check(PointLedger.decode(broken).biteScores == null && PointLedger.decode(broken).title.equals("Later"), "a damaged outlook never blocks the catch");
             // Never-uploaded delete completes locally and is crash-atomic with the tombstone.
             store.delete(one.id); store = open(file);
             check(store.find(one.id) == null && store.isDeleted(one.id), "offline delete survived reopen");

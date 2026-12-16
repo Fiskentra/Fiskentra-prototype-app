@@ -93,6 +93,12 @@ public final class PointStore {
     }
     public void delete(long id) { ledger.delete(id); }
     public SavedPoint updateWeather(long id, WeatherSnapshot weather) { return ledger.edit(id, p -> p.withWeather(weather)); }
+    /** Fills the scores of a catch that has none; null when there was nothing to do. */
+    public SavedPoint fillBiteScores(long id, com.fiskentra.app.model.BiteScores scores) {
+        SavedPoint point = find(id);
+        if (point == null || scores == null || point.biteScores != null) return null;
+        return ledger.editIfRevision(id, point.revision, p -> p.withBiteScores(scores));
+    }
     public SavedPoint updateCatchDetails(long id, CatchDetails details) { return ledger.edit(id, p -> p.withCatchDetails(details)); }
     public SavedPoint updateMetadata(long id, String title, String type, String note) {
         SavedPoint previous = find(id);

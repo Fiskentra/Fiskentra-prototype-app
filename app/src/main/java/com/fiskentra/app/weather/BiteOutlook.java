@@ -4,6 +4,7 @@ import com.fiskentra.app.model.ForecastDay;
 import com.fiskentra.app.model.ForecastHour;
 import com.fiskentra.app.model.MarineForecast;
 import com.fiskentra.app.model.RiverForecast;
+import com.fiskentra.app.model.WeatherForecast;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -22,6 +23,8 @@ import java.util.List;
  */
 public final class BiteOutlook {
     public static final int MAX = 5;
+    /** Stored with every catch. Raise it whenever a change here can give the same hour another score. */
+    public static final int RULES = 1;
     private static final long HOUR = 3_600_000L;
 
     public final long timeMillis;
@@ -33,6 +36,23 @@ public final class BiteOutlook {
         this.timeMillis = timeMillis;
         this.score = score;
         this.reasons = Collections.unmodifiableList(reasons);
+    }
+
+    /**
+     * Outlooks aligned with the hours of a forecast, using its sea and river data. {@code reading} is the
+     * angler's own water temperature or null; {@code estimates} is {@link WaterTemperature#estimates}.
+     */
+    public static List<BiteOutlook> forForecast(String species, WeatherForecast forecast, WaterTemperature reading,
+            WaterTemperature[] estimates) {
+        WaterTemperature[] water = estimates;
+        if (reading == null && forecast.marine != null && FishingAdvisor.seaFish(species)) {
+            // Sea fish: modelled sea surface temperature where the marine forecast has it, else the air estimate.
+            water = WaterTemperature.seaSurface(forecast.hours, forecast.marine);
+            for (int i = 0; i < water.length; i++) if (water[i] == null && i < estimates.length) water[i] = estimates[i];
+        }
+        ZoneId zone = (forecast.timezone.isEmpty() ? java.util.TimeZone.getDefault()
+                : java.util.TimeZone.getTimeZone(forecast.timezone)).toZoneId();
+        return forHours(species, forecast.hours, forecast.days, zone, reading, water, forecast.marine, forecast.river);
     }
 
     /** One outlook per entry of {@code hours}; a null entry where the score cannot be formed. */

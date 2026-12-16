@@ -2,6 +2,7 @@ import com.fiskentra.app.backend.CloudPointCodec;
 import com.fiskentra.app.backend.CloudSyncLedger;
 import com.fiskentra.app.data.PointLedger;
 import com.fiskentra.app.model.CatchDetails;
+import com.fiskentra.app.model.BiteScores;
 import com.fiskentra.app.model.SavedPoint;
 import org.json.JSONObject;
 import java.io.IOException;
@@ -23,6 +24,28 @@ public final class CloudSyncLedgerTest {
                 "Original", "fish", 0xFF33AA55, 22, "event:" + id, 77, true, 1, "LOCATED", id, 5, "gps");
     }
     public static void main(String[] args) throws Exception {
+        SavedPoint scored = point(500).withBiteScores(new BiteScores(400, 1, java.util.Map.of("Pike", 3)));
+        JSONObject sent = CloudPointCodec.encode(scored);
+        SavedPoint received = CloudPointCodec.decode(A, "33333333-3333-4333-8333-333333333333", sent, 9);
+        check(received.biteScores.of("Pike") == 3 && CloudPointCodec.merge(point(500), received).biteScores.of("Pike") == 3, "bite outlook goes through the cloud copy");
+        JSONObject oldCopy = CloudPointCodec.encode(point(500)); String oldRemote = "44444444-4444-4444-8444-444444444444";
+        check(!oldCopy.has("bite_outlook") && CloudPointCodec.canonical(CloudPointCodec.encode(CloudPointCodec.decode(A, oldRemote, oldCopy, 9)))
+                .equals(CloudPointCodec.canonical(oldCopy)), "a point without an outlook is not queued again after the update");
+        SavedPoint fromOldApp = CloudPointCodec.decode(A, oldRemote, oldCopy, 9).withMetadata("Renamed on an old phone", "Catch", "note");
+        SavedPoint keptLocal = CloudPointCodec.merge(scored, fromOldApp);
+        check(keptLocal.biteScores.of("Pike") == 3 && keptLocal.title.equals("Renamed on an old phone"), "a cloud copy from an older app keeps the local outlook");
+        check(CloudPointCodec.merge(scored, fromOldApp.withLocation(58, 24.2, 1, 1, "manual")).biteScores == null, "not when the catch was moved elsewhere");
+        Disk keptDisk = new Disk(); CloudSyncLedger keptCloud = new CloudSyncLedger(keptDisk); Disk keptPoints = new Disk();
+        PointLedger keptStore = new PointLedger(keptPoints, "[]", "[]", "{}"); SavedPoint keptPoint = keptStore.insert(keptLocal);
+        keptCloud.connect(A, java.util.Collections.emptyList());
+        keptCloud.restored(A, oldRemote, keptPoint, 5, false, CloudPointCodec.encode(fromOldApp));
+        check(keptCloud.status(A, keptPoint.id).equals("pending"), "the kept outlook is waiting to be sent, not a conflict");
+        CloudSyncLedger.Request addsOutlook = keptCloud.claim(A, Long.MAX_VALUE, keptStore);
+        check(addsOutlook.expectedVersion == 5 && addsOutlook.payload.has("bite_outlook"), "it is sent on top of the downloaded version");
+        keptCloud.finish(addsOutlook, 6, "", 0); check(keptCloud.pending(A) == 0, "and then everything is in sync");
+        keptCloud.restored(A, oldRemote, keptPoint.withMetadata("Another local edit", "Catch", "note"), 7, false, CloudPointCodec.encode(fromOldApp));
+        check(keptCloud.status(A, keptPoint.id).equals("conflict"), "a real difference is still a conflict");
+        check(CloudPointCodec.canonical(CloudPointCodec.encode(received)).equals(CloudPointCodec.canonical(sent)), "bite outlook makes no false difference after download");
         Disk disk = new Disk(); CloudSyncLedger cloud = new CloudSyncLedger(disk);
         Disk localDisk = new Disk(); PointLedger local = new PointLedger(localDisk, "[]", "[]", "{}");
         SavedPoint first = local.insert(point(1000));

@@ -1,6 +1,7 @@
 package com.fiskentra.app.backend;
 
 import com.fiskentra.app.data.PointLedger;
+import com.fiskentra.app.model.BiteScores;
 import com.fiskentra.app.model.FishingDay;
 import com.fiskentra.app.model.SavedPoint;
 import com.fiskentra.app.model.WeatherSnapshot;
@@ -48,6 +49,7 @@ public final class BackupCodec {
         if (value.has("locationAccuracy") && (!Double.isFinite(value.getDouble("locationAccuracy"))
                 || value.getDouble("locationAccuracy") < 0)) throw new IllegalArgumentException("Invalid point accuracy");
         if (value.has("weather")) weather(value.getJSONObject("weather"));
+        if (value.has("bite_outlook")) BiteScores.validate(value.getJSONObject("bite_outlook"));
         if (value.has("catch_details")) {
             JSONObject details = value.getJSONObject("catch_details");
             if (details.has("local_photo_path")) throw new IllegalArgumentException("Device photo path in backup");
