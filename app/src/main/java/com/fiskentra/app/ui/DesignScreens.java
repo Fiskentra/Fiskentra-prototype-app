@@ -1565,11 +1565,24 @@ public final class DesignScreens {
                 "An indicative 0–5 score for " + s.species + " in each forecast hour. It is a planning hint, not a promise of fish."
                         + "\n\nTime of day follows the species guide (see DATA SOURCE). Pressure, wind and rain adjustments are common angler rules of thumb, not measured effects."
                         + "\n\nCold water lowers carp (FAO: feeding practically stops below about 8 °C and slows below about 15 °C) and, by 1 point below 8 °C, tench, wels catfish and crucian carp, which feed little in winter. Those three have no published threshold here, so carp's is borrowed. Bream stayed active in water below 4 °C in a UK river study, so it is not lowered."
+                        + warmWaterHelp()
                         + waterMovementHelp()
                         + "\n\nWater temperature is your reading from Detailed forecast › Water temperature, or an estimate from the 7-day mean air temperature."
                         + "\n\nGusts of " + windSpeed(50) + " or more (near gale) take a point for safety on open water."
                         + "\n\nThunderstorms always score 0. Tap an hour to see why it scored as it did."));
         return line;
+    }
+
+    /** How warm water enters the score of the selected fish; "" for fish without a limit. */
+    private String warmWaterHelp() {
+        if (!BiteOutlook.usesWarmWater(s.species)) return "";
+        if ("Atlantic cod".equals(s.species)) return "\n\nWater at " + temperature(15)
+                + " or more takes 1 point: tagged cod on the Norwegian Skagerrak coast then stayed out of the shallows (Freitas et al. 2015).";
+        if ("Pike".equals(s.species)) return "\n\nWater at " + temperature(21)
+                + " or more takes 1 point. The Pike Anglers' Club gives it as the most at which to fish for pike, because they recover poorly after release. It says little about whether they bite.";
+        return "\n\nWarm water takes 1 point from " + temperature(18) + " and 2 from " + temperature(20)
+                + ", when Inland Fisheries Ireland and Northern Ireland's DAERA ask anglers to stop fishing for salmon and trout. "
+                + "An estimated temperature takes 1 point at most: measure the water on warm days.";
     }
 
     /** How the tide or river enters the score of the selected fish; "" for fish it does not affect. */

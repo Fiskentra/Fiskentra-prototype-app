@@ -32,6 +32,11 @@ public final class WaterTemperature {
         return new WaterTemperature(celsius, true, "measured");
     }
 
+    /** Whether this is only the rough estimate from air temperature. */
+    boolean estimated() {
+        return "estimated".equals(source);
+    }
+
     /** Modelled sea surface temperature from the Open-Meteo Marine API. */
     public static WaterTemperature seaSurface(double celsius) {
         return new WaterTemperature(celsius, false, "sea surface");
