@@ -1,6 +1,6 @@
 # Fiskentra Project Status
 
-The current Android version is **0.30.6 / versionCode 51**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
+The current Android version is **0.30.7 / versionCode 52**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
 
 - 0.30.1 — reworked forecast page (bite outlook, charts, more weather data).
 - 0.30.2 — journal keeps entries when one stored entry is damaged; trip days marked in the calendar.
@@ -8,6 +8,7 @@ The current Android version is **0.30.6 / versionCode 51**. Every update merged 
 - 0.30.4 — Catch details gain depth and tackle (saved, synced and backed up); audio-note and location-sharing stubs removed; Map tools "Distance ring" (on/off) draws a circle around the live GPS position whose radius follows the zoom (round steps like 50 m, 200 m, 1 km) and is labelled with the distance; an inner ring at half the radius has its own label.
 - 0.30.5 — Code clean-up: removed the old map panel (FieldMapPanel and its HUD/search/canvas), road routing (Valhalla client, RoadRoute), voice guidance (also from the guidance and track-return panels), the 12 legacy MainActivity screens and their helpers, and resources only they used.
 - 0.30.6 — Forecast page: wind in km/h, m/s or mph (tap Wind), and the last measured Kp with its time when NOAA's feed has a gap.
+- 0.30.7 — Bite score: the tide adds a point for flounder and sea trout and a rising river for Atlantic salmon; surge, as in the Baltic, is not counted as a tide.
 
 Earlier candidate **0.29.2 / versionCode 47**. Personal danger zones can be drawn with one finger. The app alerts within 100 m of the nearest boundary. See the [Android 0.29.2 notes](README.md#android-0292-versioncode-47) for drawing and alert behavior. The Wind layer now stays visible on short or zoomed displays (compact panel, then a one-line row), no longer requires Android's validated-network flag and shows the failure reason. APK file `artifacts/Fiskentra-0.29.2-wind-fix-debug.apk`.
 
