@@ -31,6 +31,7 @@ $sources = @(
     (Join-Path $source 'weather\OpenMeteoFlood.java')
     (Join-Path $source 'weather\FishingAdvisor.java')
     (Join-Path $source 'weather\BiteOutlook.java')
+    (Join-Path $source 'weather\WaterMovement.java')
     (Join-Path $source 'weather\PressureTrend.java')
     (Join-Path $source 'weather\MoonCalc.java')
     (Join-Path $source 'weather\SunCalc.java')
@@ -42,6 +43,7 @@ $sources = @(
     (Join-Path $repo 'tests\OpenMeteoForecastTest.java')
     (Join-Path $repo 'tests\FishingAdvisorTest.java')
     (Join-Path $repo 'tests\BiteOutlookTest.java')
+    (Join-Path $repo 'tests\WaterMovementTest.java')
     (Join-Path $repo 'tests\PressureTrendTest.java')
     (Join-Path $repo 'tests\MoonCalcTest.java')
     (Join-Path $repo 'tests\PressureUnitTest.java')
@@ -62,6 +64,8 @@ if($LASTEXITCODE -ne 0){throw 'Forecast tests failed'}
 if($LASTEXITCODE -ne 0){throw 'Weather planning guidance tests failed'}
 & (Join-Path $Jdk 'bin\java.exe') -cp "$output;$json;$AndroidJar" com.fiskentra.app.weather.BiteOutlookTest
 if($LASTEXITCODE -ne 0){throw 'Bite outlook tests failed'}
+& (Join-Path $Jdk 'bin\java.exe') -cp "$output;$json;$AndroidJar" com.fiskentra.app.weather.WaterMovementTest
+if($LASTEXITCODE -ne 0){throw 'Water movement tests failed'}
 & (Join-Path $Jdk 'bin\java.exe') -cp "$output;$json;$AndroidJar" com.fiskentra.app.weather.PressureTrendTest
 if($LASTEXITCODE -ne 0){throw 'Pressure trend tests failed'}
 & (Join-Path $Jdk 'bin\java.exe') -cp "$output;$json;$AndroidJar" com.fiskentra.app.weather.MoonCalcTest

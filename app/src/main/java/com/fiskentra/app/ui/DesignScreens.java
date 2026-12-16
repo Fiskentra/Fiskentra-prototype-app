@@ -30,6 +30,7 @@ import com.fiskentra.app.weather.PressureTrend;
 import com.fiskentra.app.weather.PressureUnit;
 import com.fiskentra.app.weather.WindUnit;
 import com.fiskentra.app.weather.SunCalc;
+import com.fiskentra.app.weather.WaterMovement;
 import com.fiskentra.app.weather.WaterTemperature;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -1267,7 +1268,7 @@ public final class DesignScreens {
             estimates = sea;
         }
         return BiteOutlook.forHours(species, s.forecast.hours, s.forecast.days, weatherZone().toZoneId(),
-                reading, estimates);
+                reading, estimates, s.forecast.marine, s.forecast.river);
     }
 
     /** Sea values for the current hour, or null inland or without marine data. */
@@ -1327,7 +1328,8 @@ public final class DesignScreens {
         body.append(String.format(Locale.US, "\n\nOpen-Meteo Marine model cell %.1f km away.", marine.distanceKm))
                 .append(" Sea level includes tides and surge, relative to mean sea level. It is modelled at a coarse grid: "
                         + "do not use it for navigation, and check the official tide table for your harbour.")
-                .append("\n\nFor sea fish the bite outlook uses this sea surface temperature when you have not entered a reading.");
+                .append("\n\nFor sea fish the bite outlook uses this sea surface temperature when you have not entered a reading. "
+                        + "Where there is a clear tide, it can add a point for flounder and sea trout.");
         message("Sea", body.toString());
     }
 
@@ -1557,10 +1559,31 @@ public final class DesignScreens {
                 "An indicative 0–5 score for " + s.species + " in each forecast hour. It is a planning hint, not a promise of fish."
                         + "\n\nTime of day follows the species guide (see DATA SOURCE). Pressure, wind and rain adjustments are common angler rules of thumb, not measured effects."
                         + "\n\nCold water lowers carp (FAO: feeding practically stops below about 8 °C and slows below about 15 °C) and, by 1 point below 8 °C, tench, wels catfish and crucian carp, which feed little in winter. Those three have no published threshold here, so carp's is borrowed. Bream stayed active in water below 4 °C in a UK river study, so it is not lowered."
+                        + waterMovementHelp()
                         + "\n\nWater temperature is your reading from Detailed forecast › Water temperature, or an estimate from the 7-day mean air temperature."
                         + "\n\nGusts of " + windSpeed(50) + " or more (near gale) take a point for safety on open water."
                         + "\n\nThunderstorms always score 0. Tap an hour to see why it scored as it did."));
         return line;
+    }
+
+    /** How the tide or river enters the score of the selected fish; "" for fish it does not affect. */
+    private String waterMovementHelp() {
+        String rule;
+        if (WaterMovement.usesTide(s.species)) {
+            rule = ("Sea trout".equals(s.species) ? "Hours with the tide coming in" : "Hours within 2 h of high water")
+                    + " get 1 extra point, because the species guide ties this fish to the tide. Tides smaller than "
+                    + (s.imperial ? "1 ft" : "0.3 m") + " are ignored. The tide is modelled: check the local tide table.";
+            if (s.forecast != null && !WaterMovement.hasTide(s.forecast.marine))
+                rule += " There is no clear tide in the data for this place, so the score leaves it out.";
+        } else if (WaterMovement.usesRiver(s.species)) {
+            rule = "Days when the river has risen by 20% or more in 3 days, and is not falling again, get 1 extra point, because the species guide ties "
+                    + "salmon runs to rising water. The flow is modelled for the largest river nearby, which may not be yours.";
+            if (s.forecast != null && s.forecast.river == null)
+                rule += " There is no river data for this place, so the score leaves it out.";
+        } else {
+            return "";
+        }
+        return "\n\n" + rule + " The size limit is our own choice.";
     }
 
     private void hourValue(LinearLayout cell, int iconId, String value) {
@@ -2161,7 +2184,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
                 .append(" The 5 km grid resolves sizeable rivers only: it says nothing about a lake or a small stream, and "
                         + "it is not an official flood warning.")
                 .append("\n\nRising, murky water after rain and very low water both change where fish hold; "
-                        + "the bite outlook does not use river flow.");
+                        + "the bite outlook uses river flow for Atlantic salmon only: a clear rise can add a point.");
         message("River flow", body.toString());
     }
 
