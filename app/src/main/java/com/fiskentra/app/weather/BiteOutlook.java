@@ -2,6 +2,8 @@ package com.fiskentra.app.weather;
 
 import com.fiskentra.app.model.ForecastDay;
 import com.fiskentra.app.model.ForecastHour;
+import com.fiskentra.app.model.MarineForecast;
+import com.fiskentra.app.model.RiverForecast;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -45,12 +47,20 @@ public final class BiteOutlook {
      */
     public static List<BiteOutlook> forHours(String species, List<ForecastHour> hours, List<ForecastDay> days,
             ZoneId zone, WaterTemperature measured, WaterTemperature[] estimates) {
+        return forHours(species, hours, days, zone, measured, estimates, null, null);
+    }
+
+    /** As above with the tide and river flow, for the few fish {@link WaterMovement} covers; either may be null. */
+    public static List<BiteOutlook> forHours(String species, List<ForecastHour> hours, List<ForecastDay> days,
+            ZoneId zone, WaterTemperature measured, WaterTemperature[] estimates,
+            MarineForecast marine, RiverForecast river) {
+        WaterMovement movement = WaterMovement.of(species, marine, river);
         List<BiteOutlook> result = new ArrayList<>(hours.size());
         for (int i = 0; i < hours.size(); i++) {
             ForecastHour earlier = i >= 3 ? hours.get(i - 3) : null;
             WaterTemperature water = measured != null ? measured
                     : estimates != null && i < estimates.length ? estimates[i] : null;
-            result.add(forHour(species, hours.get(i), earlier, days, zone, water));
+            result.add(forHour(species, hours.get(i), earlier, days, zone, water, movement));
         }
         return result;
     }
@@ -63,11 +73,21 @@ public final class BiteOutlook {
     /** {@code threeHoursEarlier} must be exactly three hours before {@code hour} or it is ignored. */
     public static BiteOutlook forHour(String species, ForecastHour hour, ForecastHour threeHoursEarlier,
             List<ForecastDay> days, ZoneId zone, WaterTemperature water) {
+        return forHour(species, hour, threeHoursEarlier, days, zone, water, null);
+    }
+
+    private static BiteOutlook forHour(String species, ForecastHour hour, ForecastHour threeHoursEarlier,
+            List<ForecastDay> days, ZoneId zone, WaterTemperature water, WaterMovement movement) {
         FishingAdvisor.Period period = FishingAdvisor.periodFor(species);
         if (hour == null || hour.timeMillis <= 0 || period == null || zone == null) return null;
         List<String> reasons = new ArrayList<>();
         LocalDateTime middle = LocalDateTime.ofInstant(Instant.ofEpochMilli(hour.timeMillis + HOUR / 2), zone);
         int score = 1 + timing(period, middle, dayFor(days, middle.toLocalDate()), reasons);
+        String moving = movement == null ? null : movement.reason(hour.timeMillis);
+        if (moving != null) {
+            score++;
+            reasons.add(moving);
+        }
         score -= coldWater(species, water, reasons);
 
         double change = pressureChange3h(threeHoursEarlier, hour);
