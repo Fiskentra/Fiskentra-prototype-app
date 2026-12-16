@@ -944,8 +944,10 @@ public final class DesignScreens {
         if (!window.isEmpty()) {
             BiteOutlook start = window.get(0), end = window.get(window.size() - 1);
             details.append("\n").append(s.species).append(" bite outlook ").append(start.score).append("/")
-                    .append(BiteOutlook.MAX).append(" at best, ").append(weatherTime(start.timeMillis, "HH:mm"))
-                    .append("–").append(weatherTime(end.timeMillis + 3_600_000L, "HH:mm")).append(" (indicative)");
+                    .append(BiteOutlook.MAX);
+            String from = weatherTime(start.timeMillis, "HH:mm"), to = weatherTime(end.timeMillis + 3_600_000L, "HH:mm");
+            // A flat day runs from midnight to midnight.
+            details.append(from.equals(to) ? " all day" : " at best, " + from + "–" + to).append(" (indicative)");
         }
         details.append("\nLow ").append(temperature(day.minTemperatureC)).append(" · High ").append(temperature(day.maxTemperatureC));
         details.append("\nPrecipitation ").append(percent(day.precipitationProbabilityPercent)).append(" · ").append(rainAmount(day.precipitationMm));
@@ -1537,6 +1539,10 @@ public final class DesignScreens {
             window = BiteOutlook.bestWindow(next);
             if (next.isEmpty()) label = "No upcoming hours for a bite outlook.";
             else if (window == null) label = "No standout bite window in the next 24 h.";
+            else if (window.size() == next.size()) {
+                label = "Same bite outlook for the next " + next.size() + " h · " + window.get(0).score + "/" + BiteOutlook.MAX;
+                window = null; // no hour stands out, so no highlight
+            }
             else {
                 BiteOutlook start = window.get(0), end = window.get(window.size() - 1);
                 String today = weatherTime(now, "yyyy-MM-dd");
