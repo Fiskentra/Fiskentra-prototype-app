@@ -89,6 +89,7 @@ public final class BiteOutlook {
             reasons.add(moving);
         }
         score -= coldWater(species, water, reasons);
+        score -= warmWater(species, water, reasons);
 
         double change = pressureChange3h(threeHoursEarlier, hour);
         if (Double.isFinite(change)) {
@@ -222,6 +223,55 @@ public final class BiteOutlook {
             default:
                 return 0;
         }
+    }
+
+    /** Whether {@link #warmWater} has a limit for this fish. */
+    public static boolean usesWarmWater(String species) {
+        return warmLimit(species) < Double.POSITIVE_INFINITY;
+    }
+
+    /** Water temperature in °C from which this fish loses points; infinite without a source for one. */
+    private static double warmLimit(String species) {
+        if (species == null) return Double.POSITIVE_INFINITY;
+        switch (species) {
+            case "Trout":
+            case "Sea trout":
+            case "Atlantic salmon": return 18;
+            case "Pike": return 21;
+            case "Atlantic cod": return 15;
+            default: return Double.POSITIVE_INFINITY;
+        }
+    }
+
+    /**
+     * Points removed for warm water. Salmon and trout: Inland Fisheries Ireland and DAERA ask anglers to
+     * take extra care from 18 °C and to stop at 20 °C. Pike: the Pike Anglers' Club calls 21 °C the most at
+     * which to fish for them. Both are about fish surviving release as much as about feeding. Cod: tagged
+     * fish on the Skagerrak coast stayed out of the shallows above about 15 °C (Freitas et al. 2015).
+     * The estimate from air temperature is too rough for more than one point. Other fish have no limit
+     * here because no source with a figure was found, not because heat never matters to them.
+     */
+    static int warmWater(String species, WaterTemperature water, List<String> reasons) {
+        if (water == null || !(water.celsius >= warmLimit(species))) return 0;
+        String kind = " (" + water.source + "): ";
+        if ("Atlantic cod".equals(species)) {
+            reasons.add("Water at 15 °C or more" + kind + "cod keep to deeper, cooler water");
+            return 1;
+        }
+        if ("Pike".equals(species)) {
+            reasons.add("Water at 21 °C or more" + kind + "too warm to fish for pike safely");
+            return 1;
+        }
+        if (water.celsius < 20) {
+            reasons.add("Water at 18 °C or more" + kind + "salmon and trout are stressed, take extra care");
+            return 1;
+        }
+        if (water.estimated()) {
+            reasons.add("Water may be 20 °C or more" + kind + "measure it, and do not fish for salmon or trout if it is");
+            return 1;
+        }
+        reasons.add("Water at 20 °C or more" + kind + "fishery agencies ask anglers to stop fishing for salmon and trout");
+        return 2;
     }
 
     static double pressureChange3h(ForecastHour earlier, ForecastHour current) {

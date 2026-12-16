@@ -65,6 +65,29 @@ public final class WaterTemperatureTest {
                 WaterTemperature.estimate(frost, START + 99 * HOUR));
         check(estimated.reasons.contains("Water below 8 °C (estimated): carp practically stop feeding"),
                 "reason says the water temperature is estimated");
+        // Warm water: salmon and trout from 18 °C, more from 20 °C; pike from 21 °C; cod from 15 °C.
+        for (String fish : new String[]{"Trout", "Sea trout", "Atlantic salmon"}) {
+            int cool = score(fish, night, days, zone, WaterTemperature.measured(17.9));
+            check(cool == score(fish, night, days, zone, null), fish + " below 18 °C");
+            check(score(fish, night, days, zone, WaterTemperature.measured(18)) == cool - 1, fish + " at 18 °C");
+            check(score(fish, night, days, zone, WaterTemperature.measured(20)) == Math.max(0, cool - 2), fish + " at 20 °C");
+            check(score(fish, night, days, zone, WaterTemperature.seaSurface(20)) == Math.max(0, cool - 2), fish + " in a 20 °C sea");
+        }
+        List<ForecastHour> heat = new ArrayList<>();
+        for (int i = 0; i < 100; i++) heat.add(hour(START + i * HOUR, 24));
+        WaterTemperature guess = WaterTemperature.estimate(heat, START + 99 * HOUR);
+        check(guess.celsius > 20 && score("Trout", night, days, zone, guess) == score("Trout", night, days, zone, null) - 1,
+                "an estimate takes one point at most");
+        int pike = score("Pike", night, days, zone, null), cod = score("Atlantic cod", night, days, zone, null);
+        check(score("Pike", night, days, zone, WaterTemperature.measured(20.9)) == pike
+                && score("Pike", night, days, zone, WaterTemperature.measured(21)) == pike - 1, "pike from 21 °C");
+        check(score("Atlantic cod", night, days, zone, WaterTemperature.seaSurface(14.9)) == cod
+                && score("Atlantic cod", night, days, zone, WaterTemperature.seaSurface(15)) == cod - 1, "cod from 15 °C");
+        for (String fish : FishingAdvisor.SPECIES) {
+            boolean lower = score(fish, night, days, zone, WaterTemperature.measured(25))
+                    < score(fish, night, days, zone, null);
+            check(lower == BiteOutlook.usesWarmWater(fish), fish + " loses points in warm water only with a limit");
+        }
         System.out.println("WaterTemperature: " + checks + " checks passed");
     }
 
