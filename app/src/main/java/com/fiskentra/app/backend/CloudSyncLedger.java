@@ -191,7 +191,7 @@ public final class CloudSyncLedger {
             if (previous != null && !owner.equals(previous.optString("owner"))) throw new IllegalStateException("Record belongs to another account");
             JSONObject entry = create(owner, point).put("remoteId", remoteId).put("remoteVersion", version).put("deleted", deleted)
                     .put("ackPayload", CloudPointCodec.canonical(serverPayload)).put("ackDeleted", deleted).put("status", "synced");
-            if (dirty(entry)) entry.put("status", "conflict");
+            if (dirty(entry)) entry.put("status", onlyAddsOutlook(entry, serverPayload) ? "pending" : "conflict");
             entries.put(String.valueOf(point.id), entry); commit(next);
         } catch (Exception error) { throw failure(error); }
     }
@@ -203,7 +203,7 @@ public final class CloudSyncLedger {
             if (previous != null && !owner.equals(previous.optString("owner"))) throw new IllegalStateException("Record belongs to another account");
             JSONObject entry = create(owner, point).put("remoteId", remoteId).put("remoteVersion", version)
                     .put("ackPayload", CloudPointCodec.canonical(serverPayload)).put("ackDeleted", serverDeleted).put("status", "synced");
-            if (dirty(entry)) entry.put("status", "conflict");
+            if (dirty(entry)) entry.put("status", onlyAddsOutlook(entry, serverPayload) ? "pending" : "conflict");
             entries.put(String.valueOf(point.id), entry); commit(next);
         } catch (Exception error) { throw failure(error); }
     }
@@ -236,6 +236,12 @@ public final class CloudSyncLedger {
         catch (IllegalArgumentException error) { return false; }
     }
     private static void update(JSONObject entry, SavedPoint point) throws Exception { if (!entry.optBoolean("deleted")) entry.put("payload", CloudPointCodec.encode(point)); }
+    /** The phone kept a bite outlook that the cloud copy never had: send it, there is nothing to resolve. */
+    private static boolean onlyAddsOutlook(JSONObject entry, JSONObject server) throws Exception {
+        if (entry.getBoolean("deleted") || entry.optBoolean("ackDeleted") || server.has("bite_outlook")) return false;
+        JSONObject local = new JSONObject(entry.getJSONObject("payload").toString());
+        return local.remove("bite_outlook") != null && CloudPointCodec.canonical(local).equals(CloudPointCodec.canonical(server));
+    }
     private static boolean dirty(JSONObject entry) throws Exception {
         if (entry.optBoolean("deleted") && entry.optLong("remoteVersion") == 0 && !entry.has("job") && entry.optInt("attempts") == 0) return false;
         return entry.has("job") || entry.optLong("remoteVersion") == 0 || entry.getBoolean("deleted") != entry.optBoolean("ackDeleted")

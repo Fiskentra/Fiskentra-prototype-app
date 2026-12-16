@@ -9,7 +9,7 @@ $json = Join-Path $repo 'build\test-deps\json-20240303.jar'
 if (-not (Test-Path -LiteralPath $json)) { throw 'Run Test-RoutingParser.ps1 to prepare the JSON test dependency.' }
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $source = Join-Path $repo 'app\src\main\java\com\fiskentra\app'
-$files = @('data\PointLedger.java','data\FishingDayStore.java','data\TrackStore.java','model\SavedPoint.java',
+$files = @('data\PointLedger.java','data\FishingDayStore.java','data\TrackStore.java','model\SavedPoint.java','model\BiteScores.java',
     'model\CatchDetails.java','model\WeatherSnapshot.java','model\FishingDay.java','model\TrackPointPolicy.java',
     'model\CapturePolicy.java','model\LocationQualityPolicy.java','location\FiskentraLocationManager.java',
     'backend\CloudPointCodec.java','backend\AccountBackupLedger.java','backend\BackupCodec.java','backend\BackupLocalStore.java') |

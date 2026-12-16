@@ -1262,15 +1262,7 @@ public final class DesignScreens {
 
     private List<BiteOutlook> biteOutlooks(String species, WaterTemperature[] estimates) {
         if (s.forecast == null) return Collections.emptyList();
-        WaterTemperature reading = waterReading();
-        if (reading == null && s.forecast.marine != null && FishingAdvisor.seaFish(species)) {
-            // Sea fish: modelled sea surface temperature where the marine forecast has it, else the air estimate.
-            WaterTemperature[] sea = WaterTemperature.seaSurface(s.forecast.hours, s.forecast.marine);
-            for (int i = 0; i < sea.length; i++) if (sea[i] == null && i < estimates.length) sea[i] = estimates[i];
-            estimates = sea;
-        }
-        return BiteOutlook.forHours(species, s.forecast.hours, s.forecast.days, weatherZone().toZoneId(),
-                reading, estimates, s.forecast.marine, s.forecast.river);
+        return BiteOutlook.forForecast(species, s.forecast, waterReading(), estimates);
     }
 
     /** Sea values for the current hour, or null inland or without marine data. */
@@ -1343,12 +1335,17 @@ public final class DesignScreens {
 
     /** The angler's reading when it is recent and near the forecast location, otherwise null. */
     private WaterTemperature waterReading() {
-        if (s.forecast == null) return null;
-        android.content.SharedPreferences prefs = a.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE);
+        return s.forecast == null ? null
+                : waterReading(a, s.forecast.latitude, s.forecast.longitude, System.currentTimeMillis());
+    }
+
+    /** The angler's reading if it was entered before {@code atMillis}, recently and near this place, otherwise null. */
+    public static WaterTemperature waterReading(android.content.Context context, double latitude, double longitude, long atMillis) {
+        android.content.SharedPreferences prefs = context.getSharedPreferences(FORECAST_PREFS, Activity.MODE_PRIVATE);
         if (!prefs.contains(WATER_C)) return null;
         boolean applies = WaterTemperature.readingApplies(prefs.getLong(WATER_AT, 0),
                 Double.longBitsToDouble(prefs.getLong(WATER_LAT, 0)), Double.longBitsToDouble(prefs.getLong(WATER_LON, 0)),
-                System.currentTimeMillis(), s.forecast.latitude, s.forecast.longitude);
+                atMillis, latitude, longitude);
         return applies ? WaterTemperature.measured(prefs.getFloat(WATER_C, 0)) : null;
     }
 
@@ -1950,12 +1947,34 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         LinearLayout photos=row();photos.addView(pointPhoto(p,92),new LinearLayout.LayoutParams(0,dp(92),1));
         View add=tool(R.drawable.ic_camera,"Add photo",()->host.point(p,"photo"));LinearLayout.LayoutParams addLp=new LinearLayout.LayoutParams(0,dp(92),1);addLp.leftMargin=dp(8);photos.addView(add,addLp);body.addView(photos,gap(8));
         EditText species=field("Species",d==null?"":d.species,false),length=field("cm",d==null||d.lengthCm==0?"":String.valueOf(d.lengthCm),true),weight=field("kg",d==null||d.weightKg==0?"":String.valueOf(d.weightKg),true),lure=field("Lure / bait",d==null?"":d.lure,false),depth=field("m",d==null||d.depthM==0?"":String.valueOf(d.depthM),true),tackle=field("Rod, line, rig",d==null?"":d.tackle,false),notes=field("Add a note…",d==null?"":d.notes,false);
-        LinearLayout form=panel(4);form.addView(editorRow(R.drawable.ic_fish,"Species",species));form.addView(divider());form.addView(editorRow(R.drawable.ic_ruler,"Weight (kg)",weight));form.addView(divider());form.addView(editorRow(R.drawable.ic_ruler,"Length (cm)",length));form.addView(divider());form.addView(infoRow(R.drawable.ic_clock,"Time",date(p.timestamp,"HH:mm"),null));form.addView(divider());form.addView(infoRow(R.drawable.ic_map_pin,p.hasLocation()?"Location":a.getString(R.string.data_set_location),pointCoordinates(p),()->host.point(p,"map")));form.addView(divider());form.addView(editorRow(R.drawable.ic_droplet,"Depth (m)",depth));form.addView(divider());form.addView(editorRow(R.drawable.ic_fish_hook,"Lure",lure));form.addView(divider());form.addView(editorRow(R.drawable.ic_fish_hook,"Tackle",tackle));form.addView(divider());form.addView(infoRow(R.drawable.ic_cloud,"Weather (auto)",p.weather==null?"Not captured":temperature(p.weather.temperatureC)+", "+p.weather.condition(),()->host.point(p,"weather")));form.addView(divider());form.addView(editorRow(R.drawable.ic_notebook,"Note",notes));body.addView(form,gap(8));
+        LinearLayout form=panel(4);form.addView(editorRow(R.drawable.ic_fish,"Species",species));form.addView(divider());form.addView(editorRow(R.drawable.ic_ruler,"Weight (kg)",weight));form.addView(divider());form.addView(editorRow(R.drawable.ic_ruler,"Length (cm)",length));form.addView(divider());form.addView(infoRow(R.drawable.ic_clock,"Time",date(p.timestamp,"HH:mm"),null));form.addView(divider());form.addView(infoRow(R.drawable.ic_map_pin,p.hasLocation()?"Location":a.getString(R.string.data_set_location),pointCoordinates(p),()->host.point(p,"map")));form.addView(divider());form.addView(editorRow(R.drawable.ic_droplet,"Depth (m)",depth));form.addView(divider());form.addView(editorRow(R.drawable.ic_fish_hook,"Lure",lure));form.addView(divider());form.addView(editorRow(R.drawable.ic_fish_hook,"Tackle",tackle));form.addView(divider());form.addView(infoRow(R.drawable.ic_cloud,"Weather (auto)",p.weather==null?"Not captured":temperature(p.weather.temperatureC)+", "+p.weather.condition(),()->host.point(p,"weather")));form.addView(divider());form.addView(infoRow(R.drawable.ic_fish,"Bite outlook (auto)",catchOutlook(p),()->showCatchOutlook(p)));form.addView(divider());form.addView(editorRow(R.drawable.ic_notebook,"Note",notes));body.addView(form,gap(8));
         CheckBox released=new CheckBox(a);released.setText(R.string.catch_released);released.setTextColor(INK);released.setTypeface(regular);released.setChecked(d!=null&&d.released);body.addView(released,gap(4));
         LinearLayout footer=col();footer.setPadding(dp(10),dp(4),dp(10),dp(8));
         footer.addView(button("SAVE CATCH",R.drawable.ic_check,true,()->{try{double cm=number(length),kg=number(weight),m=number(depth);if(cm>1000||kg>10000||m>12000)throw new IllegalArgumentException();host.saveCatch(p,new CatchDetails(species.getText().toString(),cm,kg,lure.getText().toString(),notes.getText().toString(),released.isChecked(),d==null?"":d.localPhotoPath,m,tackle.getText().toString()));}catch(Exception e){message("Check measurements","Use positive numbers for length, weight and depth.");}}),gap(6));
         footer.addView(button("KEEP WITHOUT CHANGES",0,false,()->host.go("saved")));root.addView(footer);return root;
     }
+    /** The score saved with a catch, e.g. "Pike 3/5"; the species comes from the saved details. */
+    private String catchOutlook(SavedPoint p) {
+        if (p.biteScores == null) return "Not captured";
+        String species = p.catchDetails == null ? "" : p.catchDetails.species;
+        if (species.isEmpty()) return "Saved · add species";
+        int score = p.biteScores.of(species);
+        return score < 0 ? "No score for this fish" : species + " " + score + "/" + BiteScores.MAX;
+    }
+
+    private void showCatchOutlook(SavedPoint p) {
+        if (p.biteScores == null) {
+            message("Bite outlook", "No bite outlook was saved for this catch. It needs a location and a forecast for this place "
+                    + "loaded within 24 h of the catch. Older catches have none.");
+            return;
+        }
+        boolean named = p.catchDetails != null && !p.catchDetails.species.isEmpty();
+        message("Bite outlook", (named ? catchOutlook(p) + " in the hour of the catch" : "Add the species to see its score in the hour of the catch")
+                + "\n\nForecast loaded " + date(p.biteScores.forecastAt, "MMM d, HH:mm")
+                + "\n\nSaved so the outlook can later be compared with what was caught. The scores of all fish are kept, "
+                + "so the species can be added or corrected later. One catch does not show whether the outlook is right.");
+    }
+
     private View editorRow(int id,String label,EditText field){LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.addView(icon(id,MUTED,20));TextView t=text(label,14,INK,false);t.setPadding(dp(8),0,0,0);r.addView(t,new LinearLayout.LayoutParams(dp(93),-2));field.setBackgroundColor(Color.TRANSPARENT);field.setTextSize(14);field.setGravity(Gravity.END);field.setPadding(dp(4),dp(4),dp(4),dp(4));field.setMinimumHeight(dp(38));r.addView(field,new LinearLayout.LayoutParams(0,dp(40),1));return r;}
     private double number(EditText e){String v=e.getText().toString().trim().replace(',','.');double n=v.isEmpty()?0:Double.parseDouble(v);if(!Double.isFinite(n)||n<0)throw new IllegalArgumentException();return n;}
 

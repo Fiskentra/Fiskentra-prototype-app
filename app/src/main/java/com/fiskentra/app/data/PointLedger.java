@@ -1,5 +1,6 @@
 package com.fiskentra.app.data;
 
+import com.fiskentra.app.model.BiteScores;
 import com.fiskentra.app.model.CatchDetails;
 import com.fiskentra.app.model.SavedPoint;
 import com.fiskentra.app.model.WeatherSnapshot;
@@ -133,7 +134,7 @@ public final class PointLedger {
                     candidate.catchDetails, candidate.title, candidate.symbol, candidate.color,
                     candidate.size, candidate.eventId, candidate.tripId, candidate.favorite, 1,
                     candidate.locationState, candidate.locatedAtUtc, candidate.locationAccuracy,
-                    candidate.locationSource);
+                    candidate.locationSource, candidate.biteScores);
             next.put("nextId", id + 1);
             next.getJSONObject("events").put(point.eventId, id);
             next.getJSONObject("points").put(String.valueOf(id), encode(point));
@@ -349,6 +350,7 @@ public final class PointLedger {
         if (Double.isFinite(p.locationAccuracy)) o.put("locationAccuracy", p.locationAccuracy);
         if (p.weather != null) o.put("weather", p.weather.toJson());
         if (p.catchDetails != null) o.put("catch_details", p.catchDetails.toJson());
+        if (p.biteScores != null) o.put("bite_outlook", p.biteScores.toJson());
         return o;
     }
     public static SavedPoint decode(JSONObject o) throws Exception {
@@ -359,7 +361,8 @@ public final class PointLedger {
                 o.optInt("color", 0), o.optInt("size", 18), o.optString("eventId", "legacy:" + id),
                 o.optLong("tripId"), o.optBoolean("favorite"), o.optLong("revision", 1),
                 o.optString("locationState", o.has("lat") && o.has("lon") ? "LOCATED" : "UNLOCATED"),
-                o.optLong("locatedAtUtc", time), o.optDouble("locationAccuracy", Double.NaN), o.optString("locationSource", "legacy"));
+                o.optLong("locatedAtUtc", time), o.optDouble("locationAccuracy", Double.NaN), o.optString("locationSource", "legacy"),
+                BiteScores.fromJson(o.optJSONObject("bite_outlook")));
     }
     private static IllegalStateException failure(Exception error) { return new IllegalStateException("Local save failed. Check free storage and try again.", error); }
 }

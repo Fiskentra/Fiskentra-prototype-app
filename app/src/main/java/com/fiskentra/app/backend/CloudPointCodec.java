@@ -2,6 +2,7 @@ package com.fiskentra.app.backend;
 
 import com.fiskentra.app.data.PointLedger;
 import com.fiskentra.app.model.SavedPoint;
+import com.fiskentra.app.model.BiteScores;
 import com.fiskentra.app.model.CatchDetails;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -25,10 +26,15 @@ public final class CloudPointCodec {
         if (local.catchDetails != null && !local.catchDetails.localPhotoPath.isEmpty()) {
             details = details == null ? local.catchDetails : details.withLocalPhotoPath(local.catchDetails.localPhotoPath);
         }
+        // A copy written by an app version without bite outlooks must not erase the one kept here,
+        // unless the catch was moved to another place.
+        BiteScores scores = incoming.biteScores != null || !incoming.hasLocation() ? incoming.biteScores
+                : local.withLocation(incoming.latitude, incoming.longitude, incoming.locatedAtUtc,
+                        incoming.locationAccuracy, incoming.locationSource).biteScores;
         return new SavedPoint(local.id, incoming.latitude, incoming.longitude, local.timestamp, incoming.type, incoming.note,
                 incoming.weather, details, incoming.title, incoming.symbol, incoming.color, incoming.size,
                 local.eventId, local.tripId, incoming.favorite, local.revision, incoming.locationState,
-                incoming.locatedAtUtc, incoming.locationAccuracy, incoming.locationSource);
+                incoming.locatedAtUtc, incoming.locationAccuracy, incoming.locationSource, scores);
     }
     public static SavedPoint decode(String owner, String remoteId, JSONObject payload, long localId) throws Exception {
         JSONObject copy = new JSONObject(payload.toString());

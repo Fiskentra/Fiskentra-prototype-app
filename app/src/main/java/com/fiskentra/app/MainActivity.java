@@ -60,6 +60,7 @@ import com.fiskentra.app.location.ConnectionAlerts;
 import com.fiskentra.app.ui.DesignScreens;
 import com.fiskentra.app.ui.SwipeSwitchLayout;
 import com.fiskentra.app.weather.FishingAdvisor;
+import com.fiskentra.app.weather.CatchOutlook;
 import com.fiskentra.app.weather.WeatherClient;
 
 import java.io.File;
@@ -190,7 +191,7 @@ public final class MainActivity extends ComponentActivity implements
             editor.apply();
         }
         fieldPanel = new BoatMapPanel(this, selectedMapPoint(), new BoatMapPanel.Actions() {
-            @Override public void saved(SavedPoint point) { syncPoint(point); }
+            @Override public void saved(SavedPoint point) { syncPoint(point); fillCatchBiteScores(); }
             @Override public void sync(SavedPoint point) { if (syncQueue.transferEnabled()) syncPoint(point); else syncPendingPoints(); }
             @Override public void details(SavedPoint point) { showPointDetails(point); }
             @Override public void editDetails(SavedPoint point) { showCatchDetailsDialog(point); }
@@ -411,6 +412,7 @@ public final class MainActivity extends ComponentActivity implements
         if (locationManager.hasPermission()) locationManager.start();
         ensureBackgroundService();
         stopBackgroundServiceIfIdle();
+        fillCatchBiteScores(); // Catches made with the button while the app was closed.
         if ("saved".equals(screen) || "log".equals(screen) || "beta".equals(screen)
                 || isForecastScreen(screen)) {
             render(screen);
@@ -702,7 +704,7 @@ public final class MainActivity extends ComponentActivity implements
             }
         }
         public void point(SavedPoint p,String action){switch(action){case "open":case "map":openPointOnMap(p);break;case "edit":design.edit(p);render("pointEdit");break;case "catchEdit":design.edit(p);render("catchEdit");break;case "photo":if(POINT_TYPE_CATCH.equals(p.type))chooseCatchPhoto(p);else comingSoon("Photos for this point type");break;case "weather":refreshPointWeather(p);break;case "delete":new AlertDialog.Builder(MainActivity.this).setTitle(R.string.data_delete_from_phone).setMessage(syncQueue.deleteNotice(p)).setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->deletePoint(p)).show();break;}}
-        public void savePoint(SavedPoint p,String title,String type,String note){try{SavedPoint updated=pointStore.updateMetadata(p.id,title,type,note);if(updated!=null)syncPoint(updated);render("saved");}catch(IllegalArgumentException error){new AlertDialog.Builder(MainActivity.this).setTitle("Check point details").setMessage(error.getMessage()).setPositiveButton("OK",null).show();}}
+        public void savePoint(SavedPoint p,String title,String type,String note){try{SavedPoint updated=pointStore.updateMetadata(p.id,title,type,note);if(updated!=null){syncPoint(updated);fillCatchBiteScores();}render("saved");}catch(IllegalArgumentException error){new AlertDialog.Builder(MainActivity.this).setTitle("Check point details").setMessage(error.getMessage()).setPositiveButton("OK",null).show();}}
         public void saveCatch(SavedPoint p,CatchDetails details){SavedPoint updated=pointStore.updateCatchDetails(p.id,details);if(updated!=null)syncPoint(updated);render("saved");}
         public String syncLabel(SavedPoint p){return MainActivity.this.syncLabel(p.id);}
         public int syncColor(SavedPoint p){return MainActivity.this.syncColor(p.id);}
@@ -1231,6 +1233,7 @@ public final class MainActivity extends ComponentActivity implements
                     } else {
                         weatherForecast = forecast;
                         forecastStatus = message;
+                        fillCatchBiteScores();
                     }
                     if (isForecastScreen(screen)) render(screen);
                 }));
@@ -2021,6 +2024,7 @@ public final class MainActivity extends ComponentActivity implements
                     locationManager.hasPermission() && locationManager.isEnabled() ? location : null);
             Toast.makeText(this, getString(point.hasLocation() ? R.string.data_saved_device : R.string.data_no_location), Toast.LENGTH_SHORT).show();
             syncPoint(point);
+            fillCatchBiteScores();
             if (point.hasLocation()) try { enrichWeatherThenSync(point); }
             catch (RuntimeException ignored) { /* Enrichment cannot change the successful capture result. */ }
             if ("map".equals(screen)) updateField(); else if ("saved".equals(screen) || "log".equals(screen)) render(screen);
@@ -2048,6 +2052,37 @@ public final class MainActivity extends ComponentActivity implements
                     render(screen);
                 }
             });
+        });
+    }
+
+    /**
+     * Saves the bite outlook with recent catches that have none, from the forecast that is already on the phone.
+     * It never loads anything, and a failure only leaves the catch without an outlook.
+     */
+    private void fillCatchBiteScores() {
+        WeatherForecast shown = weatherForecast;
+        dataIo.execute(() -> {
+            try {
+                long oldest = System.currentTimeMillis() - CatchOutlook.MAX_AGE_MILLIS;
+                WeatherForecast forecast = shown;
+                boolean changed = false;
+                for (SavedPoint point : pointStore.all()) {
+                    // A GPX file may carry no time, and its points then get the time of the import.
+                    if (!POINT_TYPE_CATCH.equals(point.type) || point.biteScores != null || !point.hasLocation()
+                            || point.timestamp < oldest || "gpx".equals(point.locationSource)) continue;
+                    if (forecast == null) forecast = weatherClient.lastSavedForecast();
+                    if (forecast == null) return;
+                    SavedPoint updated = pointStore.fillBiteScores(point.id, CatchOutlook.at(forecast,
+                            point.latitude, point.longitude, point.timestamp, DesignScreens.waterReading(this,
+                                    point.latitude, point.longitude, point.timestamp)));
+                    if (updated == null) continue;
+                    syncQueue.enqueue(updated);
+                    changed = true;
+                }
+                if (changed) runOnUiThread(() -> {
+                    if (!destroyed && ("saved".equals(screen) || "log".equals(screen))) render(screen);
+                });
+            } catch (RuntimeException ignored) { /* The catch itself is already saved. */ }
         });
     }
 
@@ -2334,6 +2369,7 @@ public final class MainActivity extends ComponentActivity implements
             try {
                 SavedPoint updated = pointStore.setLocation(point.id, lat, lon, time, accuracy, source);
                 if (updated != null) syncQueue.enqueue(updated);
+                fillCatchBiteScores();
                 runOnUiThread(() -> { if (!destroyed) { if ("map".equals(screen)) updateField(); else render(screen); } });
             } catch (RuntimeException error) { runOnUiThread(() -> Toast.makeText(this, R.string.data_save_failed, Toast.LENGTH_LONG).show()); }
         });
@@ -2444,6 +2480,7 @@ public final class MainActivity extends ComponentActivity implements
 
     @Override public void onActionResult(
             FiskentraFlic2Manager.Action action, boolean saved, String message) {
+        if (saved && action == FiskentraFlic2Manager.Action.CATCH) fillCatchBiteScores();
         runOnUiThread(() -> {
             bleStatus = message;
             lastButtonEvent = message + " · " + nowTime();
