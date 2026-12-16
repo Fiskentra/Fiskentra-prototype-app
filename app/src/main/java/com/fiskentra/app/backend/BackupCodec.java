@@ -4,6 +4,7 @@ import com.fiskentra.app.data.PointLedger;
 import com.fiskentra.app.model.BiteScores;
 import com.fiskentra.app.model.FishingDay;
 import com.fiskentra.app.model.SavedPoint;
+import com.fiskentra.app.model.TripBiteScores;
 import com.fiskentra.app.model.WeatherSnapshot;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -67,6 +68,7 @@ public final class BackupCodec {
                 .put("was_paused", day.recoveredPaused).put("route", route(day.route));
         if (day.startWeather != null) result.put("start_weather", day.startWeather.toJson());
         if (day.endWeather != null) result.put("end_weather", day.endWeather.toJson());
+        if (day.biteScores != null) result.put("bite_outlook", day.biteScores.toJson());
         trip(result);
         return result;
     }
@@ -77,9 +79,10 @@ public final class BackupCodec {
         if (start <= 0 || end < 0 || (end != 0 && end < start) || active != (end == 0))
             throw new IllegalArgumentException("Invalid trip time or activity");
         List<double[]> route = route(value.getJSONArray("route"));
+        if (value.has("bite_outlook")) TripBiteScores.validate(value.getJSONObject("bite_outlook"));
         return new FishingDay(1, start, end, value.has("start_weather") ? weather(value.getJSONObject("start_weather")) : null,
                 value.has("end_weather") ? weather(value.getJSONObject("end_weather")) : null,
-                route, "", active, paused);
+                route, "", active, paused, TripBiteScores.fromJson(value.optJSONObject("bite_outlook")));
     }
 
     public static JSONArray route(List<double[]> points) throws Exception {

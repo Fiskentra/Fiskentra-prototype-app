@@ -16,6 +16,8 @@ public final class FishingDay {
     /** An interrupted/active source is restored as an archive, never as an auto-started service. */
     public final boolean recoveredActive;
     public final boolean recoveredPaused;
+    /** Bite outlook for each hour of the trip, or null when no forecast covered it. */
+    public final TripBiteScores biteScores;
 
     public FishingDay(long id, long startedAt, long endedAt) {
         this(id, startedAt, endedAt, null, null);
@@ -43,6 +45,13 @@ public final class FishingDay {
     public FishingDay(long id, long startedAt, long endedAt, WeatherSnapshot startWeather,
             WeatherSnapshot endWeather, List<double[]> route, String cloudIdentity,
             boolean recoveredActive, boolean recoveredPaused) {
+        this(id, startedAt, endedAt, startWeather, endWeather, route, cloudIdentity, recoveredActive, recoveredPaused, null);
+    }
+
+    public FishingDay(long id, long startedAt, long endedAt, WeatherSnapshot startWeather,
+            WeatherSnapshot endWeather, List<double[]> route, String cloudIdentity,
+            boolean recoveredActive, boolean recoveredPaused, TripBiteScores biteScores) {
+        this.biteScores = biteScores;
         this.id = id;
         this.startedAt = startedAt;
         this.endedAt = endedAt;
@@ -71,14 +80,18 @@ public final class FishingDay {
     }
 
     public FishingDay withStartWeather(WeatherSnapshot weather) {
-        return new FishingDay(id, startedAt, endedAt, weather, endWeather, route, cloudIdentity, recoveredActive, recoveredPaused);
+        return new FishingDay(id, startedAt, endedAt, weather, endWeather, route, cloudIdentity, recoveredActive, recoveredPaused, biteScores);
     }
 
     public FishingDay withEndWeather(WeatherSnapshot weather) {
-        return new FishingDay(id, startedAt, endedAt, startWeather, weather, route, cloudIdentity, recoveredActive, recoveredPaused);
+        return new FishingDay(id, startedAt, endedAt, startWeather, weather, route, cloudIdentity, recoveredActive, recoveredPaused, biteScores);
     }
 
     public FishingDay withRoute(List<double[]> points) {
-        return new FishingDay(id, startedAt, endedAt, startWeather, endWeather, points, cloudIdentity, recoveredActive, recoveredPaused);
+        return new FishingDay(id, startedAt, endedAt, startWeather, endWeather, points, cloudIdentity, recoveredActive, recoveredPaused, biteScores);
+    }
+
+    public FishingDay withBiteScores(TripBiteScores scores) {
+        return new FishingDay(id, startedAt, endedAt, startWeather, endWeather, route, cloudIdentity, recoveredActive, recoveredPaused, scores);
     }
 }

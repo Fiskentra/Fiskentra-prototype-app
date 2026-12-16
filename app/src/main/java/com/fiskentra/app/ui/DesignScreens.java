@@ -53,6 +53,8 @@ public final class DesignScreens {
     public static final class State {
         public List<SavedPoint> points = Collections.emptyList();
         public List<FishingDay> days = Collections.emptyList();
+        /** The trip on the summary page, or null when it is not in the journal. */
+        public FishingDay summaryTrip;
         public List<double[]> tripTrack = Collections.emptyList();
         public WeatherForecast forecast;
         public String forecastStatus = "";
@@ -1751,6 +1753,7 @@ private View buildDevices(){LinearLayout root=base(false,false),body=scrollBody(
             LinearLayout position=row();position.addView(summaryValue("Location",pointCoordinates(best)),new LinearLayout.LayoutParams(0,-2,2));position.addView(summaryValue("Time",date(best.timestamp,"HH:mm")),weight());card.addView(position);
             card.setOnClickListener(v->host.point(selected,"catchEdit"));body.addView(card,gap(10));
         }
+        if(s.summaryTrip!=null)body.addView(infoCard(R.drawable.ic_fish,"Bite outlook (auto)",tripOutlook(s.summaryTrip),()->showTripOutlook(s.summaryTrip,catches)),gap(10));
         body.addView(infoCard(R.drawable.ic_microphone,"Audio note","Coming soon",()->soon("Audio notes")),gap(10));
         LinearLayout graphs=row(),hours=panel(6),lurePanel=panel(6);section(hours,"Catches by time","");hours.addView(new CatchHistogram(buckets),new LinearLayout.LayoutParams(-1,dp(106)));section(lurePanel,"Catches by lure","");
         lurePanel.addView(new LureChart(lures,catches.size()),new LinearLayout.LayoutParams(-1,dp(76)));int index=0;int[] colors={BLUE,LIME,AMBER,PURPLE};
@@ -1960,6 +1963,44 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         if (species.isEmpty()) return "Saved · add species";
         int score = p.biteScores.of(species);
         return score < 0 ? "No score for this fish" : species + " " + score + "/" + BiteScores.MAX;
+    }
+
+    /** The outlook saved with a trip for the fish that was chosen in the forecast, e.g. "Pike 2–4/5". */
+    private String tripOutlook(FishingDay trip) {
+        if (trip.isActive()) return "Saved after the trip";
+        if (trip.biteScores == null) return "Not captured";
+        String range = trip.biteScores.range(trip.biteScores.forecastFish);
+        return range.isEmpty() ? "Saved" : trip.biteScores.forecastFish + " " + range;
+    }
+
+    private void showTripOutlook(FishingDay trip, List<SavedPoint> catches) {
+        TripBiteScores scores = trip.biteScores;
+        if (trip.isActive()) {
+            message("Bite outlook", "The outlook for every hour is saved when the trip is finished.");
+            return;
+        }
+        if (scores == null) {
+            message("Bite outlook", "No bite outlook was saved for this trip. It needs a position and a forecast for this place "
+                    + "loaded within 24 h of the trip. Older trips have none.");
+            return;
+        }
+        StringBuilder text = new StringBuilder();
+        if (!scores.range(scores.forecastFish).isEmpty()) {
+            text.append(scores.forecastFish).append(", the fish chosen in the forecast:\n");
+            boolean oneDay = sameDay(scores.from, scores.from + (scores.hours - 1) * TripBiteScores.HOUR);
+            for (int hour = 0; hour < scores.hours; hour++) {
+                long from = scores.from + hour * TripBiteScores.HOUR;
+                int score = scores.of(scores.forecastFish, hour), caught = 0;
+                for (SavedPoint point : catches) if (point.timestamp >= from && point.timestamp < from + TripBiteScores.HOUR) caught++;
+                text.append('\n').append(date(from, oneDay ? "HH:mm" : "EEE HH:mm")).append(" · ").append(score < 0 ? "no data" : score + "/" + BiteScores.MAX);
+                if (caught > 0) text.append(" · ").append(caught).append(caught == 1 ? " catch" : " catches");
+            }
+            text.append("\n\n");
+        }
+        text.append("Forecast loaded ").append(date(scores.forecastAt, "MMM d, HH:mm"))
+                .append("\n\nSaved for all fish, with or without a catch, so the outlook can later be compared with real results. ")
+                .append("One trip does not show whether the outlook is right.");
+        message("Bite outlook", text.toString());
     }
 
     private void showCatchOutlook(SavedPoint p) {

@@ -51,6 +51,7 @@ import com.fiskentra.app.model.FieldAccessPolicy;
 import com.fiskentra.app.model.CatchDetails;
 import com.fiskentra.app.model.ForecastDay;
 import com.fiskentra.app.model.SavedPoint;
+import com.fiskentra.app.model.TripBiteScores;
 import com.fiskentra.app.model.WeatherForecast;
 import com.fiskentra.app.model.WeatherSnapshot;
 import com.fiskentra.app.service.FiskentraFlicService;
@@ -61,6 +62,7 @@ import com.fiskentra.app.ui.DesignScreens;
 import com.fiskentra.app.ui.SwipeSwitchLayout;
 import com.fiskentra.app.weather.FishingAdvisor;
 import com.fiskentra.app.weather.CatchOutlook;
+import com.fiskentra.app.weather.TripOutlook;
 import com.fiskentra.app.weather.WeatherClient;
 
 import java.io.File;
@@ -413,6 +415,7 @@ public final class MainActivity extends ComponentActivity implements
         ensureBackgroundService();
         stopBackgroundServiceIfIdle();
         fillCatchBiteScores(); // Catches made with the button while the app was closed.
+        fillTripBiteScores();
         if ("saved".equals(screen) || "log".equals(screen) || "beta".equals(screen)
                 || isForecastScreen(screen)) {
             render(screen);
@@ -656,7 +659,7 @@ public final class MainActivity extends ComponentActivity implements
             android.location.LocationManager gpsManager=(android.location.LocationManager)getSystemService(LOCATION_SERVICE);
             s.gpsEnabled=gpsManager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)||gpsManager.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER);
             s.active=trackStore.isActive();s.paused=trackStore.isPaused();s.tripStarted=trackStore.startedAt();s.tripStopped=trackStore.stoppedAt();
-            if("tripSummary".equals(screen)&&designSummaryDay!=null){s.tripStarted=designSummaryDay.startedAt;s.tripStopped=designSummaryDay.effectiveEnd(System.currentTimeMillis());s.active=designSummaryDay.isActive();}
+            if("tripSummary".equals(screen)&&designSummaryDay!=null){s.summaryTrip=designSummaryDay;s.tripStarted=designSummaryDay.startedAt;s.tripStopped=designSummaryDay.effectiveEnd(System.currentTimeMillis());s.active=designSummaryDay.isActive();}
             FishingDay summaryDay="tripSummary".equals(screen)?designSummaryDay:null;List<double[]> track=routeFor(summaryDay,s.tripStarted,s.active?0L:s.tripStopped);s.tripTrack=track;float[] distance=new float[1];for(int i=1;i<track.size();i++){double[] p=track.get(i-1),q=track.get(i);if(!com.fiskentra.app.model.FieldNavigation.segmentBreak(p,q)){Location.distanceBetween(p[0],p[1],q[0],q[1],distance);s.distanceKm+=distance[0]/1000d;}}
             s.pending=syncQueue.pendingCount();s.cloudStatus=getString(R.string.cloud_sync_and_backup_status,syncQueue.accountStatus(),backupManager.status());s.mapStyle=selectedMapStyle;s.imperial=userPreferences.usesImperialUnits();
             s.offlineStatus="Area downloads are unavailable with Google Maps";s.offlineChecked=true;
@@ -803,6 +806,7 @@ public final class MainActivity extends ComponentActivity implements
         }
         Toast.makeText(this, "Trip saved to your journal", Toast.LENGTH_SHORT).show();
         render("tripSummary");
+        fillTripBiteScores();
     }
 
 
@@ -1234,6 +1238,7 @@ public final class MainActivity extends ComponentActivity implements
                         weatherForecast = forecast;
                         forecastStatus = message;
                         fillCatchBiteScores();
+                        fillTripBiteScores();
                     }
                     if (isForecastScreen(screen)) render(screen);
                 }));
@@ -2084,6 +2089,46 @@ public final class MainActivity extends ComponentActivity implements
                 });
             } catch (RuntimeException ignored) { /* The catch itself is already saved. */ }
         });
+    }
+
+    /**
+     * Saves the bite outlook of every hour with recently finished trips that have none, whether or not anything was
+     * caught. Like for catches, it uses only the forecast on the phone and never recomputes a saved outlook.
+     */
+    private void fillTripBiteScores() {
+        WeatherForecast shown = weatherForecast;
+        String fish = selectedSpecies;
+        dataIo.execute(() -> {
+            try {
+                long oldest = System.currentTimeMillis() - CatchOutlook.MAX_AGE_MILLIS;
+                WeatherForecast forecast = shown;
+                for (FishingDay day : fishingDayStore.all()) {
+                    if (day.isActive() || day.biteScores != null || !day.cloudIdentity.isEmpty() || day.endedAt < oldest) continue;
+                    if (forecast == null) forecast = weatherClient.lastSavedForecast();
+                    if (forecast == null) return;
+                    List<double[]> positions = day.route.isEmpty() ? savedPositions(day) : day.route;
+                    TripBiteScores scores = TripOutlook.of(forecast, positions, day.startedAt, day.endedAt,
+                            (latitude, longitude, millis) -> DesignScreens.waterReading(this, latitude, longitude, millis), fish);
+                    FishingDay updated = fishingDayStore.fillBiteScores(day.id, scores);
+                    if (updated == null) continue;
+                    runOnUiThread(() -> {
+                        if (destroyed || designSummaryDay == null || designSummaryDay.id != updated.id) return;
+                        designSummaryDay = updated;
+                        if ("tripSummary".equals(screen)) render(screen);
+                    });
+                }
+            } catch (RuntimeException ignored) { /* The trip itself is already saved. */ }
+        });
+    }
+
+    /** A fishing day started without track recording has no route, but its saved points show where it was. */
+    private List<double[]> savedPositions(FishingDay day) {
+        List<double[]> positions = new ArrayList<>();
+        for (SavedPoint point : pointStore.all())
+            if (point.hasLocation() && !"gpx".equals(point.locationSource)
+                    && point.timestamp >= day.startedAt && point.timestamp <= day.endedAt)
+                positions.add(new double[]{point.latitude, point.longitude, point.timestamp});
+        return positions;
     }
 
     private void refreshPointWeather(SavedPoint point) {
