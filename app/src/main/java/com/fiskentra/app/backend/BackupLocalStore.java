@@ -350,7 +350,12 @@ public final class BackupLocalStore {
         BackupCodec.uuid(parts[1]); BackupCodec.uuid(parts[3]); return new String[]{parts[1], parts[2], parts[3]};
     }
     private static JSONObject tripPayload(JSONObject row) throws Exception { JSONObject result = new JSONObject(row.toString()); result.remove("key"); result.remove("kind"); return result; }
-    private static boolean sameTrip(JSONObject a, JSONObject b) throws Exception { return CloudPointCodec.canonical(tripPayload(a)).equals(CloudPointCodec.canonical(tripPayload(b))); }
+    /** The bite outlook is added after a trip; a copy made before that, or the recording itself, is still the same trip. */
+    private static boolean sameTrip(JSONObject a, JSONObject b) throws Exception {
+        JSONObject first = tripPayload(a), second = tripPayload(b);
+        if (first.has("bite_outlook") != second.has("bite_outlook")) { first.remove("bite_outlook"); second.remove("bite_outlook"); }
+        return CloudPointCodec.canonical(first).equals(CloudPointCodec.canonical(second));
+    }
     private static String matchingTrip(JSONArray trips, JSONObject track) throws Exception {
         for (int i = 0; i < trips.length(); i++) if (sameTrip(trips.getJSONObject(i), track)) return trips.getJSONObject(i).getString("key");
         return null;

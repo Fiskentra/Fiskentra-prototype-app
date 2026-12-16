@@ -110,6 +110,35 @@ public final class FishingDayStoreTest {
         check(healthy.values.size() == 1, "no copy key in a healthy store");
         check(clean.allForBackup().size() == 2, "healthy store backs up");
 
+        // Bite outlook of a trip: optional, filled once after the trip, kept by every other write.
+        Prefs scored = new Prefs();
+        JSONObject oldTrip = day(20, 1_000L, 2_000L).put("route", new JSONArray());
+        oldTrip.remove("route");
+        scored.values.put("sessions", new JSONArray().put(oldTrip).toString());
+        FishingDayStore trips = new FishingDayStore(scored.prefs);
+        com.fiskentra.app.model.BiteScores hour = new com.fiskentra.app.model.BiteScores(900, 1, java.util.Map.of("Pike", 4, "Roach", 2));
+        com.fiskentra.app.model.TripBiteScores scores = com.fiskentra.app.model.TripBiteScores.of(java.util.Map.of(3_600_000L, hour, 10_800_000L, hour), "Pike");
+        long active = trips.start().id;
+        JSONArray rewritten = new JSONArray((String) scored.values.get("sessions"));
+        for (int i = 0; i < 2; i++) if (rewritten.getJSONObject(i).getLong("id") == 20)
+            check(rewritten.getJSONObject(i).toString().equals(oldTrip.toString()), "a trip without an outlook is written exactly as before");
+        check(trips.fillBiteScores(active, scores) == null, "a running trip has no outlook yet");
+        check(trips.fillBiteScores(20, null) == null && trips.fillBiteScores(99, scores) == null, "nothing to fill");
+        check(trips.fillBiteScores(20, scores) != null, "a finished trip gets its outlook");
+        check(trips.fillBiteScores(20, com.fiskentra.app.model.TripBiteScores.of(java.util.Map.of(3_600_000L, hour), "Roach")) == null, "and keeps the first one");
+        trips.updateRoute(20, java.util.Arrays.asList(new double[]{56.9, 24.1, 1_500d, 0})); trips.stop();
+        for (FishingDay trip : new FishingDay[]{trips.findForBackup(20), trips.all().get(1)}) {
+            check(trip.id == 20 && trip.route.size() == 1 && trip.biteScores.hours == 3 && trip.biteScores.from == 3_600_000L, "the outlook survives other writes");
+            check(trip.biteScores.of("pike", 0) == 4 && trip.biteScores.of("Pike", 1) == -1 && trip.biteScores.of("Roach", 2) == 2
+                    && trip.biteScores.forecastFish.equals("Pike") && trip.biteScores.forecastAt == 900 && trip.biteScores.rules == 1, "with every value");
+        }
+        for (String bad : new String[]{"{}", "{\"from\":1,\"scores\":{\"Pike\":\"36\"}}", "{\"from\":1,\"scores\":{\"Pike\":\"33\",\"Roach\":\"3\"}}",
+                "{\"from\":1,\"scores\":{\"Pike\":33}}", "{\"from\":1,\"scores\":{\"Pike\":\"\"}}", "{\"scores\":{\"Pike\":\"3\"}}"}) {
+            JSONObject row = day(30, 1_000L, 2_000L).put("bite_outlook", new JSONObject(bad));
+            scored.values.put("sessions", new JSONArray().put(row).toString());
+            check(trips.all().size() == 1 && trips.all().get(0).biteScores == null, "a damaged outlook never hides the trip: " + bad);
+        }
+
         System.out.println("FishingDayStore checks: " + checks + "/" + checks + " PASS");
     }
 }

@@ -33,6 +33,8 @@ $sources = @(
     (Join-Path $source 'weather\BiteOutlook.java')
     (Join-Path $source 'weather\WaterMovement.java')
     (Join-Path $source 'weather\CatchOutlook.java')
+    (Join-Path $source 'weather\TripOutlook.java')
+    (Join-Path $source 'model\TripBiteScores.java')
     (Join-Path $source 'model\BiteScores.java')
     (Join-Path $source 'weather\PressureTrend.java')
     (Join-Path $source 'weather\MoonCalc.java')

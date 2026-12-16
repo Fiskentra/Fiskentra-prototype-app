@@ -4,6 +4,7 @@ import com.fiskentra.app.model.BiteScores;
 import com.fiskentra.app.model.ForecastDay;
 import com.fiskentra.app.model.ForecastHour;
 import com.fiskentra.app.model.MarineForecast;
+import com.fiskentra.app.model.TripBiteScores;
 import com.fiskentra.app.model.WeatherForecast;
 
 import java.time.Instant;
@@ -47,7 +48,53 @@ public final class CatchOutlookTest {
         check(CatchOutlook.at(coast, 53, -1, dusk, null).of("Sea trout") >= 0, "tide fish within the sea data");
         BiteScores early = CatchOutlook.at(coast, 53, -1, FETCHED - 20 * HOUR, null);
         check(early.of("Sea trout") == -1 && early.of("European flounder") == -1 && early.of("Pike") >= 0, "tide fish before the sea data");
+        trips(inland, coast);
         System.out.println("CatchOutlook: " + checks + " checks passed");
+    }
+
+    /** A trip keeps what a catch would have got in each of its hours. */
+    private static void trips(WeatherForecast inland, WeatherForecast coast) {
+        TripOutlook.Readings none = (latitude, longitude, millis) -> null;
+        List<double[]> here = java.util.Collections.singletonList(new double[]{53, -1, START + 80 * HOUR});
+        long start = START + 84 * HOUR + HOUR / 2, end = START + 89 * HOUR + HOUR / 4;
+        TripBiteScores trip = TripOutlook.of(inland, here, start, end, none, "Pike");
+        check(trip.hours == 6 && trip.from == START + 84 * HOUR && trip.forecastAt == FETCHED && trip.rules == BiteOutlook.RULES, "every started hour is kept");
+        for (String species : FishingAdvisor.SPECIES)
+            for (int hour = 0; hour < 6; hour++)
+                check(trip.of(species, hour) == CatchOutlook.at(inland, 53, -1, START + (84 + hour) * HOUR + 60_000L, null).of(species),
+                        species + " has the score of a catch in hour " + hour);
+        check(trip.of("Pike", 6) == -1 && trip.of("Pike", -1) == -1 && trip.of("Dragon", 0) == -1, "nothing outside the trip");
+        int low = 5, high = 0;
+        for (int hour = 0; hour < 6; hour++) { low = Math.min(low, trip.of("Pike", hour)); high = Math.max(high, trip.of("Pike", hour)); }
+        check(trip.forecastFish.equals("Pike") && trip.range("pike").equals((low == high ? "" + low : low + "–" + high) + "/5"), "range of the trip");
+        check(trip.range("Dragon").isEmpty(), "no range for an unknown fish");
+        check(TripOutlook.of(inland, here, START + 85 * HOUR, START + 86 * HOUR, none, "Pike").hours == 1, "an hour that only touches the end is left out");
+
+        // The place of each hour counts: the boat leaves the 10 km around the forecast after two hours.
+        List<double[]> away = java.util.Arrays.asList(new double[]{53, -1, start}, new double[]{53.5, -1, START + 86 * HOUR});
+        check(TripOutlook.of(inland, away, start, end, none, "Pike").hours == 2, "hours far from the forecast are not scored");
+        List<double[]> back = java.util.Arrays.asList(new double[]{53, -1, start}, new double[]{53.5, -1, START + 86 * HOUR},
+                new double[]{53, -1, START + 88 * HOUR});
+        TripBiteScores gap = TripOutlook.of(inland, back, start, end, none, "Pike");
+        check(gap.hours == 6 && gap.of("Pike", 1) >= 0 && gap.of("Pike", 2) == -1 && gap.of("Pike", 3) == -1 && gap.of("Pike", 4) >= 0, "a gap stays unknown");
+
+        check(TripOutlook.of(null, here, start, end, none, "Pike") == null, "no forecast");
+        check(TripOutlook.of(inland, java.util.Collections.emptyList(), start, end, none, "Pike") == null, "no position");
+        check(TripOutlook.of(inland, here, start, start, none, "Pike") == null, "no duration");
+        check(TripOutlook.of(inland, here, FETCHED + 30 * HOUR, FETCHED + 33 * HOUR, none, "Pike") == null, "a forecast older than a day");
+        check(TripOutlook.of(inland, here, FETCHED + 22 * HOUR, FETCHED + 27 * HOUR, none, "Pike").hours == 2, "only the hours within a day of the forecast");
+        TripBiteScores night = TripOutlook.of(inland, here, START + 94 * HOUR, START + 98 * HOUR, none, "Pike");
+        check(night.hours == 4 && night.of("Pike", 2) == CatchOutlook.at(inland, 53, -1, START + 96 * HOUR, null).of("Pike"), "a trip over midnight");
+        check(TripOutlook.of(inland, here, start, start + 30_000L, none, "Pike").hours == 1, "a very short trip");
+        TripBiteScores week = TripOutlook.of(inland, here, START, START + 167 * HOUR, none, "Pike");
+        check(week.hours <= 49 && week.from >= FETCHED - 25 * HOUR, "a week-long trip keeps only the hours near the forecast");
+        try { check(week.toJson().toString().length() < 4_000, "and stays small"); }
+        catch (Exception error) { throw new AssertionError(error); }
+        TripOutlook.Readings warm = (latitude, longitude, millis) -> millis < START + 86 * HOUR ? null : WaterTemperature.measured(22);
+        TripBiteScores measured = TripOutlook.of(inland, here, start, end, warm, "Trout");
+        check(measured.of("Trout", 0) == trip.of("Trout", 0) && measured.of("Trout", 3) < trip.of("Trout", 3), "own water temperature counts from its time");
+        TripBiteScores sea = TripOutlook.of(coast, here, START + 72 * HOUR, START + 76 * HOUR, none, "Sea trout");
+        check(sea.of("Sea trout", 0) == -1 && sea.of("Sea trout", 3) >= 0 && sea.of("Pike", 0) >= 0, "tide fish start with the sea data");
     }
 
     private static WeatherForecast forecast(MarineForecast marine) {

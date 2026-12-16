@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import com.fiskentra.app.model.FishingDay;
+import com.fiskentra.app.model.TripBiteScores;
 import com.fiskentra.app.model.WeatherSnapshot;
 
 import org.json.JSONArray;
@@ -50,7 +51,7 @@ public final class FishingDayStore {
             long now = System.currentTimeMillis();
             FishingDay finished = new FishingDay(
                     current.id, current.startedAt, now, current.startWeather, current.endWeather, current.route,
-                    current.cloudIdentity, current.recoveredActive, current.recoveredPaused);
+                    current.cloudIdentity, current.recoveredActive, current.recoveredPaused, current.biteScores);
             List<FishingDay> sessions = new ArrayList<>(all());
             for (int i = 0; i < sessions.size(); i++) {
                 if (sessions.get(i).id == current.id) {
@@ -97,6 +98,24 @@ public final class FishingDayStore {
             }
             if (updated != null) write(sessions);
             return updated;
+        }
+    }
+
+    /** Fills the outlook of a finished trip that has none; null when there was nothing to do. */
+    public FishingDay fillBiteScores(long id, TripBiteScores scores) {
+        if (scores == null) return null;
+        synchronized (FishingDayStore.class) {
+            List<FishingDay> sessions = new ArrayList<>(all());
+            for (int i = 0; i < sessions.size(); i++) {
+                FishingDay day = sessions.get(i);
+                if (day.id != id) continue;
+                if (day.isActive() || day.biteScores != null) return null;
+                FishingDay updated = day.withBiteScores(scores);
+                sessions.set(i, updated);
+                write(sessions);
+                return updated;
+            }
+            return null;
         }
     }
 
@@ -147,7 +166,8 @@ public final class FishingDayStore {
                     WeatherSnapshot.fromJson(value.optJSONObject("start_weather")),
                     WeatherSnapshot.fromJson(value.optJSONObject("end_weather")),
                     routeFromJson(value.optJSONArray("route")), value.optString("cloud_identity"),
-                    value.optBoolean("recovered_active"), value.optBoolean("recovered_paused"));
+                    value.optBoolean("recovered_active"), value.optBoolean("recovered_paused"),
+                    TripBiteScores.fromJson(value.optJSONObject("bite_outlook")));
         } catch (Exception malformed) {
             return null;
         }
@@ -170,7 +190,8 @@ public final class FishingDayStore {
                     if (!identity.isEmpty() && !identities.add(identity)) throw new IllegalArgumentException("Duplicate trip identity");
                     result.add(new FishingDay(id, start, end, strictWeather(row, "start_weather"),
                             strictWeather(row, "end_weather"), strictRoute(row.has("route") ? row.getJSONArray("route") : null),
-                            identity, row.optBoolean("recovered_active"), row.optBoolean("recovered_paused")));
+                            identity, row.optBoolean("recovered_active"), row.optBoolean("recovered_paused"),
+                            TripBiteScores.fromJson(row.optJSONObject("bite_outlook"))));
                 }
                 result.sort((a, b) -> Long.compare(b.startedAt, a.startedAt));
                 return Collections.unmodifiableList(result);
@@ -204,7 +225,7 @@ public final class FishingDayStore {
                 end = Math.max(source.startedAt + 1, end);
             }
             FishingDay imported = new FishingDay(id, source.startedAt, end, source.startWeather,
-                    source.endWeather, source.route, identity, wasActive, wasPaused);
+                    source.endWeather, source.route, identity, wasActive, wasPaused, source.biteScores);
             days.add(imported); write(days); return imported;
         }
     }
@@ -222,6 +243,7 @@ public final class FishingDayStore {
                 if (day.recoveredPaused) value.put("recovered_paused", true);
                 if (day.startWeather != null) value.put("start_weather", day.startWeather.toJson());
                 if (day.endWeather != null) value.put("end_weather", day.endWeather.toJson());
+                if (day.biteScores != null) value.put("bite_outlook", day.biteScores.toJson());
                 if (!day.route.isEmpty()) {
                     JSONArray route = new JSONArray();
                     for (double[] point : day.route) {

@@ -101,6 +101,30 @@ public final class BackupLocalStoreTest {
         f.trackPrefs.values.put("points",route.toString()); f.trackPrefs.values.put("start_weather",WEATHER.toJson().toString());
         return point;
     }
+    /** The outlook travels with a full backup and never turns one trip into two. */
+    private static void tripOutlooks() throws Exception {
+        com.fiskentra.app.model.BiteScores hour = new com.fiskentra.app.model.BiteScores(890, 1, java.util.Map.of("Pike", 4));
+        com.fiskentra.app.model.TripBiteScores scores = com.fiskentra.app.model.TripBiteScores.of(java.util.Map.of(3_600_000L, hour), "Pike");
+        Fixture phone = new Fixture();
+        JSONArray route = new JSONArray().put(new JSONObject().put("lat",56.1).put("lon",24.1).put("time",1000.0).put("segment",false));
+        phone.tripPrefs.values.put("sessions", new JSONArray().put(new JSONObject().put("id",900).put("started_at",900).put("ended_at",1900).put("route",route)).toString());
+        phone.trackPrefs.values.put("started_at",900L); phone.trackPrefs.values.put("stopped_at",1900L); phone.trackPrefs.values.put("active",false);
+        phone.trackPrefs.values.put("points",route.toString());
+        BackupLocalStore.Snapshot before = phone.store.capture(A);
+        check(before.tripCount==1 && !before.data.toString().contains("bite_outlook"), "the last recording is the same trip, and no outlook means no key");
+        check(phone.trips.fillBiteScores(900, scores) != null, "outlook filled");
+        BackupLocalStore.Snapshot after = phone.store.capture(A);
+        check(after.tripCount==1, "with an outlook it is still one trip");
+        Fixture fresh = new Fixture();
+        BackupLocalStore.RestoreResult full = fresh.store.restore(A, UUID.randomUUID().toString(), after.data, after.photos);
+        check(full.complete && full.conflicts==0 && fresh.trips.allForBackup().get(0).biteScores.of("Pike",0)==4, "the outlook is restored");
+        check(BackupCodec.fingerprint(fresh.store.capture(A).data).equals(BackupCodec.fingerprint(after.data)), "and backed up again unchanged");
+        BackupLocalStore.RestoreResult old = phone.store.restore(A, UUID.randomUUID().toString(), before.data, before.photos);
+        check(old.conflicts==0 && phone.trips.allForBackup().size()==1 && phone.trips.allForBackup().get(0).biteScores!=null, "an older backup keeps the local outlook without a conflict");
+        JSONObject row = BackupCodec.trip(phone.trips.allForBackup().get(0));
+        row.getJSONObject("bite_outlook").put("new_key",1).getJSONObject("scores").put("Future fish","5"); BackupCodec.trip(row); check(true, "unknown fish from a later version");
+        row.getJSONObject("bite_outlook").getJSONObject("scores").put("Pike","7"); fails(() -> BackupCodec.trip(row), "a damaged outlook is rejected");
+    }
     public static void main(String[] args) throws Exception {
         new File("build").mkdirs();
         Fixture source = new Fixture(); SavedPoint originalPoint = source(source);
@@ -123,6 +147,7 @@ public final class BackupLocalStoreTest {
             fails(() -> BackupCodec.validatePoint(damaged), "a score of " + bad + " is rejected");
         }
         JSONObject noOutlook = BackupCodec.point(originalPoint.withBiteScores(null)); check(!noOutlook.has("bite_outlook"), "no outlook, no key");
+        tripOutlooks();
         check(restored.complete && restored.points==1 && restored.trips==2 && restored.photos==1 && restored.conflicts==0, "fresh phone full restore complete");
         SavedPoint imported = target.points.snapshot().points.get(0);
         check(imported.timestamp==originalPoint.timestamp && imported.favorite && imported.title.equals(originalPoint.title)
