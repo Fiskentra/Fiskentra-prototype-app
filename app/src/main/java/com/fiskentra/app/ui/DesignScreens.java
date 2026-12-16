@@ -383,11 +383,24 @@ public final class DesignScreens {
         LinearLayout item=row();item.setGravity(Gravity.CENTER_VERTICAL);item.addView(icon(id,MUTED,22));LinearLayout copy=col();copy.setPadding(dp(5),dp(5),0,dp(5));copy.addView(text(title,12,INK,false));copy.addView(text(value,11,MUTED,false));item.addView(copy,new LinearLayout.LayoutParams(0,-2,1));return item;
     }
     private View today(){
-        LinearLayout root=base(false,true);root.addView(forecastViewTabs(),new LinearLayout.LayoutParams(-1,dp(42)));
+        LinearLayout root=base(false,false);root.addView(connectionStatus(),new LinearLayout.LayoutParams(-1,dp(28)));root.addView(forecastViewTabs(),new LinearLayout.LayoutParams(-1,dp(42)));
         LinearLayout body=scrollBody(root,10);
         if(forecastView==1)addBiteSummary(body);else if(forecastView==2)addCharts(body);else todayNow(body);
         LinearLayout footer=col();footer.setPadding(dp(10),dp(6),dp(10),dp(8));footer.addView(button("START TRIP",R.drawable.ic_navigation,true,()->host.go("tripSetup")));root.addView(footer);
         SwipeSwitchLayout swipe=new SwipeSwitchLayout(a);swipe.configure(false,new SwipeSwitchLayout.Listener(){public void onSwipeLeft(){host.go("map");}public void onSwipeRight(){host.go("map");}});swipe.addView(root,new FrameLayout.LayoutParams(-1,-1));return swipe;
+    }
+
+    /** Button, GPS and local saving at a glance, under the header of every forecast view. */
+    private View connectionStatus() {
+        LinearLayout status = row();
+        status.setPadding(dp(10), 0, dp(10), 0);
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        status.addView(tinyStatus(R.drawable.ic_bluetooth, s.connected ? "Flic connected" : "Flic offline", BLUE));
+        status.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
+        status.addView(tinyStatus(R.drawable.ic_map_pin, gps(), MUTED));
+        status.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
+        status.addView(tinyStatus(R.drawable.ic_download, "Local capture", BLUE));
+        return status;
     }
 
     /** Views of the Forecast tab: the current weather, then the bite summary for every fish. */
@@ -644,7 +657,6 @@ public final class DesignScreens {
         body.addView(factors, gap(4));
 
         addDayHours(body, time);
-        LinearLayout connection=row();connection.addView(tinyStatus(R.drawable.ic_bluetooth,s.connected?"Flic connected":"Flic offline",BLUE),weight());connection.addView(tinyStatus(R.drawable.ic_map_pin,gps(),MUTED),weight());connection.addView(tinyStatus(R.drawable.ic_download,"Local capture",BLUE),weight());body.addView(connection,gap(3));
         section(body,"Next 5 days",forecastCaption());body.addView(dailyStrip(false),gap(5));
         if(s.forecast==null)body.addView(forecastLoadAction(false),gap(4));else body.addView(actionLink(R.drawable.ic_cloud_sun,"DETAILED FORECAST",BLUE,()->host.go("forecastDetail")),gap(4));
     }
@@ -2045,7 +2057,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
     private void section(LinearLayout body,String title,String right) { LinearLayout line=row();line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(0,dp(8),0,dp(8));line.addView(text(title,15,INK,true),new LinearLayout.LayoutParams(0,-2,1));line.addView(text(right,11,MUTED,false));body.addView(line); }
     private View divider() { View v=new View(a);v.setBackgroundColor(LINE);v.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(1)));return v; }
     private View metric(int id,String label,String value) { LinearLayout box=col();box.setPadding(dp(4),dp(5),dp(4),dp(5));LinearLayout line=row();line.addView(icon(id,MUTED,16));line.addView(text(label,11,MUTED,false));box.addView(line);box.addView(text(value,13,INK,false));return box; }
-    private View tinyStatus(int id,String value,int color) { LinearLayout box=row();box.setGravity(Gravity.CENTER_VERTICAL);box.addView(icon(id,color,14));box.addView(text(value,10,color,false));return box; }
+    private View tinyStatus(int id,String value,int color) { LinearLayout box=row();box.setGravity(Gravity.CENTER_VERTICAL);box.addView(icon(id,color,14));TextView label=text(value,10,color,false);label.setSingleLine(true);label.setPadding(dp(3),0,0,0);box.addView(label);return box; }
     private View infoRow(int id,String title,String value,Runnable action) { LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(4),dp(7),dp(4),dp(7));r.setMinimumHeight(dp(36));r.addView(icon(id,MUTED,22));TextView l=text(title,14,INK,false);l.setPadding(dp(8),0,dp(6),0);r.addView(l,new LinearLayout.LayoutParams(0,-2,1));TextView detail=text(value,13,MUTED,false);detail.setMaxWidth(dp(165));detail.setGravity(Gravity.END);r.addView(detail);if(action!=null){r.addView(icon(R.drawable.ic_chevron_right,INK,18));r.setOnClickListener(v->action.run());}return r; }
     private View infoCard(int id,String title,String value,Runnable action) { LinearLayout p=panel(4);p.addView(infoRow(id,title,value,action));return p; }
     private View toggle(int id,String title,boolean enabled,Runnable action) { LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(5),dp(4),dp(5),dp(4));r.addView(icon(id,MUTED,22));TextView label=text(title,14,INK,false);label.setPadding(dp(8),0,0,0);r.addView(label,new LinearLayout.LayoutParams(0,-2,1));Switch sw=new Switch(a);sw.setChecked(enabled);sw.setContentDescription(title);sw.setButtonTintList(ColorStateList.valueOf(BLUE));final boolean[] reverting={false};sw.setOnCheckedChangeListener((b,c)->{if(reverting[0])return;if(action==null){reverting[0]=true;sw.setChecked(enabled);reverting[0]=false;soon(title);}else action.run();});r.addView(sw);return r; }
