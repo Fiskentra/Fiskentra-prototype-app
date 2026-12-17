@@ -24,7 +24,7 @@ import java.util.List;
 public final class BiteOutlook {
     public static final int MAX = 5;
     /** Stored with every catch. Raise it whenever a change here can give the same hour another score. */
-    public static final int RULES = 1;
+    public static final int RULES = 2;
     private static final long HOUR = 3_600_000L;
 
     public final long timeMillis;
@@ -52,7 +52,8 @@ public final class BiteOutlook {
         }
         ZoneId zone = (forecast.timezone.isEmpty() ? java.util.TimeZone.getDefault()
                 : java.util.TimeZone.getTimeZone(forecast.timezone)).toZoneId();
-        return forHours(species, forecast.hours, forecast.days, zone, reading, water, forecast.marine, forecast.river);
+        return forHours(species, forecast.hours, forecast.days, zone, reading, water, forecast.marine, forecast.river,
+                forecast.latitude, forecast.longitude);
     }
 
     /** One outlook per entry of {@code hours}; a null entry where the score cannot be formed. */
@@ -74,13 +75,20 @@ public final class BiteOutlook {
     public static List<BiteOutlook> forHours(String species, List<ForecastHour> hours, List<ForecastDay> days,
             ZoneId zone, WaterTemperature measured, WaterTemperature[] estimates,
             MarineForecast marine, RiverForecast river) {
+        return forHours(species, hours, days, zone, measured, estimates, marine, river, Double.NaN, Double.NaN);
+    }
+
+    /** As above with the place, for fish that leave a region for part of the year (see {@link SeaSeason}). */
+    static List<BiteOutlook> forHours(String species, List<ForecastHour> hours, List<ForecastDay> days,
+            ZoneId zone, WaterTemperature measured, WaterTemperature[] estimates,
+            MarineForecast marine, RiverForecast river, double latitude, double longitude) {
         WaterMovement movement = WaterMovement.of(species, marine, river);
         List<BiteOutlook> result = new ArrayList<>(hours.size());
         for (int i = 0; i < hours.size(); i++) {
             ForecastHour earlier = i >= 3 ? hours.get(i - 3) : null;
             WaterTemperature water = measured != null ? measured
                     : estimates != null && i < estimates.length ? estimates[i] : null;
-            result.add(forHour(species, hours.get(i), earlier, days, zone, water, movement));
+            result.add(forHour(species, hours.get(i), earlier, days, zone, water, movement, latitude, longitude));
         }
         return result;
     }
@@ -93,11 +101,12 @@ public final class BiteOutlook {
     /** {@code threeHoursEarlier} must be exactly three hours before {@code hour} or it is ignored. */
     public static BiteOutlook forHour(String species, ForecastHour hour, ForecastHour threeHoursEarlier,
             List<ForecastDay> days, ZoneId zone, WaterTemperature water) {
-        return forHour(species, hour, threeHoursEarlier, days, zone, water, null);
+        return forHour(species, hour, threeHoursEarlier, days, zone, water, null, Double.NaN, Double.NaN);
     }
 
     private static BiteOutlook forHour(String species, ForecastHour hour, ForecastHour threeHoursEarlier,
-            List<ForecastDay> days, ZoneId zone, WaterTemperature water, WaterMovement movement) {
+            List<ForecastDay> days, ZoneId zone, WaterTemperature water, WaterMovement movement,
+            double latitude, double longitude) {
         FishingAdvisor.Period period = FishingAdvisor.periodFor(species);
         if (hour == null || hour.timeMillis <= 0 || period == null || zone == null) return null;
         List<String> reasons = new ArrayList<>();
@@ -139,6 +148,11 @@ public final class BiteOutlook {
                 && !(Double.isFinite(hour.windSpeedKmh) && hour.windSpeedKmh > 45)) {
             score--;
             reasons.add("Strong gusts — take care on open water");
+        }
+        String away = SeaSeason.away(species, water, latitude, longitude, middle.getMonth());
+        if (away != null) {
+            score = Math.min(score, SeaSeason.MAX_SCORE);
+            reasons.add(0, away);
         }
         if (hour.weatherCode >= 95) {
             score = 0;
@@ -216,6 +230,9 @@ public final class BiteOutlook {
      * Points removed for cold water. Carp follow FAO's feeding notes (practically no feeding below
      * about 8 °C, less intensive below about 15 °C). Tench, wels catfish and crucian carp feed little in
      * winter, but no study here gives them a threshold, so carp's 8 °C is borrowed for a 1-point cut.
+     * Mackerel: Sette (1950) calls water below 7–8 °C a barrier to their spring advance on the US coast; see
+     * {@link SeaSeason} for colder water. Other sea fish have no limit: herring come inshore in cold water,
+     * flounder and dab are caught from the shore all winter, and tagged bass wintered in harbours at 3–7 °C.
      * Bream stayed active below 4 °C in the River Severn and studies of barbel disagree, so they get no cut.
      */
     static int coldWater(String species, WaterTemperature water, List<String> reasons) {
@@ -240,6 +257,12 @@ public final class BiteOutlook {
                     return 1;
                 }
                 return 0;
+            case "Atlantic mackerel":
+                if (water.celsius < 8) {
+                    reasons.add("Water below 8 °C (" + kind + "): few mackerel come inshore");
+                    return 1;
+                }
+                return 0;
             default:
                 return 0;
         }
@@ -256,7 +279,9 @@ public final class BiteOutlook {
         switch (species) {
             case "Trout":
             case "Sea trout":
-            case "Atlantic salmon": return 18;
+            case "Atlantic salmon":
+            case "European grayling":
+            case "Burbot": return 18;
             case "Pike": return 21;
             case "Atlantic cod": return 15;
             default: return Double.POSITIVE_INFINITY;
@@ -268,6 +293,10 @@ public final class BiteOutlook {
      * take extra care from 18 °C and to stop at 20 °C. Pike: the Pike Anglers' Club calls 21 °C the most at
      * which to fish for them. Both are about fish surviving release as much as about feeding. Cod: tagged
      * fish on the Skagerrak coast stayed out of the shallows above about 15 °C (Freitas et al. 2015).
+     * Grayling: the canton of Aargau (2023) puts their critical range at 18–24 °C, where fish stop feeding;
+     * a Swedish fishery closed its grayling waters at 22–23 °C. Burbot: sources put the water adults prefer between
+     * 12 and 18 °C, so 18 °C is the careful end; at 23.4 °C they ate about half as much as at 10.8 °C
+     * (Pääkkönen 2000), with nothing measured in between.
      * The estimate from air temperature is too rough for more than one point. Other fish have no limit
      * here because no source with a figure was found, not because heat never matters to them.
      */
@@ -281,6 +310,18 @@ public final class BiteOutlook {
         if ("Pike".equals(species)) {
             reasons.add("Water at 21 °C or more" + kind + "too warm to fish for pike safely");
             return 1;
+        }
+        if ("European grayling".equals(species)) {
+            boolean stop = water.celsius >= 22 && !water.estimated();
+            reasons.add(stop ? "Water at 22 °C or more" + kind + "grayling stop feeding, let them rest"
+                    : "Water at 18 °C or more" + kind + "grayling are stressed and feed less");
+            return stop ? 2 : 1;
+        }
+        if ("Burbot".equals(species)) {
+            boolean hot = water.celsius >= 23 && !water.estimated();
+            reasons.add(hot ? "Water at 23 °C or more" + kind + "burbot eat about half as much"
+                    : "Water at 18 °C or more" + kind + "burbot keep to deeper, cooler water");
+            return hot ? 2 : 1;
         }
         if (water.celsius < 20) {
             reasons.add("Water at 18 °C or more" + kind + "salmon and trout are stressed, take extra care");

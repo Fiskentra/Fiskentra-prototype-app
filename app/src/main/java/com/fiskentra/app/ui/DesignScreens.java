@@ -1577,6 +1577,7 @@ public final class DesignScreens {
                         + "\n\nTime of day follows the species guide (see DATA SOURCE). Pressure, wind and rain adjustments are common angler rules of thumb, not measured effects."
                         + "\n\nCold water lowers carp (FAO: feeding practically stops below about 8 °C and slows below about 15 °C) and, by 1 point below 8 °C, tench, wels catfish and crucian carp, which feed little in winter. Those three have no published threshold here, so carp's is borrowed. Bream stayed active in water below 4 °C in a UK river study, so it is not lowered."
                         + warmWaterHelp()
+                        + seaSeasonHelp()
                         + waterMovementHelp()
                         + "\n\nWater temperature is your reading from Detailed forecast › Water temperature, or an estimate from the 7-day mean air temperature."
                         + "\n\nGusts of " + windSpeed(50) + " or more (near gale) take a point for safety on open water."
@@ -1591,9 +1592,30 @@ public final class DesignScreens {
                 + " or more takes 1 point: tagged cod on the Norwegian Skagerrak coast then stayed out of the shallows (Freitas et al. 2015).";
         if ("Pike".equals(s.species)) return "\n\nWater at " + temperature(21)
                 + " or more takes 1 point. The Pike Anglers' Club gives it as the most at which to fish for pike, because they recover poorly after release. It says little about whether they bite.";
+        if ("European grayling".equals(s.species)) return "\n\nWarm water takes 1 point from " + temperature(18) + " and 2 from " + temperature(22)
+                + ". The Swiss canton of Aargau puts the critical range for grayling at " + temperature(18) + " to " + temperature(24) + ", where fish stop feeding. A Swedish fishery closed its grayling waters at about " + temperature(22) + "."
+                + " An estimated temperature takes 1 point at most.";
+        if ("Burbot".equals(s.species)) return "\n\nWarm water takes 1 point from " + temperature(18) + " and 2 from " + temperature(23)
+                + ". Studies put the water adult burbot prefer between " + temperature(12) + " and " + temperature(18) + ". At " + temperature(23) + " they ate about half as much as at " + temperature(11) + " in a Finnish experiment (Pääkkönen 2000). "
+                + "Young burbot in the Tisza still fed above " + temperature(20) + ", and deep water stays cooler than the surface. An estimated temperature takes 1 point at most.";
         return "\n\nWarm water takes 1 point from " + temperature(18) + " and 2 from " + temperature(20)
                 + ", when Inland Fisheries Ireland and Northern Ireland's DAERA ask anglers to stop fishing for salmon and trout. "
                 + "An estimated temperature takes 1 point at most: measure the water on warm days.";
+    }
+
+    /** What is known about the months or temperatures at which the selected sea fish is inshore; "" when nothing is added. */
+    private String seaSeasonHelp() {
+        switch (s.species) {
+            case "Atlantic mackerel": return "\n\nWater below " + temperature(8) + " takes 1 point, and below " + temperature(6)
+                    + " the score is 1 at most: a US study found few mackerel in water that cold (Sette 1950). European trawlers have met them in colder water offshore, so the limit here is lower than in that study.";
+            case "Garfish": return "\n\nIn Denmark and the Baltic the score is 1 at most from December to March: garfish arrive from mid-April and leave in August–November (netnatur.dk). "
+                    + "Elsewhere no season is applied, because no dates for other coasts were checked.";
+            case "European seabass": return "\n\nThe score has no season. Many adults move offshore when the water falls to about " + temperature(9)
+                    + " in autumn (Pawson et al. 2007), but tagged bass also wintered in harbours.";
+            case "Atlantic herring": return "\n\nThe score has no season, so check local reports: herring come inshore to spawn. In the western Baltic this starts when the water reaches about " + temperature(4) + ".";
+            case "European plaice": case "Turbot": case "Pollack": return "\n\nThe score has no season. These fish tend to move deeper in winter, but no source gave a temperature for it. Check local reports.";
+            default: return "";
+        }
     }
 
     /** How the tide or river enters the score of the selected fish; "" for fish it does not affect. */
