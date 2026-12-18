@@ -49,6 +49,8 @@ public final class WaterTemperatureTest {
         ZoneId zone = ZoneId.of("Europe/Berlin");
         List<ForecastDay> days = List.of(new ForecastDay("2026-12-04", 3, 0, 6, 0, 0, 15, 225,
                 "2026-12-04T08:05", "2026-12-04T15:46"));
+        ForecastHour noon = new ForecastHour(java.time.LocalDateTime.parse("2026-12-04T12:00")
+                .atZone(zone).toInstant().toEpochMilli(), 2, 8, 3, 0, 1020);
         ForecastHour night = new ForecastHour(java.time.LocalDateTime.parse("2026-12-04T22:00")
                 .atZone(zone).toInstant().toEpochMilli(), 2, 8, 3, 0, 1020);
         int carpWarm = score("Carp", night, days, zone, WaterTemperature.measured(20));
@@ -83,12 +85,53 @@ public final class WaterTemperatureTest {
                 && score("Pike", night, days, zone, WaterTemperature.measured(21)) == pike - 1, "pike from 21 °C");
         check(score("Atlantic cod", night, days, zone, WaterTemperature.seaSurface(14.9)) == cod
                 && score("Atlantic cod", night, days, zone, WaterTemperature.seaSurface(15)) == cod - 1, "cod from 15 °C");
+        // Grayling from 18 and 22 °C, burbot from 18 and 23 °C; an estimate takes one point at most.
+        for (String fish : new String[]{"European grayling", "Burbot"}) {
+            ForecastHour hour = fish.equals("Burbot") ? night : noon;
+            double second = fish.equals("Burbot") ? 23 : 22;
+            int cool = score(fish, hour, days, zone, null);
+            check(cool >= 3 && score(fish, hour, days, zone, WaterTemperature.measured(17.9)) == cool, fish + " below 18 °C");
+            check(score(fish, hour, days, zone, WaterTemperature.measured(18)) == cool - 1, fish + " from 18 °C");
+            check(score(fish, hour, days, zone, WaterTemperature.measured(second - 0.1)) == cool - 1
+                    && score(fish, hour, days, zone, WaterTemperature.measured(second)) == cool - 2, fish + " second step");
+            check(score(fish, hour, days, zone, guess) == cool - 1, fish + " with an estimate");
+        }
+        // Mackerel: one point below 8 °C, away from the coast below 6 °C unless that is only an estimate.
+        ForecastHour dusk = new ForecastHour(java.time.LocalDateTime.parse("2026-12-04T15:00")
+                .atZone(zone).toInstant().toEpochMilli(), 2, 8, 3, 0, 1020);
+        int mackerel = score("Atlantic mackerel", dusk, days, zone, WaterTemperature.seaSurface(8));
+        check(mackerel == score("Atlantic mackerel", dusk, days, zone, null) && mackerel == 4, "mackerel at 8 °C");
+        check(score("Atlantic mackerel", dusk, days, zone, WaterTemperature.seaSurface(7.9)) == mackerel - 1
+                && score("Atlantic mackerel", dusk, days, zone, WaterTemperature.seaSurface(6)) == mackerel - 1, "mackerel below 8 °C");
+        check(score("Atlantic mackerel", dusk, days, zone, WaterTemperature.seaSurface(5.9)) == 1, "mackerel below 6 °C");
+        check(score("Atlantic mackerel", dusk, days, zone, WaterTemperature.estimate(frost, START + 99 * HOUR)) == mackerel - 1,
+                "an estimate never sends mackerel away");
+        for (String fish : new String[]{"European seabass", "Atlantic herring", "Garfish", "European plaice", "European flounder",
+                "Common dab", "Turbot", "Pollack", "Atlantic cod", "Sea trout"})
+            check(score(fish, dusk, days, zone, WaterTemperature.seaSurface(3)) == score(fish, dusk, days, zone, null),
+                    fish + " has no cold limit");
+        garfish();
         for (String fish : FishingAdvisor.SPECIES) {
             boolean lower = score(fish, night, days, zone, WaterTemperature.measured(25))
                     < score(fish, night, days, zone, null);
             check(lower == BiteOutlook.usesWarmWater(fish), fish + " loses points in warm water only with a limit");
         }
         System.out.println("WaterTemperature: " + checks + " checks passed");
+    }
+
+    /** Garfish are away from Denmark and the Baltic from December to March, and nowhere else by this rule. */
+    private static void garfish() {
+        check(garfish("2026-11-30", 56.95, 24.1) == 4 && garfish("2026-12-01", 56.95, 24.1) == 1, "they are gone by December");
+        check(garfish("2026-03-31", 55.7, 12.6) == 1 && garfish("2026-04-01", 55.7, 12.6) == 4, "and back in April");
+        check(garfish("2026-01-15", 50.4, -4.1) == 4 && garfish("2026-01-15", 41.0, 29.0) == 4, "no season in England or Turkey");
+        check(garfish("2026-01-15", Double.NaN, Double.NaN) == 4, "no season without a place");
+    }
+
+    private static int garfish(String date, double latitude, double longitude) {
+        ZoneId zone = ZoneId.of("Europe/Copenhagen");
+        List<ForecastDay> days = List.of(new ForecastDay(date, 3, 0, 6, 0, 0, 15, 225, date + "T08:05", date + "T15:46"));
+        ForecastHour noon = new ForecastHour(java.time.LocalDateTime.parse(date + "T12:00").atZone(zone).toInstant().toEpochMilli(), 5, 8, 3, 0, 1020);
+        return BiteOutlook.forHours("Garfish", List.of(noon), days, zone, null, null, null, null, latitude, longitude).get(0).score;
     }
 
     private static int score(String species, ForecastHour hour, List<ForecastDay> days, ZoneId zone,

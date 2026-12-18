@@ -1,6 +1,6 @@
 # Fiskentra Project Status
 
-The current Android version is **0.30.11 / versionCode 56**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
+The current Android version is **0.30.12 / versionCode 57**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
 
 - 0.30.1 — reworked forecast page (bite outlook, charts, more weather data).
 - 0.30.2 — journal keeps entries when one stored entry is damaged; trip days marked in the calendar.
@@ -13,6 +13,7 @@ The current Android version is **0.30.11 / versionCode 56**. Every update merged
 - 0.30.9 — Catches keep the bite outlook of their hour for every fish (shown in the catch editor, included in cloud points and full backups), so the forecast can later be compared with catches.
 - 0.30.10 — Finished trips keep the bite outlook of each hour for every fish, with or without a catch (shown in the trip summary, included in full backups), so the forecast can later be compared fairly.
 - 0.30.11 — The forecast page shows the Flic, GPS and local capture row at the top instead of the Forecast and Map tabs.
+- 0.30.12 — Bite score: cold sea lowers mackerel, garfish are out of season in Denmark and the Baltic from December to March, and warm water lowers burbot and grayling.
 
 Earlier candidate **0.29.2 / versionCode 47**. Personal danger zones can be drawn with one finger. The app alerts within 100 m of the nearest boundary. See the [Android 0.29.2 notes](README.md#android-0292-versioncode-47) for drawing and alert behavior. The Wind layer now stays visible on short or zoomed displays (compact panel, then a one-line row), no longer requires Android's validated-network flag and shows the failure reason. APK file `artifacts/Fiskentra-0.29.2-wind-fix-debug.apk`.
 
