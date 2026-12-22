@@ -164,8 +164,8 @@ final class MapWindLayer implements AutoCloseable {
         String prefix = context.getString(offline ? R.string.wind_saved_offline : stale ? R.string.wind_saved_older
                 : restoredSample ? R.string.wind_cached : R.string.wind_hud_title);
         if (!failure.isEmpty() && !fetching && !offline) prefix = context.getString(R.string.wind_saved_failed);
-        String unit = imperial ? "mil/h" : "km/h";
-        double speed = sample.windSpeedKmh / (imperial ? 1.609344d : 1d);
+        String unit = imperial ? "mil/h" : "m/s";
+        double speed = sample.windSpeedKmh / (imperial ? 1.609344d : 3.6d);
         String speedText = String.format(Locale.US, "%.1f %s", speed, unit);
         String time = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(sample.observedAt));
         String direction = sample.windDirection();
