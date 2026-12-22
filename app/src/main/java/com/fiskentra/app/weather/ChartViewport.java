@@ -10,7 +10,8 @@ public final class ChartViewport {
     /** Closest zoom for an hourly series: six hours across the chart. */
     public static final long MIN_SPAN = 6 * HOUR;
 
-    public final long dataStart, dataEnd;
+    private long dataStart;
+    private final long dataEnd;
     private final long closest;
     private long viewStart, viewEnd;
 
@@ -32,6 +33,12 @@ public final class ChartViewport {
     public long start() { return viewStart; }
     public long end() { return viewEnd; }
     public long span() { return viewEnd - viewStart; }
+
+    /** Whether the window already begins with the first value there is. */
+    public boolean atStart() { return viewStart <= dataStart; }
+
+    /** Earlier values have arrived; the window stays where it is. */
+    public void extend(long start) { dataStart = Math.min(dataStart, start); }
 
     /** Smallest window the data allows: the closest zoom, or all the data when there is less. */
     public long minSpan() { return Math.min(closest, dataEnd - dataStart); }
@@ -58,6 +65,9 @@ public final class ChartViewport {
         set(start, start + Math.round(span));
     }
 
+    /** Time across a fraction of the chart width. In double: a float product rounds to an int, 25 days at most. */
+    public long distance(double fraction) { return Math.round(fraction * span()); }
+
     /** Moves the window by {@code millis}; positive moves later in time. */
     public void pan(long millis) {
         set(viewStart + millis, viewEnd + millis);
@@ -68,6 +78,19 @@ public final class ChartViewport {
         long[] steps = {HOUR, 2 * HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, 24 * HOUR, 48 * HOUR,
                 72 * HOUR, 168 * HOUR};
         for (long step : steps) if (span / step <= Math.max(1, maxLabels)) return step;
+        return steps[steps.length - 1];
+    }
+
+    /** Whether the window is too long for labels every week, so that they go by {@link #monthStep}. */
+    public static boolean byMonths(long span, int maxLabels) {
+        return span / (168 * HOUR) > Math.max(1, maxLabels);
+    }
+
+    /** Calendar months between labels: 1, 3 or 6, or whole years. */
+    public static int monthStep(long span, int maxLabels) {
+        int[] steps = {1, 3, 6, 12, 24, 60, 120, 240};
+        double months = span / (730.5 * HOUR);
+        for (int step : steps) if (months / step <= Math.max(1, maxLabels)) return step;
         return steps[steps.length - 1];
     }
 
@@ -122,8 +145,14 @@ public final class ChartViewport {
      */
     public static double[] valueAxis(long[] times, double[] values, double[] extra, long from, long to, double minRange,
                                      int lines, double floor, double ceiling) {
+        return valueAxis(times, new double[][]{values, extra}, from, to, minRange, lines, floor, ceiling);
+    }
+
+    /** The same over any number of columns; null columns are skipped. */
+    public static double[] valueAxis(long[] times, double[][] columns, long from, long to, double minRange,
+                                     int lines, double floor, double ceiling) {
         double[] ends = {Double.NaN, Double.NaN};
-        for (double[] series : new double[][]{values, extra}) {
+        for (double[] series : columns) {
             if (series == null) continue;
             double[] range = visibleRange(times, series, from, to);
             if (range == null) continue;

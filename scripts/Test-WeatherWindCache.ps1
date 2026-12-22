@@ -45,6 +45,9 @@ $sources = @(
     (Join-Path $source 'weather\WaterTemperature.java')
     (Join-Path $source 'weather\WeatherClient.java')
     (Join-Path $source 'weather\ChartViewport.java')
+    (Join-Path $source 'weather\ChartData.java')
+    (Join-Path $source 'weather\ChartLevels.java')
+    (Join-Path $source 'weather\ChartHistory.java')
     (Join-Path $repo 'tests\WeatherWindCacheTest.java')
     (Join-Path $repo 'tests\OpenMeteoForecastTest.java')
     (Join-Path $repo 'tests\FishingAdvisorTest.java')
@@ -61,6 +64,7 @@ $sources = @(
     (Join-Path $repo 'tests\GeomagneticTest.java')
     (Join-Path $repo 'tests\RiverForecastTest.java')
     (Join-Path $repo 'tests\ChartViewportTest.java')
+    (Join-Path $repo 'tests\ChartHistoryTest.java')
 )
 & (Join-Path $Jdk 'bin\javac.exe') -encoding UTF-8 -cp "$json;$AndroidJar" -d $output @sources
 if($LASTEXITCODE -ne 0){throw 'Weather wind cache compilation failed'}
@@ -96,3 +100,5 @@ if($LASTEXITCODE -ne 0){throw 'Geomagnetic tests failed'}
 if($LASTEXITCODE -ne 0){throw 'River tests failed'}
 & (Join-Path $Jdk 'bin\java.exe') -cp "$output;$json;$AndroidJar" com.fiskentra.app.weather.ChartViewportTest
 if($LASTEXITCODE -ne 0){throw 'Chart zoom tests failed'}
+& (Join-Path $Jdk 'bin\java.exe') -cp "$output;$json;$AndroidJar" com.fiskentra.app.weather.ChartHistoryTest
+if($LASTEXITCODE -ne 0){throw 'Chart history tests failed'}
