@@ -41,8 +41,8 @@ android {
         applicationId = "com.fiskentra.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 64
-        versionName = "0.30.19"
+        versionCode = 65
+        versionName = "0.30.20"
         buildConfigField("String", "GEOCODING_URL", buildConfigString(localProperties.getProperty("GEOCODING_URL", "https://api.maptiler.com/geocoding/")))
         buildConfigField("String", "ROUTING_URL", buildConfigString(localProperties.getProperty("ROUTING_URL", "https://valhalla1.openstreetmap.de/route")))
 
