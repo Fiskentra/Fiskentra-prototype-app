@@ -67,7 +67,11 @@ public final class ChartHistory {
         public long[] ends() {
             if (length == 0) return times;
             long[] ends = new long[times.length];
-            for (int i = 0; i < ends.length; i++) ends[i] = times[i] + length;
+            for (int i = 0; i < ends.length; i++) {
+                ends[i] = times[i] + length;
+                // The day of a clock change has 23 or 25 hours and ends where the next one starts.
+                if (daily && i + 1 < times.length && Math.abs(times[i + 1] - ends[i]) <= 2 * ChartViewport.HOUR) ends[i] = times[i + 1];
+            }
             return ends;
         }
 
@@ -98,13 +102,15 @@ public final class ChartHistory {
     /** First day of the part loaded last; the next part ends the day before. Null before the first part. */
     private LocalDate reached;
     private boolean finished;
+    private volatile boolean cancelled;
+    private volatile HttpURLConnection connection;
 
     /**
      * @param folder where parts are kept
      * @param zone zone of the forecast location, for whole days of weather
      */
     public ChartHistory(File folder, Kind kind, double latitude, double longitude, ZoneId zone, LocalDate today) {
-        this(folder, kind, latitude, longitude, zone, today, ChartHistory::download);
+        this(folder, kind, latitude, longitude, zone, today, null);
     }
 
     ChartHistory(File folder, Kind kind, double latitude, double longitude, ZoneId zone, LocalDate today, Source source) {
@@ -116,9 +122,16 @@ public final class ChartHistory {
         this.longitude = kind == Kind.WEATHER ? Math.round(longitude * 20) / 20.0 : longitude;
         this.zone = zone;
         this.today = today;
-        this.source = source;
+        this.source = source == null ? this::download : source;
         LocalDate from = LocalDate.of(today.getYear() - 3, 1, 1);
         recentFrom = from.isBefore(kind.first) ? kind.first : from;
+    }
+
+    /** Stops a download under way; nothing more is asked for or saved. Call it off the main thread. */
+    public void cancel() {
+        cancelled = true;
+        HttpURLConnection current = connection;
+        if (current != null) current.disconnect();
     }
 
     /** Whether there is nothing earlier to ask for. */
@@ -131,7 +144,7 @@ public final class ChartHistory {
      * @param until the first part must reach this time, where the forecast data starts
      */
     public Part next(long until) throws IOException {
-        if (finished) return null;
+        if (finished || cancelled) return null;
         boolean recent = reached == null;
         LocalDate from, to;
         if (recent) {
@@ -149,7 +162,9 @@ public final class ChartHistory {
         Part part = saved;
         if (saved == null || (recent && !reaches(saved, until))) {
             try {
-                part = parse(source.read(url(from, to, recent)), recent);
+                String body = source.read(url(from, to, recent));
+                if (cancelled) return null;
+                part = parse(body, recent);
                 save(file, part);
             } catch (IOException | RuntimeException error) {
                 // Last week's copy with a short gap is better than nothing without a connection.
@@ -262,9 +277,11 @@ public final class ChartHistory {
         return new Part(true, DAY, days.times, columns);
     }
 
-    private static String download(String url) throws IOException {
+    private String download(String url) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        this.connection = connection;
         try {
+            if (cancelled) throw new IOException("Cancelled");
             connection.setConnectTimeout(8_000);
             connection.setReadTimeout(40_000);
             connection.setRequestProperty("Accept", "application/json");
@@ -282,6 +299,7 @@ public final class ChartHistory {
                 return new String(output.toByteArray(), StandardCharsets.UTF_8);
             }
         } finally {
+            this.connection = null;
             connection.disconnect();
         }
     }

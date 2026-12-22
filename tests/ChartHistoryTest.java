@@ -150,6 +150,14 @@ public final class ChartHistoryTest {
         history(folder, ChartHistory.Kind.WEATHER, source, TODAY).next(until + 20 * DAY);
         check(urls.size() == before + 1, "an old copy is refreshed");
 
+        ChartHistory.Part change = new ChartHistory.Part(true, DAY, new long[]{0, 23 * H, 47 * H, 72 * H}, new double[0][]);
+        check(change.ends()[0] == 23 * H && change.ends()[2] == 72 * H && change.ends()[3] == 96 * H, "days of a clock change touch");
+        File closed = Files.createTempDirectory("chart-history").toFile();
+        ChartHistory[] stopped = {null};
+        stopped[0] = history(closed, ChartHistory.Kind.WEATHER, url -> { stopped[0].cancel(); return hourly(until); }, TODAY);
+        check(stopped[0].next(until) == null && closed.list().length == 0, "nothing kept after the chart is closed");
+        check(stopped[0].next(until) == null, "and nothing more asked for");
+
         File empty = Files.createTempDirectory("chart-history").toFile();
         boolean[] broken = {true};
         ChartHistory retry = history(empty, ChartHistory.Kind.WEATHER, url -> broken[0] ? "<html>" : hourly(until), TODAY);

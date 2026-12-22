@@ -2552,16 +2552,22 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         boolean[] busy = {false}, closed = {false};
         // The detailed values and, for hourly charts, the daily ones before them.
         ChartData[] known = {series.data, null};
-        dialog.setOnDismissListener(d -> closed[0] = true);
+        // After a refusal wait before asking again: a pinch reports many small steps and each would ask.
+        long[] notBefore = {0};
+        dialog.setOnDismissListener(d -> {
+            closed[0] = true;
+            if (busy[0]) new Thread(history::cancel, "chart-history-cancel").start();
+        });
         long until = series.data.size() == 0 ? 0 : series.data.times[0];
         java.time.ZoneId days = series.dayZone == null ? series.zone : series.dayZone;
         chart.setPast(() -> {
-            if (busy[0] || closed[0] || history.finished()) return;
+            if (busy[0] || closed[0] || history.finished() || android.os.SystemClock.elapsedRealtime() < notBefore[0]) return;
             busy[0] = true;
             note.accept("Loading earlier years…");
             new Thread(() -> {
                 ChartLevels levels = null;
                 String problem = null;
+                long pause = 0;
                 try {
                     ChartHistory.Part part = history.next(until);
                     if (part != null) {
@@ -2572,13 +2578,17 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
                     }
                 } catch (ChartHistory.BusyException busySource) {
                     problem = "The archive needs a pause. Zoom out again in a minute.";
+                    pause = 60_000;
                 } catch (java.io.IOException | RuntimeException error) {
                     problem = "Earlier years did not load. Check the internet.";
+                    pause = 5_000;
                 }
                 ChartLevels ready = levels;
                 String failure = problem;
+                long wait = pause;
                 a.runOnUiThread(() -> {
                     busy[0] = false;
+                    notBefore[0] = wait == 0 ? 0 : android.os.SystemClock.elapsedRealtime() + wait;
                     if (closed[0]) return;
                     if (ready != null) chart.setLevels(ready);
                     long first = ready == null ? chart.firstTime() : ready.start();
