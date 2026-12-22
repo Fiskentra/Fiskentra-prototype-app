@@ -139,6 +139,39 @@ public final class FishingDayStoreTest {
             check(trips.all().size() == 1 && trips.all().get(0).biteScores == null, "a damaged outlook never hides the trip: " + bad);
         }
 
+        // A recording gets its own day; a day forgotten open earlier never takes over its route.
+        java.util.Calendar clock = java.util.Calendar.getInstance();
+        clock.set(2026, java.util.Calendar.DECEMBER, 10, 16, 47, 50); clock.set(java.util.Calendar.MILLISECOND, 350);
+        long forgotten = clock.getTimeInMillis();
+        clock.set(2026, java.util.Calendar.DECEMBER, 22, 18, 8, 0);
+        long track = clock.getTimeInMillis(), hours = 3_600_000L;
+        Prefs journal = new Prefs();
+        journal.values.put("sessions", new JSONArray().put(day(forgotten, forgotten, 0)).toString());
+        FishingDayStore log = new FishingDayStore(journal.prefs);
+        FishingDay own = log.openFor(track);
+        check(own.id == track && own.startedAt == track && own.isActive(), "the recording opens its own day");
+        FishingDay closed = log.findForBackup(forgotten);
+        check(!closed.isActive() && closed.endedAt - forgotten < 8 * hours && closed.endedAt > forgotten, "the forgotten day closes on its own date");
+        String once = (String) journal.values.get("sessions");
+        check(log.openFor(track).id == track && once.equals(journal.values.get("sessions")), "asking again changes nothing");
+        FishingDay done = log.stop();
+        check(done.id == track && log.active() == null, "finishing ends the day of the recording");
+        log.updateRoute(done.id, java.util.Arrays.asList(new double[]{56.9, 24.1, track + 1_000d, 0}));
+        check(log.findForBackup(track).route.size() == 1 && log.findForBackup(forgotten).route.isEmpty(), "the route is in its own trip only");
+
+        Prefs none = new Prefs();
+        check(new FishingDayStore(none.prefs).openFor(track).id == track, "a recording without any day gets one");
+        check(new FishingDayStore(none.prefs).all().size() == 1, "and only one");
+
+        for (long before : new long[]{0, 2 * hours, 11 * hours, 17 * hours, -5_000}) {
+            Prefs same = new Prefs();
+            same.values.put("sessions", new JSONArray().put(day(7, track - before, 0)).toString());
+            check(new FishingDayStore(same.prefs).openFor(track).id == 7, "a day of the same trip is kept: " + before);
+        }
+        clock.set(2026, java.util.Calendar.DECEMBER, 22, 22, 0, 0);
+        check(FishingDayStore.sameTrip(clock.getTimeInMillis(), clock.getTimeInMillis() + 4 * hours), "a night trip stays together");
+        check(!FishingDayStore.sameTrip(clock.getTimeInMillis(), clock.getTimeInMillis() + 13 * hours), "the next morning is a new trip");
+
         System.out.println("FishingDayStore checks: " + checks + "/" + checks + " PASS");
     }
 }

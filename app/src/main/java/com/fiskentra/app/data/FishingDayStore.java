@@ -21,6 +21,9 @@ public final class FishingDayStore {
     private static final String KEY = "sessions";
     static final String UNREADABLE_PREFIX = "sessions_unreadable_";
 
+    /** A day opened at most this long before a recording, e.g. the evening before a night trip, is still its day. */
+    private static final long SAME_TRIP_MS = 12 * 3_600_000L;
+
     private final SharedPreferences prefs;
 
     public FishingDayStore(Context context) {
@@ -29,18 +32,55 @@ public final class FishingDayStore {
 
     FishingDayStore(SharedPreferences preferences) { prefs = preferences; }
 
-    public FishingDay start() {
-        synchronized (FishingDayStore.class) {
-            FishingDay current = active();
-            if (current != null) return current;
+    public FishingDay start() { return openFor(System.currentTimeMillis()); }
 
-            long now = System.currentTimeMillis();
-            FishingDay day = new FishingDay(now, now, 0L);
+    /**
+     * The open day a recording started at {@code startedAt} belongs to, created when there is none. A day
+     * forgotten open earlier is closed on its own date first, so it can never take over a later route.
+     */
+    public FishingDay openFor(long startedAt) {
+        synchronized (FishingDayStore.class) {
             List<FishingDay> sessions = new ArrayList<>(all());
-            sessions.add(day);
-            write(sessions);
-            return day;
+            FishingDay own = null;
+            boolean changed = false;
+            for (int i = 0; i < sessions.size(); i++) {
+                FishingDay day = sessions.get(i);
+                if (!day.isActive()) continue;
+                if (sameTrip(day.startedAt, startedAt)) {
+                    if (own == null) own = day;
+                } else {
+                    sessions.set(i, ended(day, Math.max(day.startedAt + 1, Math.min(startedAt, endOfDay(day.startedAt)))));
+                    changed = true;
+                }
+            }
+            if (own == null) {
+                own = new FishingDay(startedAt, startedAt, 0L);
+                sessions.add(own);
+                changed = true;
+            }
+            if (changed) write(sessions);
+            return own;
         }
+    }
+
+    /** Whether a day opened at {@code dayStart} is the day of a recording started at {@code trackStart}. */
+    public static boolean sameTrip(long dayStart, long trackStart) {
+        return trackStart - dayStart <= SAME_TRIP_MS || trackStart <= endOfDay(dayStart);
+    }
+
+    private static long endOfDay(long time) {
+        Calendar end = Calendar.getInstance();
+        end.setTimeInMillis(time);
+        end.set(Calendar.HOUR_OF_DAY, 23);
+        end.set(Calendar.MINUTE, 59);
+        end.set(Calendar.SECOND, 59);
+        end.set(Calendar.MILLISECOND, 999);
+        return end.getTimeInMillis();
+    }
+
+    private static FishingDay ended(FishingDay day, long end) {
+        return new FishingDay(day.id, day.startedAt, end, day.startWeather, day.endWeather, day.route,
+                day.cloudIdentity, day.recoveredActive, day.recoveredPaused, day.biteScores);
     }
 
     public FishingDay stop() {
@@ -49,9 +89,7 @@ public final class FishingDayStore {
             if (current == null) return null;
 
             long now = System.currentTimeMillis();
-            FishingDay finished = new FishingDay(
-                    current.id, current.startedAt, now, current.startWeather, current.endWeather, current.route,
-                    current.cloudIdentity, current.recoveredActive, current.recoveredPaused, current.biteScores);
+            FishingDay finished = ended(current, now);
             List<FishingDay> sessions = new ArrayList<>(all());
             for (int i = 0; i < sessions.size(); i++) {
                 if (sessions.get(i).id == current.id) {
