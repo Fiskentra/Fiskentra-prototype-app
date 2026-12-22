@@ -454,8 +454,11 @@ public final class DesignScreens {
 
         section(body, "Air temperature", "Next 5 days · " + (s.imperial ? "°F" : "°C"));
         String temperatureSummary = Double.isFinite(low) ? "From " + temperature(low) + " to " + temperature(high) : "No temperature data";
-        body.addView(new SeriesChart(times, temperatures, null, AMBER, start, end, Double.NaN, Double.NaN, Double.NaN, 3,
-                "Air temperature, next 5 days. " + temperatureSummary), new LinearLayout.LayoutParams(-1, dp(110)));
+        Runnable openTemperature = () -> openTemperatureZoom(start, end);
+        SeriesChart temperatureChart = new SeriesChart(times, temperatures, null, AMBER, start, end, Double.NaN, Double.NaN, Double.NaN, 3,
+                "Air temperature, next 5 days. " + temperatureSummary);
+        body.addView(expandable(temperatureChart, "Open the air temperature chart full size", openTemperature),
+                new LinearLayout.LayoutParams(-1, dp(110)));
         body.addView(text(temperatureSummary, 12, INK, false), gap(10));
 
         double strongest = Double.NEGATIVE_INFINITY;
@@ -2239,8 +2242,123 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
     private void addPressureChart(LinearLayout body) {
         PressureChart chart = new PressureChart();
         section(body, "Pressure", "Next 5 days · sea level · " + pressureUnit().symbol);
-        body.addView(chart, new LinearLayout.LayoutParams(-1, dp(110)));
+        View shown = chart.samples.isEmpty() ? chart
+                : expandable(chart, "Open the pressure chart full size", () -> openPressureZoom(chart.start, chart.end));
+        body.addView(shown, new LinearLayout.LayoutParams(-1, dp(110)));
         body.addView(text(chart.summary, 12, chart.samples.isEmpty() ? MUTED : INK, false), gap(10));
+    }
+
+    /** A chart with a full-size button in its top-right corner; tapping the chart opens it too. */
+    private View expandable(View chart, String label, Runnable open) {
+        FrameLayout frame = new FrameLayout(a);
+        frame.addView(chart, new FrameLayout.LayoutParams(-1, -1));
+        chart.setOnClickListener(v -> open.run());
+        View button = iconButton(R.drawable.ic_maximize, label, open);
+        GradientDrawable round = new GradientDrawable();
+        round.setColor(Color.argb(200, 2, 22, 37));
+        round.setStroke(dp(1), LINE);
+        round.setCornerRadius(dp(8));
+        ImageView glyph = (ImageView) ((FrameLayout) button).getChildAt(0);
+        glyph.setLayoutParams(new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+        FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP | Gravity.END);
+        place.setMargins(0, dp(2), dp(6), 0);
+        button.setBackground(round);
+        frame.addView(button, place);
+        return frame;
+    }
+
+    private void openTemperatureZoom(long start, long end) {
+        if (s.forecast == null) return;
+        List<ForecastHour> hours = new ArrayList<>();
+        for (ForecastHour hour : s.forecast.hours) if (Double.isFinite(hour.temperatureC)) hours.add(hour);
+        long[] times = new long[hours.size()];
+        double[] values = new double[times.length];
+        for (int i = 0; i < times.length; i++) {
+            times[i] = hours.get(i).timeMillis;
+            double c = hours.get(i).temperatureC;
+            values[i] = s.imperial ? c * 9 / 5 + 32 : c;
+        }
+        String unit = s.imperial ? "°F" : "°C";
+        openZoomChart("Air temperature", unit, times, values, AMBER, start, end, s.imperial ? 7 : 4,
+                v -> String.format(Locale.US, "%.1f %s", v, unit));
+    }
+
+    private void openPressureZoom(long start, long end) {
+        if (s.forecast == null) return;
+        PressureUnit unit = pressureUnit();
+        List<ForecastHour> hours = PressureTrend.samples(s.forecast.hours, Long.MIN_VALUE, Long.MAX_VALUE);
+        long[] times = new long[hours.size()];
+        double[] values = new double[times.length];
+        for (int i = 0; i < times.length; i++) {
+            times[i] = hours.get(i).timeMillis;
+            values[i] = unit.fromHpa(hours.get(i).pressureHpa);
+        }
+        double perHpa = unit.fromHpa(1);
+        openZoomChart("Pressure", "sea level · " + unit.symbol, times, values, AMBER, start, end, unit.fromHpa(4),
+                v -> unit.format(v / perHpa));
+    }
+
+    /**
+     * Full-screen chart: pinch to zoom in time, drag to move, tap for a value. The line under the title
+     * says which hours are on screen and the lowest and highest value among them.
+     */
+    private void openZoomChart(String title, String unit, long[] times, double[] values, int color, long start, long end,
+                               double minRange, java.util.function.DoubleFunction<String> valueText) {
+        android.app.Dialog dialog = new android.app.Dialog(a, android.R.style.Theme_Black_NoTitleBar);
+        LinearLayout root = new LinearLayout(a);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+        LinearLayout heading = row();
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titles = new LinearLayout(a);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.addView(text(title, 17, INK, true));
+        titles.addView(text(unit, 11, MUTED, false));
+        heading.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+        heading.addView(iconButton(R.drawable.ic_nav_close, "Close chart", dialog::dismiss));
+        root.addView(heading, gap(6));
+        TextView window = text("", 12, INK, false), hint = text("", 12, MUTED, false);
+        root.addView(window, gap(2));
+        root.addView(hint, gap(6));
+        ZoomChartView chart = new ZoomChartView(a, regular, times, values, color, weatherZone().toZoneId(), start, end,
+                minRange, valueText);
+        ZoomChartView.Listener update = c -> {
+            long hour = 3_600_000L;
+            String from = weatherTime(Math.round(c.viewStart() / (double) hour) * hour, "EEE d HH:mm"),
+                    to = weatherTime(Math.round(c.viewEnd() / (double) hour) * hour, "EEE d HH:mm");
+            double[] range = c.range();
+            String shown = from + " – " + to + (range == null ? "" : " · from " + valueText.apply(range[0])
+                    + " to " + valueText.apply(range[1]));
+            window.setText(shown);
+            String picked = c.picked();
+            hint.setText(picked != null ? picked : "Pinch to zoom · drag to move · tap for a value · double-tap to reset");
+            hint.setTextColor(picked != null ? INK : MUTED);
+        };
+        chart.setListener(update);
+        update.changed(chart);
+        root.addView(chart, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout buttons = row();
+        buttons.addView(button("ZOOM OUT", R.drawable.ic_minus, false, () -> chart.zoomBy(0.5)), weight());
+        buttons.addView(button("ZOOM IN", R.drawable.ic_plus, false, () -> chart.zoomBy(2)), weight());
+        buttons.addView(button("RESET", R.drawable.ic_refresh, false, chart::reset), weight());
+        LinearLayout.LayoutParams buttonPlace = gap(4);
+        buttonPlace.topMargin = dp(8);
+        root.addView(buttons, buttonPlace);
+        root.addView(text("Open-Meteo weather model · the forecast, not measurements.", 11, MUTED, false));
+        int pad = dp(12);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            view.setPadding(pad + insets.getSystemWindowInsetLeft(), pad + insets.getSystemWindowInsetTop(),
+                    pad + insets.getSystemWindowInsetRight(), pad + insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+        root.setPadding(pad, pad, pad, pad);
+        dialog.setContentView(root);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));
+        }
+        dialog.show();
+        root.requestApplyInsets();
     }
 
     /** Discharge of the largest nearby river: the last 30 days and the next week; nothing without one. */
