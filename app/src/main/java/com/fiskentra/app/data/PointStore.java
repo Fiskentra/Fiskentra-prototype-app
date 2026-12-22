@@ -45,10 +45,18 @@ public final class PointStore {
     public long currentTripId() {
         return tripIdAt(System.currentTimeMillis());
     }
+    /** Whether the running recording belongs to this open day: a trip of several days keeps its points. */
+    private boolean trackOf(FishingDay day, long occurredAtUtc) {
+        TrackStore track = new TrackStore(context);
+        return track.isActive() && occurredAtUtc >= track.startedAt()
+                && FishingDayStore.sameTrip(day.startedAt, track.startedAt());
+    }
     public long tripIdAt(long occurredAtUtc) {
         long match = 0; int matches = 0;
         for (FishingDay day : new FishingDayStore(context).all())
-            if (occurredAtUtc >= day.startedAt && (day.endedAt == 0 || occurredAtUtc < day.endedAt)) { match = day.id; matches++; }
+            // A day forgotten open earlier does not collect the points of later days.
+            if (occurredAtUtc >= day.startedAt && (day.isActive() ? FishingDayStore.sameTrip(day.startedAt, occurredAtUtc)
+                    || trackOf(day, occurredAtUtc) : occurredAtUtc < day.endedAt)) { match = day.id; matches++; }
         if (matches > 0) return matches == 1 ? match : 0;
         TrackStore track = new TrackStore(context);
         return track.startedAt() > 0 && occurredAtUtc >= track.startedAt()
