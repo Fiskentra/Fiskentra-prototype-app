@@ -42,6 +42,8 @@ import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 /** Native, reference-led presentation. Persistence and integrations remain in the host. */
@@ -106,8 +108,17 @@ public final class DesignScreens {
     private boolean showAllFishOutlook;
     private View fishFilterButton;
     private ListPopupWindow fishPopup;
-    private final Calendar month = Calendar.getInstance(Locale.US);
-    private long selectedDay = 0;
+    /** Journal calendar: the month on screen and the date picked in it, or null for the whole month. */
+    private YearMonth journalMonth;
+    private LocalDate journalDate;
+    /** Dates listed in the journal feed at first and per "older" tap; points of a trip shown before "show all". */
+    private static final int JOURNAL_PAGE = 30, TRIP_PREVIEW = 3;
+    private int journalFeedDays = JOURNAL_PAGE;
+    private final Set<Long> expandedTrips = new HashSet<>();
+    private static final DateTimeFormatter MONTH_TITLE = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US);
+    private static final DateTimeFormatter DAY_TITLE = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US);
+    private static final DateTimeFormatter DAY_TITLE_YEAR = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US);
+    private static final DateTimeFormatter DAY_SPOKEN = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US);
     private SavedPoint editing;
 
     public DesignScreens(Activity activity, Host host) {
@@ -1725,22 +1736,388 @@ public final class DesignScreens {
     }
     private View fieldButton(String title,String sub,int id,int color,Runnable action){LinearLayout b=row();b.setGravity(Gravity.CENTER_VERTICAL);b.setPadding(dp(12),dp(6),dp(12),dp(6));b.setBackground(shape(Color.argb(30,Color.red(color),Color.green(color),Color.blue(color)),color,5));b.addView(icon(id,color,38));LinearLayout copy=col();copy.setGravity(Gravity.CENTER);copy.addView(text(title,23,color,false));copy.addView(text(sub,13,color,false));b.addView(copy,new LinearLayout.LayoutParams(0,dp(48),1));b.setOnClickListener(v->action.run());return b;}
     private View tool(int id,String title,Runnable action){LinearLayout b=panel(5);b.setGravity(Gravity.CENTER);b.addView(icon(id,INK,24));TextView t=text(title,12,MUTED,false);t.setGravity(Gravity.CENTER);b.addView(t);b.setMinimumHeight(dp(50));b.setContentDescription(title);b.setOnClickListener(v->action.run());return b;}
-    private View buildJournal(){
-        LinearLayout root=base(false,false),body=scrollBody(root,8);LinearLayout heading=row();heading.setGravity(Gravity.CENTER_VERTICAL);heading.addView(text("Fishing journal",19,INK,true),new LinearLayout.LayoutParams(0,-2,1));heading.addView(iconButton(R.drawable.ic_filter,"Journal filters",()->journalFilterDialog()));heading.addView(iconButton(R.drawable.ic_plus,"Start fishing day",()->host.command("startDay")));body.addView(heading,gap(4));
-        LinearLayout tabs=row();tabs.addView(chip("Calendar",!journalFeed,()->{journalFeed=false;host.go("log");}),weight());tabs.addView(chip("Feed",journalFeed,()->{journalFeed=true;host.go("log");}),weight());body.addView(tabs,gap(5));
-        if(!journalFeed)body.addView(compactCalendar(),gap(5));
-        LinearLayout metrics=panel(5),line=row();line.addView(text(s.days.size()+" trips",13,INK,false),weight());long catches=s.points.stream().filter(p->p.type.equals("Catch")).count();line.addView(text(catches+" catches",13,INK,false),weight());line.addView(text(s.active?"Trip active":"No active trip",13,s.active?LIME:MUTED,false),weight());metrics.addView(line);body.addView(metrics,gap(6));
-        LinearLayout filters=row();for(String f:new String[]{"All","Catches","Trips","Notes"})filters.addView(chip(f,journalFilter.equals(f),()->{journalFilter=f;host.go("log");}),weight());body.addView(filters,gap(6));
-        int shown=0;for(SavedPoint p:s.points){if(selectedDay>0&&!sameDay(selectedDay,p.timestamp))continue;if(journalFilter.equals("Catches")&&!p.type.equals("Catch"))continue;if(journalFilter.equals("Trips"))continue;if(journalFilter.equals("Notes")&&(p.note==null||p.note.isEmpty()))continue;body.addView(journalItem(p),gap(5));shown++;}
-        // A selected date also lists its fishing days under "All", so a day marked only by a trip is not empty.
-        if(journalFilter.equals("Trips")||(journalFilter.equals("All")&&selectedDay>0)){for(FishingDay day:s.days){if(selectedDay>0&&!sameDay(selectedDay,day.startedAt))continue;body.addView(infoCard(R.drawable.ic_route,date(day.startedAt,"MMM d · HH:mm"),day.isActive()?"Active fishing day":"View trip summary",()->host.trip(day)),gap(5));shown++;}}
-        if(shown==0)body.addView(infoCard(R.drawable.ic_notebook,"No entries",selectedDay>0?"No moments on this date":"Save a catch or start a fishing day",null),gap(6));
-        if(selectedDay>0)body.addView(button("SHOW ALL DATES",R.drawable.ic_calendar,false,()->{selectedDay=0;host.go("log");}),gap(6));
+    private View buildJournal() {
+        LinearLayout root = base(false, false), body = scrollBody(root, 8);
+        // The host keeps the scroll position of this tag when the same page is drawn again.
+        ((View) body.getParent()).setTag("weatherScroll");
+        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+        JournalIndex index = new JournalIndex(s.points, s.days, zone, System.currentTimeMillis());
+        LocalDate today = LocalDate.now(zone);
+        if (journalMonth == null) journalMonth = YearMonth.from(today);
+
+        FishingDay running = null;
+        for (FishingDay day : s.days) {
+            if (day.isActive() && (running == null || day.startedAt > running.startedAt)) running = day;
+        }
+        LinearLayout heading = row();
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.setMinimumHeight(dp(44));
+        heading.addView(text("Fishing journal", 19, INK, true), new LinearLayout.LayoutParams(0, -2, 1));
+        if (running == null) {
+            View start = actionLink(R.drawable.ic_plus, "START DAY", BLUE, () -> host.command("startDay"));
+            start.setContentDescription("Start fishing day");
+            start.setMinimumHeight(dp(44));
+            start.setPadding(dp(8), 0, dp(8), 0);
+            heading.addView(start);
+        }
+        body.addView(heading, gap(4));
+        if (running != null) {
+            final FishingDay open = running;
+            LinearLayout active = panel(4);
+            active.setBackground(shape(PANEL, LIME, 4));
+            active.addView(infoRow(R.drawable.ic_route, "Fishing day active",
+                    "Since " + date(open.startedAt, dateOf(open.startedAt).equals(today) ? "HH:mm" : "MMM d · HH:mm"),
+                    () -> host.trip(open)));
+            body.addView(active, gap(6));
+        }
+
+        LinearLayout tabs = row();
+        tabs.addView(journalChip("Calendar", !journalFeed, () -> journalFeed = false), weight());
+        tabs.addView(journalChip("Feed", journalFeed, () -> { journalFeed = true; journalFeedDays = JOURNAL_PAGE; }), weight());
+        body.addView(tabs, gap(5));
+
+        List<JournalIndex.Day> shown = journalFeed ? index.days() : index.days(journalMonth);
+        if (!journalFeed) body.addView(journalCalendar(index, today), gap(6));
+        JournalIndex.Totals totals = index.totals(shown);
+        LinearLayout metrics = panel(3), line = row();
+        line.addView(summaryMetric(R.drawable.ic_route, "Trips", String.valueOf(totals.trips)), weight());
+        line.addView(summaryMetric(R.drawable.ic_clock, "Fishing", journalDuration(totals.fishingMs)), weight());
+        line.addView(summaryMetric(R.drawable.ic_fish, "Catches", String.valueOf(totals.catches)), weight());
+        line.addView(summaryMetric(R.drawable.ic_bookmark, "Saved", String.valueOf(totals.moments)), weight());
+        metrics.addView(line);
+        body.addView(metrics, gap(6));
+
+        LinearLayout filters = row();
+        for (String filter : new String[]{"All", "Catches", "Trips", "Notes"}) {
+            filters.addView(journalChip(filter, journalFilter.equals(filter), () -> journalFilter = filter), weight());
+        }
+        body.addView(filters, gap(2));
+
+        if (journalFeed) addJournalFeed(body, shown, today);
+        else if (journalDate != null) addJournalDate(body, index, today);
+        else addJournalMonth(body, index, shown, today);
         return root;
     }
-    private View compactCalendar(){LinearLayout cal=col();LinearLayout title=row();title.setGravity(Gravity.CENTER_VERTICAL);title.addView(iconButton(R.drawable.ic_arrow_left,"Previous month",()->{month.add(Calendar.MONTH,-1);host.go("log");}));TextView caption=text(date(month.getTimeInMillis(),"MMMM yyyy"),15,INK,true);caption.setGravity(Gravity.CENTER);title.addView(caption,new LinearLayout.LayoutParams(0,-2,1));title.addView(iconButton(R.drawable.ic_arrow_right,"Next month",()->{month.add(Calendar.MONTH,1);host.go("log");}));cal.addView(title,new LinearLayout.LayoutParams(-1,dp(38)));LinearLayout week=row();for(String day:new String[]{"Mon","Tue","Wed","Thu","Fri","Sat","Sun"}){TextView t=text(day,11,MUTED,false);t.setGravity(Gravity.CENTER);week.addView(t,weight());}cal.addView(week,gap(3));Calendar cursor=(Calendar)month.clone();cursor.set(Calendar.DAY_OF_MONTH,1);int offset=(cursor.get(Calendar.DAY_OF_WEEK)+5)%7;cursor.add(Calendar.DAY_OF_MONTH,-offset);int rows=(offset+month.getActualMaximum(Calendar.DAY_OF_MONTH)+6)/7;for(int r=0;r<rows;r++){LinearLayout days=row();for(int n=0;n<7;n++){long time=cursor.getTimeInMillis();boolean current=cursor.get(Calendar.MONTH)==month.get(Calendar.MONTH);LinearLayout cell=col();cell.setGravity(Gravity.CENTER);boolean selected=selectedDay>0?sameDay(time,selectedDay):sameDay(time,System.currentTimeMillis());if(selected)cell.setBackground(shape(BUTTON,0,4));TextView number=text(String.valueOf(cursor.get(Calendar.DAY_OF_MONTH)),14,current?INK:MUTED,selected);number.setGravity(Gravity.CENTER);cell.addView(number);boolean has=s.points.stream().anyMatch(p->sameDay(p.timestamp,time))||s.days.stream().anyMatch(d->sameDay(d.startedAt,time));if(has){ImageView dot=icon(R.drawable.ic_circle_check,LIME,8);cell.addView(dot);}else cell.addView(new View(a),new LinearLayout.LayoutParams(1,dp(8)));cell.setContentDescription(date(time,"EEEE, MMMM d")+(has?", journal entries":""));cell.setOnClickListener(v->{selectedDay=time;host.go("log");});days.addView(cell,new LinearLayout.LayoutParams(0,dp(35),1));cursor.add(Calendar.DAY_OF_MONTH,1);}cal.addView(days);}return cal;}
+
+    private void addJournalFeed(LinearLayout body, List<JournalIndex.Day> days, LocalDate today) {
+        int added = 0;
+        for (JournalIndex.Day day : days) {
+            if (added == journalFeedDays) {
+                body.addView(button("SHOW OLDER DAYS", R.drawable.ic_calendar, false, () -> {
+                    journalFeedDays += JOURNAL_PAGE;
+                    host.go("log");
+                }), gap(6));
+                return;
+            }
+            if (addJournalDay(body, day, day.trips, false, today)) added++;
+        }
+        if (added == 0) addJournalEmpty(body, "Nothing here yet", null);
+    }
+
+    private void addJournalMonth(LinearLayout body, JournalIndex index, List<JournalIndex.Day> days, LocalDate today) {
+        // A trip that began in an earlier month is listed once, on its first date in this one.
+        Map<JournalIndex.Trip, LocalDate> carried = new HashMap<>();
+        for (JournalIndex.Day day : days) {
+            for (JournalIndex.Trip trip : day.continued) {
+                if (!YearMonth.from(dateOf(trip.day.startedAt)).equals(journalMonth)) carried.put(trip, day.date);
+            }
+        }
+        int added = 0;
+        for (JournalIndex.Day day : days) {
+            List<JournalIndex.Trip> trips = new ArrayList<>(day.trips);
+            for (JournalIndex.Trip trip : day.continued) if (day.date.equals(carried.get(trip))) trips.add(trip);
+            if (addJournalDay(body, day, trips, false, today)) added++;
+        }
+        if (added == 0) addJournalEmpty(body, "Nothing in " + monthTitle(journalMonth), index.nearestMonth(journalMonth));
+    }
+
+    private void addJournalDate(LinearLayout body, JournalIndex index, LocalDate today) {
+        JournalIndex.Day day = index.day(journalDate);
+        boolean added = false;
+        if (day != null) {
+            List<JournalIndex.Trip> trips = new ArrayList<>(day.trips);
+            trips.addAll(day.continued);
+            added = addJournalDay(body, day, trips, true, today);
+        }
+        if (!added) addJournalEmpty(body, "Nothing on " + dayTitle(journalDate, today), null);
+        body.addView(button("SHOW WHOLE MONTH", R.drawable.ic_calendar, false, () -> {
+            journalDate = null;
+            host.go("log");
+        }), gap(6));
+    }
+
+    private void addJournalEmpty(LinearLayout body, String title, YearMonth nearest) {
+        boolean filtered = !journalFilter.equals("All");
+        body.addView(infoCard(R.drawable.ic_notebook, title,
+                filtered ? "Filter: " + journalFilter : s.points.isEmpty() && s.days.isEmpty()
+                        ? "Save a catch or start a fishing day" : "", null), gap(6));
+        if (nearest != null) body.addView(button("GO TO " + monthTitle(nearest).toUpperCase(Locale.US),
+                R.drawable.ic_calendar, false, () -> { journalMonth = nearest; host.go("log"); }), gap(6));
+    }
+
+    /** One date of the journal: its trips with what was saved on them, then the rest. False when the filter hides all. */
+    private boolean addJournalDay(LinearLayout body, JournalIndex.Day day, List<JournalIndex.Trip> trips,
+            boolean dateOnly, LocalDate today) {
+        boolean showTrips = journalFilter.equals("All") || journalFilter.equals("Trips");
+        List<View> cards = new ArrayList<>();
+        for (JournalIndex.Trip trip : trips) {
+            List<SavedPoint> points = new ArrayList<>();
+            for (SavedPoint point : trip.points) {
+                if (journalMatches(point) && (!dateOnly || dateOf(point.timestamp).equals(day.date))) points.add(point);
+            }
+            if (showTrips || !points.isEmpty()) cards.add(journalTrip(trip, points, day.date));
+        }
+        for (SavedPoint point : day.loose) if (journalMatches(point)) {
+            LinearLayout card = panel(4);
+            card.addView(journalItem(point, day.date));
+            cards.add(card);
+        }
+        if (cards.isEmpty()) return false;
+        section(body, dayTitle(day.date, today), day.weather == null ? ""
+                : temperature(day.weather.temperatureC) + ", " + day.weather.condition());
+        for (View card : cards) body.addView(card, gap(5));
+        return true;
+    }
+
+    private boolean journalMatches(SavedPoint point) {
+        switch (journalFilter) {
+            case "Catches": return "Catch".equals(point.type);
+            case "Trips": return false;
+            case "Notes": return !journalNote(point).isEmpty();
+            default: return true;
+        }
+    }
+
+    private String journalNote(SavedPoint point) {
+        if (point.note != null && !point.note.trim().isEmpty()) return point.note.trim();
+        return point.catchDetails == null || point.catchDetails.notes == null ? "" : point.catchDetails.notes.trim();
+    }
+
+    private View journalTrip(JournalIndex.Trip trip, List<SavedPoint> points, LocalDate listed) {
+        FishingDay day = trip.day;
+        LinearLayout card = panel(4), head = row();
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(4), dp(5), dp(2), dp(5));
+        head.setMinimumHeight(dp(48));
+        head.addView(icon(R.drawable.ic_route, day.isActive() ? LIME : BLUE, 26));
+        LinearLayout copy = col();
+        copy.setPadding(dp(10), 0, dp(6), 0);
+        copy.addView(text(day.isActive() ? "Fishing day · active" : "Fishing day", 16, INK, true));
+        long end = day.effectiveEnd(System.currentTimeMillis());
+        boolean oneDate = dateOf(day.startedAt).equals(dateOf(end));
+        String pattern = oneDate ? "HH:mm" : "MMM d, HH:mm";
+        String range = date(day.startedAt, pattern) + " – " + (day.isActive() ? "now" : date(end, pattern));
+        copy.addView(text(range + " · " + journalDuration(end - day.startedAt), 12, MUTED, false));
+        double km = FieldNavigation.distanceMeters(day.route) / 1000d;
+        String facts = trip.points.isEmpty() ? "Nothing saved"
+                : trip.catches() + (trip.catches() == 1 ? " catch" : " catches") + " · " + trip.points.size() + " saved";
+        if (km >= 0.05) facts += String.format(Locale.US, " · %.1f %s", s.imperial ? km * .621371 : km, s.imperial ? "mi" : "km");
+        copy.addView(text(facts, 12, MUTED, false));
+        head.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        head.addView(icon(R.drawable.ic_chevron_right, INK, 18));
+        head.setContentDescription("Fishing day, " + range + ", " + facts + ", open trip summary");
+        head.setOnClickListener(v -> host.trip(day));
+        card.addView(head);
+        boolean all = points.size() <= TRIP_PREVIEW + 1 || expandedTrips.contains(day.id);
+        for (int i = 0; i < (all ? points.size() : TRIP_PREVIEW); i++) {
+            card.addView(divider());
+            card.addView(journalItem(points.get(i), listed));
+        }
+        if (!all) {
+            card.addView(divider());
+            View more = actionLink(R.drawable.ic_chevron_down, "SHOW ALL " + points.size(), BLUE, () -> {
+                expandedTrips.add(day.id);
+                host.go("log");
+            });
+            more.setMinimumHeight(dp(44));
+            card.addView(more);
+        }
+        return card;
+    }
+
+    private View journalCalendar(JournalIndex index, LocalDate today) {
+        LinearLayout calendar = col(), title = row();
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.addView(iconButton(R.drawable.ic_arrow_left, "Previous month", () -> showJournalMonth(journalMonth.minusMonths(1))));
+        TextView caption = text(monthTitle(journalMonth), 15, INK, true);
+        caption.setGravity(Gravity.CENTER);
+        title.addView(caption, new LinearLayout.LayoutParams(0, -2, 1));
+        if (!journalMonth.equals(YearMonth.from(today))) {
+            View back = actionLink(R.drawable.ic_calendar, "TODAY", BLUE, () -> showJournalMonth(YearMonth.from(today)));
+            back.setContentDescription("Go to the current month");
+            back.setMinimumHeight(dp(44));
+            title.addView(back);
+        }
+        title.addView(iconButton(R.drawable.ic_arrow_right, "Next month", () -> showJournalMonth(journalMonth.plusMonths(1))));
+        calendar.addView(title, new LinearLayout.LayoutParams(-1, dp(44)));
+
+        LinearLayout week = row();
+        for (String name : new String[]{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}) {
+            TextView label = text(name, 11, MUTED, false);
+            label.setGravity(Gravity.CENTER);
+            week.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        calendar.addView(week, gap(3));
+
+        int offset = journalMonth.atDay(1).getDayOfWeek().getValue() - 1;
+        LocalDate date = journalMonth.atDay(1).minusDays(offset);
+        int rows = (offset + journalMonth.lengthOfMonth() + 6) / 7;
+        // The number and the temperature grow with the system font size.
+        int cellHeight = dp(14 + 34 * journalTextScale());
+        for (int r = 0; r < rows; r++) {
+            LinearLayout days = row();
+            for (int n = 0; n < 7; n++, date = date.plusDays(1)) {
+                days.addView(journalCell(date, index.day(date), today), new LinearLayout.LayoutParams(0, cellHeight, 1));
+            }
+            calendar.addView(days);
+        }
+        LinearLayout legend = row();
+        legend.setGravity(Gravity.CENTER);
+        legend.setPadding(0, dp(4), 0, 0);
+        legend.addView(journalLegend("Trip", BLUE));
+        legend.addView(journalLegend("Catch", LIME));
+        legend.addView(journalLegend("Other", AMBER));
+        calendar.addView(legend);
+        return calendar;
+    }
+
+    private View journalCell(LocalDate date, JournalIndex.Day day, LocalDate today) {
+        boolean inMonth = YearMonth.from(date).equals(journalMonth), selected = date.equals(journalDate);
+        LinearLayout cell = col();
+        cell.setGravity(Gravity.CENTER_HORIZONTAL);
+        cell.setPadding(0, dp(3), 0, 0);
+        if (selected) cell.setBackground(shape(BUTTON, 0, 4));
+        else if (date.equals(today)) cell.setBackground(shape(Color.TRANSPARENT, BLUE, 4));
+        TextView number = text(String.valueOf(date.getDayOfMonth()), 13, inMonth ? INK : MUTED, selected || date.equals(today));
+        number.setGravity(Gravity.CENTER);
+        cell.addView(number);
+        LinearLayout weather = row(), marks = row();
+        weather.setGravity(Gravity.CENTER);
+        marks.setGravity(Gravity.CENTER);
+        StringBuilder spoken = new StringBuilder(DAY_SPOKEN.format(date));
+        if (date.equals(today)) spoken.append(", today");
+        if (day != null) {
+            if (day.weather != null) {
+                weather.addView(conditionIcon(day.weather.weatherCode, selected ? INK : MUTED, 12));
+                TextView degrees = text(temperature(day.weather.temperatureC).replaceAll("[CF]$", ""), 8, selected ? INK : MUTED, false);
+                degrees.setPadding(dp(1), 0, 0, 0);
+                weather.addView(degrees);
+                spoken.append(", ").append(temperature(day.weather.temperatureC)).append(' ').append(day.weather.condition());
+            }
+            int catches = day.catches(), other = day.points.size() - catches;
+            if (day.hasTrip()) { marks.addView(journalDot(BLUE)); spoken.append(", fishing day"); }
+            if (catches > 0) { marks.addView(journalDot(LIME)); spoken.append(", catches: ").append(catches); }
+            if (other > 0) { marks.addView(journalDot(AMBER)); spoken.append(", other saved: ").append(other); }
+        }
+        cell.addView(weather, new LinearLayout.LayoutParams(-1, dp(14 * journalTextScale())));
+        cell.addView(marks, new LinearLayout.LayoutParams(-1, dp(9)));
+        cell.setAlpha(inMonth ? 1f : .55f);
+        cell.setSelected(selected);
+        cell.setContentDescription(spoken);
+        cell.setOnClickListener(v -> {
+            journalDate = selected ? null : date;
+            journalMonth = YearMonth.from(date);
+            host.go("log");
+        });
+        return cell;
+    }
+
+    private float journalTextScale() { return Math.max(1f, a.getResources().getConfiguration().fontScale); }
+
+    private void showJournalMonth(YearMonth month) {
+        journalMonth = month;
+        journalDate = null;
+        host.go("log");
+    }
+
+    private View journalDot(int color) {
+        View dot = new View(a);
+        dot.setBackground(shape(color, BG, 4));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(7), dp(7));
+        params.setMargins(dp(1), 0, dp(1), 0);
+        dot.setLayoutParams(params);
+        return dot;
+    }
+
+    private View journalLegend(String label, int color) {
+        LinearLayout entry = row();
+        entry.setGravity(Gravity.CENTER_VERTICAL);
+        entry.setPadding(dp(8), 0, dp(8), 0);
+        entry.addView(journalDot(color));
+        TextView name = text(label, 9, MUTED, false);
+        name.setPadding(dp(3), 0, 0, 0);
+        entry.addView(name);
+        return entry;
+    }
+
+    private View journalChip(String label, boolean selected, Runnable change) {
+        View chip = chip(label, selected, () -> { change.run(); host.go("log"); });
+        chip.setSelected(selected);
+        chip.setContentDescription(label + (selected ? ", selected" : ""));
+        return chip;
+    }
+
+    /** One saved point: picture or type icon, name, time with catch size and weather, note, cloud state. */
+    private View journalItem(SavedPoint p, LocalDate listed) {
+        LinearLayout line = row();
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setPadding(dp(2), dp(5), dp(2), dp(5));
+        line.setMinimumHeight(dp(48));
+        boolean pictured = p.catchDetails != null && p.catchDetails.localPhotoPath != null && !p.catchDetails.localPhotoPath.isEmpty();
+        if (pictured) line.addView(pointPhoto(p, 48), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        else {
+            LinearLayout frame = row();
+            frame.setGravity(Gravity.CENTER);
+            frame.addView(icon(pointIcon(p.type), pointColor(p.type), 24));
+            line.addView(frame, new LinearLayout.LayoutParams(dp(30), dp(38)));
+        }
+        LinearLayout copy = col();
+        copy.setPadding(dp(8), 0, dp(6), 0);
+        String name = pointName(p);
+        copy.addView(text(name, 15, INK, true));
+        List<String> facts = new ArrayList<>();
+        // A long trip is listed under its first date, so its later points carry their own.
+        facts.add(date(p.timestamp, dateOf(p.timestamp).equals(listed) ? "HH:mm" : "MMM d, HH:mm"));
+        if (!name.equals(p.type)) facts.add(p.type);
+        if (p.catchDetails != null) {
+            if (p.catchDetails.lengthCm > 0) facts.add(Math.round(p.catchDetails.lengthCm) + " cm");
+            if (p.catchDetails.weightKg > 0) facts.add(String.format(Locale.US, "%.2f kg", p.catchDetails.weightKg));
+        }
+        if (p.weather != null) facts.add(temperature(p.weather.temperatureC));
+        copy.addView(text(String.join(" · ", facts), 12, MUTED, false));
+        if (!p.hasLocation()) copy.addView(text(a.getString(R.string.data_no_location), 12, AMBER, false));
+        String note = journalNote(p);
+        if (!note.isEmpty()) {
+            TextView words = text(note, 12, INK, false);
+            words.setMaxLines(2);
+            words.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            copy.addView(words);
+        }
+        line.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageView cloud = icon(R.drawable.ic_cloud_upload, host.syncColor(p), 16);
+        cloud.setContentDescription(host.syncLabel(p));
+        cloud.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        line.addView(cloud);
+        line.setOnClickListener(v -> host.point(p, "open"));
+        return line;
+    }
+
+    private static LocalDate dateOf(long time) {
+        return java.time.Instant.ofEpochMilli(time).atZone(java.time.ZoneId.systemDefault()).toLocalDate();
+    }
+    private static String monthTitle(YearMonth month) { return MONTH_TITLE.format(month); }
+    private static String dayTitle(LocalDate date, LocalDate today) {
+        if (date.equals(today)) return "Today";
+        if (date.equals(today.minusDays(1))) return "Yesterday";
+        return (date.getYear() == today.getYear() ? DAY_TITLE : DAY_TITLE_YEAR).format(date);
+    }
+    private static String journalDuration(long ms) {
+        long minutes = Math.max(0, ms) / 60_000L, hours = minutes / 60, days = hours / 24;
+        if (days > 0) return days + " d" + (hours % 24 == 0 ? "" : " " + hours % 24 + " h");
+        if (hours > 0) return hours + " h" + (minutes % 60 == 0 ? "" : " " + minutes % 60 + " min");
+        return minutes + " min";
+    }
     private boolean sameDay(long x,long y){return date(x,"yyyy-MM-dd").equals(date(y,"yyyy-MM-dd"));}
-    private View journalItem(SavedPoint p){LinearLayout card=panel(6),line=row();LinearLayout day=col();day.setGravity(Gravity.CENTER);day.addView(text(date(p.timestamp,"d"),22,INK,false));day.addView(text(date(p.timestamp,"EEE"),11,MUTED,false));line.addView(day,new LinearLayout.LayoutParams(dp(32),-1));ImageView photo=pointPhoto(p,68);line.addView(photo,new LinearLayout.LayoutParams(dp(68),dp(68)));LinearLayout copy=col();copy.setPadding(dp(8),0,0,0);copy.addView(text(pointName(p),16,INK,true));copy.addView(text(date(p.timestamp,"HH:mm")+" · "+p.type,12,MUTED,false));if(!p.hasLocation())copy.addView(text(a.getString(R.string.data_no_location),12,AMBER,false));copy.addView(text(p.weather==null?"Weather not captured":temperature(p.weather.temperatureC)+", "+p.weather.condition(),12,MUTED,false));copy.addView(text(host.syncLabel(p),11,host.syncColor(p),false));line.addView(copy,new LinearLayout.LayoutParams(0,-2,1));line.addView(icon(pointIcon(p.type),pointColor(p.type),20));card.addView(line);card.setOnClickListener(v->host.point(p,"open"));return card;}
     private String pointName(SavedPoint p){return p.title!=null&&!p.title.isEmpty()?p.title:p.catchDetails!=null&&!p.catchDetails.species.isEmpty()?p.catchDetails.species:p.type;}
     private ImageView pointPhoto(SavedPoint p,int size) {
         ImageView photo=new ImageView(a);
@@ -1753,7 +2130,6 @@ public final class DesignScreens {
         return photo;
     }
     private View chip(String label,boolean selected,Runnable action){TextView t=text(label,12,selected?INK:MUTED,false);t.setSingleLine(true);t.setAutoSizeTextTypeUniformWithConfiguration(10,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);t.setGravity(Gravity.CENTER);t.setPadding(dp(3),dp(5),dp(3),dp(5));t.setMinimumHeight(dp(30));t.setBackground(shape(selected?BUTTON:BG,LINE,4));t.setOnClickListener(v->action.run());return t;}
-    private void journalFilterDialog(){new AlertDialog.Builder(a).setTitle("Journal filter").setItems(new String[]{"All","Catches","Trips","Notes"},(d,w)->{journalFilter=new String[]{"All","Catches","Trips","Notes"}[w];host.go("log");}).show();}
     private View buildSaved(){LinearLayout root=base(false,false),body=scrollBody(root,8);section(body,"Saved",s.points.size()+" moments");EditText query=field("Search saved items",savedQuery,false);body.addView(query,gap(6));LinearLayout filters=row();for(String f:new String[]{"All","Catch","Waypoint","Tackle","Camp","Hazard"})filters.addView(chip(f,savedFilter.equals(f),()->{savedFilter=f;savedQuery=query.getText().toString();host.go("saved");}),weight());body.addView(filters,gap(6));LinearLayout sync=panel(5),syncRow=row();syncRow.setGravity(Gravity.CENTER_VERTICAL);syncRow.addView(icon(R.drawable.ic_cloud,INK,24));LinearLayout syncCopy=col();syncCopy.setPadding(dp(6),0,0,0);syncCopy.addView(text(a.getString(R.string.cloud_points_title),14,INK,false));syncCopy.addView(text(pointSyncSummary(),11,MUTED,false));syncRow.addView(syncCopy,new LinearLayout.LayoutParams(0,-2,1));syncRow.addView(button(a.getString(R.string.cloud_points_sync_action),0,true,this::openPointSync),new LinearLayout.LayoutParams(dp(76),dp(36)));sync.addView(syncRow);body.addView(sync,gap(6));LinearLayout items=col();body.addView(items);Runnable fill=()->{savedQuery=query.getText().toString();items.removeAllViews();int count=0;for(SavedPoint p:s.points){if(!savedFilter.equals("All")&&!p.type.startsWith(savedFilter))continue;String match=(pointName(p)+" "+p.note+" "+p.latitude+" "+p.longitude+" "+(p.catchDetails==null?"":p.catchDetails.notes)).toLowerCase(Locale.US);if(!match.contains(savedQuery.toLowerCase(Locale.US)))continue;items.addView(savedItem(p),gap(6));count++;}if(count==0)items.addView(infoCard(R.drawable.ic_search,"No saved items","Try another search or filter",null));};fill.run();watch(query,fill);return root;}
     private View savedItem(SavedPoint p){LinearLayout card=panel(7),head=row();head.setGravity(Gravity.TOP);head.addView(icon(pointIcon(p.type),pointColor(p.type),30));LinearLayout copy=col();copy.setPadding(dp(7),0,0,0);copy.addView(text(pointName(p),17,INK,true));copy.addView(text(date(p.timestamp,"MM.dd.yyyy HH:mm")+(p.catchDetails!=null&&p.catchDetails.weightKg>0?String.format(Locale.US," · %.2f kg",p.catchDetails.weightKg):""),12,MUTED,false));copy.addView(text(pointCoordinates(p),12,MUTED,false));if(p.title!=null&&!p.title.isEmpty())copy.addView(text("Custom name · this phone",11,MUTED,false));if(p.weather!=null)copy.addView(text(temperature(p.weather.temperatureC)+" · "+p.weather.condition(),12,MUTED,false));if(p.note!=null&&!p.note.isEmpty())copy.addView(text(p.note,12,INK,false));if(p.catchDetails!=null&&!p.catchDetails.notes.isEmpty()&&!p.catchDetails.notes.equals(p.note))copy.addView(text(p.catchDetails.notes,12,INK,false));copy.addView(text(host.syncLabel(p),12,host.syncColor(p),false));head.addView(copy,new LinearLayout.LayoutParams(0,-2,1));head.addView(iconButton(R.drawable.ic_dots,"Point actions",()->pointMenu(p)));card.addView(head);card.addView(divider());LinearLayout actions=row();actions.addView(actionLink(R.drawable.ic_map_pin,p.hasLocation()?"ON MAP":a.getString(R.string.data_set_location),BLUE,()->host.point(p,"map")),weight());actions.addView(actionLink(R.drawable.ic_edit,"EDIT",BLUE,()->host.point(p,"edit")),weight());actions.addView(actionLink(R.drawable.ic_trash,"DELETE",RED,()->host.point(p,"delete")),weight());card.addView(actions);return card;}
     private View actionLink(int id,String label,int color,Runnable run){LinearLayout r=row();r.setGravity(Gravity.CENTER);r.setMinimumHeight(dp(34));r.addView(icon(id,color,17));TextView t=text(label,12,color,false);t.setPadding(dp(4),0,0,0);r.addView(t);r.setContentDescription(label);r.setOnClickListener(v->run.run());return r;}
