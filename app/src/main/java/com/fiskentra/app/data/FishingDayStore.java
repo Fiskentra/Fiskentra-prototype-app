@@ -123,13 +123,13 @@ public final class FishingDayStore {
         }
     }
 
-    /** Adds the weather of the start or end of a trip that has none; null when there was nothing to do. */
+    /** Adds the weather of the start or end of a finished trip that has none; null when there was nothing to do. */
     public FishingDay fillWeather(long id, WeatherSnapshot weather, boolean start) {
         if (weather == null) return null;
         synchronized (FishingDayStore.class) {
             for (FishingDay day : all()) {
                 if (day.id != id) continue;
-                if ((start ? day.startWeather : day.endWeather) != null || !start && day.isActive()) return null;
+                if (day.isActive() || (start ? day.startWeather : day.endWeather) != null) return null;
                 return updateWeather(id, weather, start);
             }
             return null;

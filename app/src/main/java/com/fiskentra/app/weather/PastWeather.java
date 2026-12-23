@@ -26,6 +26,33 @@ public final class PastWeather {
     /** The forecast service, which also supplies the weather of new entries, keeps about three months. */
     private static final int RECENT_DAYS = 80;
 
+    public enum Result { ANSWERED, OFFLINE, FAILED, BUSY }
+
+    /** Lets one pass run at a time, with few requests and a pause after it. Use it from one thread. */
+    public static final class Schedule {
+        static final int REQUESTS = 10;
+        static final long PAUSE = 10 * 60_000L, OFFLINE_PAUSE = 60_000L, BUSY_PAUSE = 60 * 60_000L;
+        private boolean running;
+        private long notBefore = Long.MIN_VALUE;
+
+        /** Times are of a clock that only goes forward. */
+        public boolean start(long now) {
+            if (running || now < notBefore) return false;
+            running = true;
+            return true;
+        }
+
+        public void done(long now, Result last) {
+            running = false;
+            notBefore = now + (last == Result.BUSY ? BUSY_PAUSE : last == Result.OFFLINE ? OFFLINE_PAUSE : PAUSE);
+        }
+
+        /** The screen that ran the pass is gone and may never report its end. */
+        public void abandon(long now) { if (running) done(now, Result.FAILED); }
+
+        public static boolean mayAsk(int requestsMade) { return requestsMade < REQUESTS; }
+    }
+
     /** One saved point, or the start or end of one trip, that has no weather. */
     public static final class Gap {
         public final long id, time;
@@ -46,6 +73,17 @@ public final class PastWeather {
             return date(time) + String.format(Locale.US, "/%.2f/%.2f", latitude, longitude);
         }
 
+        /** Identifies the question, so that a moved point is asked about again. */
+        public String question() {
+            return (trip ? start ? "start/" : "end/" : "point/") + id + "/" + time
+                    + String.format(Locale.US, "/%.5f/%.5f", latitude, longitude);
+        }
+
+        /** Data for older hours will not appear any more; recent ones may still be missing for a while. */
+        public boolean finalAnswer(JSONObject root, long now) {
+            return root.has("hourly") && now - time > 7 * 24 * HOUR;
+        }
+
         public boolean sameRequest(Gap other) { return key().equals(other.key()); }
     }
 
@@ -61,9 +99,10 @@ public final class PastWeather {
             gaps.add(new Gap(point.id, point.timestamp, false, false, point.latitude, point.longitude));
         }
         for (FishingDay trip : trips) {
-            if (!trip.cloudIdentity.isEmpty()) continue;
+            // A running trip is left alone; its start is filled once it has ended.
+            if (trip.isActive() || !trip.cloudIdentity.isEmpty()) continue;
             if (trip.startWeather == null) addTrip(gaps, trip, points, trip.startedAt, true, now);
-            if (!trip.isActive() && trip.endWeather == null) addTrip(gaps, trip, points, trip.endedAt, false, now);
+            if (trip.endWeather == null) addTrip(gaps, trip, points, trip.endedAt, false, now);
         }
         gaps.sort((a, b) -> Long.compare(b.time, a.time));
         return gaps;

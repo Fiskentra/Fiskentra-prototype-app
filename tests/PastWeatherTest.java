@@ -23,6 +23,7 @@ public final class PastWeatherTest {
         trips();
         requests();
         answers();
+        schedule();
         System.out.println("PastWeather: " + checks + " checks passed");
     }
 
@@ -51,7 +52,7 @@ public final class PastWeatherTest {
         check(PastWeather.gaps(Collections.emptyList(), Collections.singletonList(
                 new FishingDay(7, start, end, SAVED, SAVED, route)), NOW).isEmpty(), "saved trip weather is kept");
         FishingDay active = new FishingDay(7, start, 0, null, null, route);
-        check(PastWeather.gaps(Collections.emptyList(), Collections.singletonList(active), NOW).size() == 1, "no end yet");
+        check(PastWeather.gaps(Collections.emptyList(), Collections.singletonList(active), NOW).isEmpty(), "a running trip is left alone");
         FishingDay bare = new FishingDay(7, start, end);
         check(PastWeather.gaps(Collections.emptyList(), Collections.singletonList(bare), NOW).isEmpty(), "place unknown");
         SavedPoint own = point(1, start + MINUTE, "Camp", SAVED).withTripId(7);
@@ -87,9 +88,36 @@ public final class PastWeatherTest {
         WeatherSnapshot weather = PastWeather.at(root, at("2026-12-22T16:34:00Z"));
         check(weather.temperatureC == 16 && weather.weatherCode == 20 && weather.windDirectionDegrees == 23, "values of the hour");
         check(weather.observedAt == at("2026-12-22T16:00:00Z"), "time of the hour, not of the request");
+        check(PastWeather.at(root, at("2026-12-22T23:59:59Z")).temperatureC == 23
+                && PastWeather.at(root, at("2026-12-22T00:00:00Z")).temperatureC == 0, "edges of the date");
+        PastWeather.Gap missing = gap("2026-12-22T20:10:00Z");
+        check(!missing.finalAnswer(root, NOW) && missing.finalAnswer(root, NOW + 8 * 24 * 60 * MINUTE)
+                && !missing.finalAnswer(new JSONObject(), NOW + 8 * 24 * 60 * MINUTE), "only old hours are given up for good");
+        // Both are 03:30 in Riga, an hour apart, on the night when summer time ends.
+        long night = at("2026-10-25T00:00:00Z") / 1000;
+        for (int h = 0; h < 24; h++) times.put(h, night + h * 3600L);
+        check(PastWeather.at(root, at("2026-10-25T00:30:00Z")).temperatureC == 0
+                && PastWeather.at(root, at("2026-10-25T01:30:00Z")).temperatureC == 1, "a repeated local hour is not mixed up");
+        for (int h = 0; h < 24; h++) times.put(h, day + h * 3600L);
         check(PastWeather.at(root, at("2026-12-22T20:10:00Z")) == null, "a missing value is not zero");
         check(PastWeather.at(root, at("2026-12-23T01:00:00Z")) == null, "another date");
         check(PastWeather.at(new JSONObject(), NOW) == null, "an empty answer");
+    }
+
+    private static void schedule() {
+        PastWeather.Schedule plan = new PastWeather.Schedule();
+        check(plan.start(0) && !plan.start(1), "one pass at a time");
+        plan.done(1000, PastWeather.Result.ANSWERED);
+        check(!plan.start(1000 + 9 * MINUTE) && plan.start(1000 + 10 * MINUTE), "a pause after every pass");
+        plan.done(0, PastWeather.Result.BUSY);
+        check(!plan.start(59 * MINUTE) && plan.start(60 * MINUTE), "a long pause after too many requests");
+        plan.done(0, PastWeather.Result.FAILED);
+        check(!plan.start(9 * MINUTE) && plan.start(10 * MINUTE), "a pause after a failure");
+        plan.abandon(0);
+        check(!plan.start(MINUTE) && plan.start(10 * MINUTE), "a closed screen does not block later passes");
+        plan.done(0, PastWeather.Result.OFFLINE);
+        check(plan.start(MINUTE), "being offline costs no requests");
+        check(PastWeather.Schedule.mayAsk(9) && !PastWeather.Schedule.mayAsk(10), "ten requests in a pass");
     }
 
     private static PastWeather.Gap gap(String time) {

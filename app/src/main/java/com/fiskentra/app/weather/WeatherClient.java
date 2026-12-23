@@ -104,28 +104,34 @@ public final class WeatherClient {
         });
     }
 
-    /** Hourly weather of the date and place of an entry that has none; null on any failure. */
-    public void fetchPast(PastWeather.Gap gap, java.util.function.Consumer<JSONObject> listener) {
+    /** Hourly weather of the date and place of an entry that has none; the answer is null unless ANSWERED. */
+    public void fetchPast(PastWeather.Gap gap, java.util.function.BiConsumer<PastWeather.Result, JSONObject> listener) {
         if (!hasInternetRoute()) {
-            listener.accept(null);
+            listener.accept(PastWeather.Result.OFFLINE, null);
             return;
         }
         executor.execute(() -> {
             HttpURLConnection connection = null;
             JSONObject answer = null;
+            PastWeather.Result result = PastWeather.Result.FAILED;
             try {
                 connection = (HttpURLConnection) new URL(PastWeather.url(gap, System.currentTimeMillis())).openConnection();
                 connection.setConnectTimeout(5_000);
                 connection.setReadTimeout(5_000);
                 connection.setRequestProperty("Accept", "application/json");
                 connection.setRequestProperty("User-Agent", "Fiskentra-Android/0.8");
-                if (connection.getResponseCode() / 100 == 2) answer = new JSONObject(read(connection.getInputStream()));
+                int status = connection.getResponseCode();
+                if (status == 429) result = PastWeather.Result.BUSY;
+                // 400 means that the service has nothing for this date; the other entries can still be asked about.
+                else if (status == 400) answer = new JSONObject();
+                else if (status / 100 == 2) answer = new JSONObject(read(connection.getInputStream()));
+                if (answer != null) result = PastWeather.Result.ANSWERED;
             } catch (Exception unavailable) {
                 // The entry stays without weather until the next attempt.
             } finally {
                 if (connection != null) connection.disconnect();
             }
-            listener.accept(answer);
+            listener.accept(result, answer);
         });
     }
 

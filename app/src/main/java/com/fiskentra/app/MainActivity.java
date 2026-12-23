@@ -452,6 +452,7 @@ public final class MainActivity extends ComponentActivity implements
         if (activeMapView != null) activeMapView.destroy();
         supabaseConnection.close();
         weatherClient.close();
+        WEATHER_FILL.abandon(android.os.SystemClock.elapsedRealtime());
     }
 
     @Override public void onLowMemory() {
@@ -2057,9 +2058,9 @@ public final class MainActivity extends ComponentActivity implements
         }
     }
 
-    /** Main thread only. */
-    private boolean fillingWeather;
-    private long lastWeatherFill;
+    /** Main thread only; it outlives this screen so that its pauses do too. */
+    private static final PastWeather.Schedule WEATHER_FILL = new PastWeather.Schedule();
+    private static final java.util.Set<String> WEATHER_ASKED = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private void enrichWeatherThenSync(SavedPoint point) {
         if (point == null || !point.hasLocation()) return;
@@ -2143,54 +2144,77 @@ public final class MainActivity extends ComponentActivity implements
     }
 
     /**
-     * Adds weather to saved points and trips whose own request failed when they were saved, one request at a time.
-     * A failure ends the pass; the next one starts when the app or the journal is opened again.
+     * Adds weather to saved points and finished trips whose own request failed when they were saved: a few requests,
+     * one at a time, when the app or the journal is opened. Only the weather of an entry changes.
      */
     private void fillMissingWeather() {
-        long now = android.os.SystemClock.elapsedRealtime();
-        if (fillingWeather || lastWeatherFill != 0 && now - lastWeatherFill < 60_000L) return;
-        fillingWeather = true;
-        lastWeatherFill = now;
+        if (!WEATHER_FILL.start(android.os.SystemClock.elapsedRealtime())) return;
         dataIo.execute(() -> {
             List<PastWeather.Gap> gaps = new ArrayList<>();
-            try { gaps = PastWeather.gaps(pointStore.all(), fishingDayStore.all(), System.currentTimeMillis()); }
-            catch (RuntimeException ignored) { /* The entries themselves are already saved. */ }
-            fillWeather(gaps, false);
+            try {
+                List<SavedPoint> points = new ArrayList<>();
+                for (SavedPoint point : pointStore.all()) if (!syncQueue.belongsToOther(point)) points.add(point);
+                List<FishingDay> trips = new ArrayList<>();
+                for (FishingDay day : fishingDayStore.all())
+                    if (!trackStore.isActive() || !FishingDayStore.sameTrip(day.startedAt, trackStore.startedAt())) trips.add(day);
+                java.util.Set<String> unanswered = unansweredWeather().getStringSet("questions", java.util.Collections.emptySet());
+                for (PastWeather.Gap gap : PastWeather.gaps(points, trips, System.currentTimeMillis()))
+                    if (!unanswered.contains(gap.question()) && !WEATHER_ASKED.contains(gap.question())) gaps.add(gap);
+            } catch (RuntimeException ignored) { /* The entries themselves are already saved. */ }
+            fillWeather(gaps, 0, false);
         });
     }
 
-    private void fillWeather(List<PastWeather.Gap> gaps, boolean changed) {
-        if (gaps.isEmpty() || destroyed) { weatherFilled(changed); return; }
+    private void fillWeather(List<PastWeather.Gap> gaps, int requests, boolean changed) {
+        if (gaps.isEmpty() || destroyed || !PastWeather.Schedule.mayAsk(requests)) {
+            weatherFilled(PastWeather.Result.ANSWERED, changed);
+            return;
+        }
         PastWeather.Gap first = gaps.get(0);
         try {
-            weatherClient.fetchPast(first, answer -> {
-                if (answer == null) { weatherFilled(changed); return; }
+            weatherClient.fetchPast(first, (result, answer) -> {
+                if (answer == null) { weatherFilled(result, changed); return; }
                 dataIo.execute(() -> {
                     boolean added = changed;
                     List<PastWeather.Gap> rest = new ArrayList<>();
                     for (PastWeather.Gap gap : gaps) {
-                        if (!gap.sameRequest(first)) { rest.add(gap); continue; }
-                        try {
-                            WeatherSnapshot weather = PastWeather.at(answer, gap.time);
-                            if (gap.trip) {
-                                added |= fishingDayStore.fillWeather(gap.id, weather, gap.start) != null;
-                                continue;
-                            }
-                            SavedPoint updated = pointStore.fillWeather(gap.id, weather);
-                            if (updated == null) continue;
-                            syncQueue.enqueue(updated);
-                            added = true;
-                        } catch (RuntimeException ignored) { /* The entry stays as it was. */ }
+                        if (gap.sameRequest(first)) added |= fillWeather(gap, answer);
+                        else rest.add(gap);
                     }
-                    fillWeather(rest, added);
+                    fillWeather(rest, requests + 1, added);
                 });
             });
-        } catch (java.util.concurrent.RejectedExecutionException closed) { weatherFilled(changed); }
+        } catch (java.util.concurrent.RejectedExecutionException closed) {
+            weatherFilled(PastWeather.Result.FAILED, changed);
+        }
     }
 
-    private void weatherFilled(boolean changed) {
+    private boolean fillWeather(PastWeather.Gap gap, org.json.JSONObject answer) {
+        try {
+            WeatherSnapshot weather = PastWeather.at(answer, gap.time);
+            if (weather == null) {
+                // An hour without data is not asked about again: for good when it is old, else until the next start.
+                WEATHER_ASKED.add(gap.question());
+                if (gap.finalAnswer(answer, System.currentTimeMillis())) {
+                    java.util.Set<String> questions = new java.util.HashSet<>(
+                            unansweredWeather().getStringSet("questions", java.util.Collections.emptySet()));
+                    questions.add(gap.question());
+                    unansweredWeather().edit().putStringSet("questions", questions).apply();
+                }
+                return false;
+            }
+            if (gap.trip) return fishingDayStore.fillWeather(gap.id, weather, gap.start) != null;
+            SavedPoint updated = pointStore.fillWeather(gap.id, gap.latitude, gap.longitude, weather);
+            if (updated != null) syncQueue.enqueue(updated);
+            return updated != null;
+        } catch (RuntimeException ignored) { return false; /* The entry stays as it was. */ }
+    }
+
+    private SharedPreferences unansweredWeather() { return getSharedPreferences("fiskentra_past_weather", MODE_PRIVATE); }
+
+    private void weatherFilled(PastWeather.Result last, boolean changed) {
         runOnUiThread(() -> {
-            fillingWeather = false;
+            WEATHER_FILL.done(android.os.SystemClock.elapsedRealtime(), last);
             if (changed && !destroyed && ("saved".equals(screen) || "log".equals(screen))) render(screen);
         });
     }

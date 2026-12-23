@@ -52,6 +52,12 @@ public final class PointSyncQueue {
         worker.scheduleWithFixedDelay(this::runSafely, 1, 5, TimeUnit.SECONDS);
     }
     private String currentOwner() { SupabaseAuthManager.Session session = auth.session(); return session == null ? "" : session.userId; }
+    /** Whether the point belongs to an account other than the current one; without an account, to any. */
+    public boolean belongsToOther(SavedPoint point) {
+        String owner = currentOwner(), claim = journal.owner(point.id);
+        if (!claim.isEmpty() && !owner.equals(claim)) return true;
+        return point.eventId.startsWith("cloud:") && (owner.isEmpty() || !point.eventId.startsWith("cloud:" + owner + ":"));
+    }
     public boolean hasAccount() { return auth.isSignedIn(); }
     /** Called on the backup worker after explicit full-backup consent. No HTTP or fabricated ACK. */
     public String prepareBackupPointId(String owner, SavedPoint point) {
