@@ -23,6 +23,7 @@ public final class ChartHistoryTest {
         levels();
         weather();
         others();
+        pauses();
         System.out.println("ChartHistory: " + checks + " checks passed");
     }
 
@@ -200,6 +201,51 @@ public final class ChartHistoryTest {
         ChartHistory dry = history(Files.createTempDirectory("chart-history").toFile(), ChartHistory.Kind.RIVER,
                 url -> riverBody(url, LocalDate.of(2099, 1, 1)), TODAY);
         check(dry.next(0) == null && dry.finished(), "a place without values");
+    }
+
+    /** A pinch reports a step about every 16 ms and each one wants earlier years, as the chart does it. */
+    private static void pauses() throws Exception {
+        int[] asked = {0};
+        boolean[] works = {false};
+        Exception[] failure = {new ChartHistory.BusyException()};
+        File folder = Files.createTempDirectory("chart-pause").toFile();
+        ChartHistory history = history(folder, ChartHistory.Kind.WEATHER, url -> {
+            asked[0]++;
+            if (!works[0]) throw (IOException) failure[0];
+            return hourly(TODAY.atStartOfDay(RIGA).toInstant().toEpochMilli());
+        }, TODAY);
+        ChartRequests requests = new ChartRequests();
+        long now = 1_000;
+        pinch(history, requests, now, now + 59_900);
+        check(asked[0] == 1, "one request a minute after a refusal, not one for each step: " + asked[0]);
+        pinch(history, requests, now + ChartRequests.BUSY_PAUSE, now + ChartRequests.BUSY_PAUSE + 1_000);
+        check(asked[0] == 2, "asked again when the minute is over");
+        now += 2 * ChartRequests.BUSY_PAUSE;
+        failure[0] = new IOException("no connection");
+        pinch(history, requests, now, now + 4_900);
+        check(asked[0] == 3, "one request in five seconds without a connection");
+        works[0] = true;
+        now += ChartRequests.ERROR_PAUSE;
+        check(requests.start(now) && !requests.start(now + 90_000), "never two at a time, however long the first takes");
+        check(history.next(0) != null && asked[0] == 4, "the same part loads after the pause");
+        requests.done(now + 90_000, null);
+        check(requests.start(now + 90_000), "no pause after a success");
+        check(!requests.closed() && requests.close() && requests.closed(), "closing tells that a request is running");
+        requests.done(now + 90_001, null);
+        check(!requests.start(now + 900_000) && !requests.close(), "a closed chart asks for nothing");
+    }
+
+    private static void pinch(ChartHistory history, ChartRequests requests, long from, long to) {
+        for (long now = from; now <= to; now += 16) {
+            if (!requests.start(now)) continue;
+            Exception failure = null;
+            try {
+                history.next(0);
+            } catch (IOException error) {
+                failure = error;
+            }
+            requests.done(now, failure);
+        }
     }
 
     private static ChartHistory history(File folder, ChartHistory.Kind kind, ChartHistory.Source source, LocalDate today) {

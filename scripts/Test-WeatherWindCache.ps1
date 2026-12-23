@@ -48,6 +48,7 @@ $sources = @(
     (Join-Path $source 'weather\ChartData.java')
     (Join-Path $source 'weather\ChartLevels.java')
     (Join-Path $source 'weather\ChartHistory.java')
+    (Join-Path $source 'weather\ChartRequests.java')
     (Join-Path $repo 'tests\WeatherWindCacheTest.java')
     (Join-Path $repo 'tests\OpenMeteoForecastTest.java')
     (Join-Path $repo 'tests\FishingAdvisorTest.java')
