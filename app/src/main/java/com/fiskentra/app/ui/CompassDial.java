@@ -4,32 +4,89 @@ import android.content.Context;
 import android.graphics.*;
 import android.view.View;
 
-/** Heading dial with a destination needle; hidden by the host outside navigation. */
+/**
+ * Compass of the map: the red needle points to its north, the blue one to its south, and both turn with the map.
+ * It does not use the magnetic sensor, which metal and electronics nearby lead astray.
+ * An amber mark on the rim shows the direction of the destination.
+ */
 final class CompassDial extends View {
+    private static final int NORTH = 0xffff574e, SOUTH = 0xff4da3ff, LETTERS = 0xffd5e2f5, TICKS = 0xff8ba6bd;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path needle = new Path();
-    private double heading = Double.NaN, target = Double.NaN;
-    CompassDial(Context context) { super(context); setClickable(true); }
-    void setHeading(double value) { heading = value;
-        setContentDescription(Double.isFinite(heading) ? "Compass " + Math.round(heading) + " degrees. Tap for north-up map." : "Compass waiting for reliable heading. Move phone in a figure eight to calibrate. Tap for north-up map.");
-        invalidate(); }
+    private final Path shape = new Path();
+    private double bearing, target = Double.NaN;
+
+    CompassDial(Context context) { super(context); setClickable(true); describe(); }
+
+    /** The direction at the top of the map. */
+    void setMapBearing(double degrees) {
+        if (!Double.isFinite(degrees) || degrees == bearing) return;
+        bearing = degrees;
+        describe();
+        invalidate();
+    }
+    private void describe() {
+        long degrees = Math.round(bearing) % 360;
+        setContentDescription(degrees == 0 ? "Compass. North is at the top of the map."
+                : "Compass. The top of the map is " + degrees + " degrees. Tap for north-up map.");
+    }
     void setTarget(double value) { target = value; invalidate(); }
+
     @Override protected void onDraw(Canvas c) {
         super.onDraw(c);
-        float size = Math.min(getWidth(), getHeight()), radius = size / 2 - 2;
-        c.save(); c.translate(getWidth()/2f, getHeight()/2f);
-        paint.setStyle(Paint.Style.FILL); paint.setColor(0xff001e2e); c.drawCircle(0,0,radius,paint);
-        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(size/80); paint.setColor(0xff53778f); c.drawCircle(0,0,radius,paint);
-        c.save(); c.rotate(Double.isFinite(heading) ? (float)-heading : 0);
-        paint.setColor(0xffb7c9e6);
-        for (int i=0;i<36;i++) { c.drawLine(0,-radius+size*.05f,0,-radius+size*(i%9==0?.13f:.08f),paint); c.rotate(10); }
-        paint.setStyle(Paint.Style.FILL); paint.setTextSize(size*.115f); paint.setTextAlign(Paint.Align.CENTER); paint.setTypeface(Typeface.DEFAULT_BOLD);
-        c.drawText("N",0,-radius*.50f,paint); c.drawText("S",0,radius*.70f,paint); c.drawText("W",-radius*.65f,size*.04f,paint); c.drawText("E",radius*.65f,size*.04f,paint);
-        paint.setColor(0xffff574e); c.drawCircle(0,-radius*.84f,size*.026f,paint); c.restore();
-        if (Double.isFinite(heading) && Double.isFinite(target)) {
-            c.save(); c.rotate((float)(target-heading)); paint.setColor(0xffffbc3e);
-            needle.reset(); needle.moveTo(0,-radius*.40f); needle.lineTo(-radius*.17f,radius*.19f); needle.lineTo(0,radius*.10f); needle.lineTo(radius*.17f,radius*.19f); needle.close(); c.drawPath(needle,paint); c.restore();
-        } else { paint.setColor(0xffb7c9e6); c.drawText("—",0,size*.04f,paint); }
+        float radius = Math.min(getWidth(), getHeight()) / 2f - 2;
+        float turn = (float) -bearing;
+        c.save();
+        c.translate(getWidth() / 2f, getHeight() / 2f);
+        paint.setStyle(Paint.Style.FILL); paint.setColor(0xff001e2e); c.drawCircle(0, 0, radius, paint);
+        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(radius * .03f); paint.setColor(0xff53778f);
+        c.drawCircle(0, 0, radius - radius * .015f, paint);
+
+        c.save();
+        c.rotate(turn);
+        paint.setColor(TICKS);
+        for (int i = 0; i < 24; i++) {
+            c.drawLine(0, -radius * .94f, 0, -radius * (i % 6 == 0 ? .84f : .89f), paint);
+            c.rotate(15);
+        }
+        paint.setStyle(Paint.Style.FILL);
+        needle(c, radius, NORTH, 0xffc93a33);
+        c.rotate(180);
+        needle(c, radius, SOUTH, 0xff2b78cc);
         c.restore();
+        paint.setColor(0xff001e2e); c.drawCircle(0, 0, radius * .09f, paint);
+        paint.setColor(LETTERS); c.drawCircle(0, 0, radius * .05f, paint);
+
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setTypeface(Typeface.DEFAULT_BOLD);
+        letter(c, "N", turn, radius, .27f, NORTH);
+        letter(c, "S", turn + 180, radius, .27f, SOUTH);
+        letter(c, "E", turn + 90, radius, .21f, LETTERS);
+        letter(c, "W", turn + 270, radius, .21f, LETTERS);
+
+        if (Double.isFinite(target)) {
+            c.rotate((float) (target - bearing));
+            shape.rewind();
+            shape.moveTo(0, -radius * .99f); shape.lineTo(-radius * .13f, -radius * .76f); shape.lineTo(radius * .13f, -radius * .76f); shape.close();
+            paint.setColor(0xffffbc3e); c.drawPath(shape, paint);
+            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(radius * .03f); paint.setColor(0xff001e2e); c.drawPath(shape, paint);
+        }
+        c.restore();
+    }
+
+    /** Two halves in slightly different shades, like a real needle. */
+    private void needle(Canvas c, float radius, int light, int dark) {
+        for (int side = -1; side <= 1; side += 2) {
+            shape.rewind();
+            shape.moveTo(0, -radius * .53f); shape.lineTo(side * radius * .15f, 0); shape.lineTo(0, 0); shape.close();
+            paint.setColor(side < 0 ? light : dark); c.drawPath(shape, paint);
+        }
+    }
+
+    /** Letters move around the dial but stay upright. */
+    private void letter(Canvas c, String text, double degrees, float radius, float size, int color) {
+        double angle = Math.toRadians(degrees);
+        paint.setTextSize(radius * size);
+        paint.setColor(color);
+        c.drawText(text, (float) Math.sin(angle) * radius * .69f, (float) -Math.cos(angle) * radius * .69f + radius * size * .36f, paint);
     }
 }

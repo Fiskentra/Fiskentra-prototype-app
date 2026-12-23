@@ -114,6 +114,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private final BoatArrivalPolicy arrivalPolicy=new BoatArrivalPolicy();
     private final BoatSpeedPolicy.Measurement speedMeasurement=new BoatSpeedPolicy.Measurement();
     private final boolean[] layers;
+    private static final int COMPASS_DP = 96;
     private static final String[] LAYER_KEYS={"points","track","labels","layer_wind","layer_depths","layer_seamarks","layer_heatmap","layer_history"};
     private static final String[] LAYER_NAMES={"Saved points","Trip track","Point labels","Wind","Depth contours","Sea marks","Catch heatmap","Past trips"};
     private float depthOpacity,heatOpacity;
@@ -168,7 +169,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         searchInput.setOnClickListener(v->search());
 
         information=new LinearLayout(activity);information.setOrientation(VERTICAL);
-        FrameLayout.LayoutParams informationLp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP|Gravity.START);informationLp.setMargins(dp(14),dp(72),dp(92),0);stage.addView(information,informationLp);
+        FrameLayout.LayoutParams informationLp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP|Gravity.START);informationLp.setMargins(dp(14),dp(72),dp(COMPASS_DP+28),0);stage.addView(information,informationLp);
         statusChip=new FrameLayout(activity);statusChip.setMinimumHeight(dp(44));statusChip.setOnClickListener(v->signalDetails());
         statusChip.setContentDescription("Flic and GPS connection details");
         LinearLayout signals=row();signals.setPadding(dp(8),0,dp(8),0);signals.setMinimumHeight(dp(32));signals.setBackground(surface(NAVY,18,LINE));
@@ -220,8 +221,8 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         hazardPlacementBanner.setVisibility(GONE);
         information.addView(hazardPlacementBanner, new LayoutParams(-1, -2));
 
-        compass=new CompassDial(activity);compass.setOnClickListener(v->map.north());compass.setContentDescription("Compass heading. Tap for north-up map");
-        FrameLayout.LayoutParams compassLp=new FrameLayout.LayoutParams(dp(64),dp(64),Gravity.TOP|Gravity.END);compassLp.setMargins(0,dp(76),dp(14),0);stage.addView(compass,compassLp);
+        compass=new CompassDial(activity);compass.setOnClickListener(v->map.north());
+        FrameLayout.LayoutParams compassLp=new FrameLayout.LayoutParams(dp(COMPASS_DP),dp(COMPASS_DP),Gravity.TOP|Gravity.END);compassLp.setMargins(0,dp(76),dp(8),0);stage.addView(compass,compassLp);
         windHud=new FrameLayout(activity);windHud.addView(map.windIndicator(),new FrameLayout.LayoutParams(-1,-2));
         FrameLayout.LayoutParams windLp=new FrameLayout.LayoutParams(dp(76),-2,Gravity.TOP|Gravity.END);windLp.setMargins(0,compassLp.topMargin+compassLp.height+dp(8),dp(8),0);stage.addView(windHud,windLp);
         windHud.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());
@@ -281,6 +282,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
 
         map.setLayers(layers[0],layers[1],layers[2]);
         map.setListener(new MapTilerMapView.Listener(){
+            public void onMapBearing(double degrees){compass.setMapBearing(degrees);}
             public void onLayersChanged(){updateLayerDialogStatus();post(()->{if(!disposed)updateWindLine();});}
             public void onMapStatusChanged(){post(()->{if(!disposed)updateGps(lastPosition);});}
             public void onPlace(double latitude, double longitude) {
@@ -733,7 +735,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         Button pointFilters=MapUi.button(activity,R.string.map_filter_title,()->{layerOptionsDialog.dismiss();filters();},false);pointFilters.setText(R.string.map_ui_point_filters);body.addView(pointFilters);
         TextView legendTitle=MapUi.text(activity,"Depth colour legend · metres relative to Lowest Astronomical Tide (LAT). The colour scale is non-linear.",13,true);legendTitle.setPadding(0,dp(14),0,dp(8));body.addView(legendTitle);
         ImageView legend=new ImageView(activity);legend.setImageResource(R.drawable.depth_legend);legend.setScaleType(ImageView.ScaleType.FIT_CENTER);legend.setBackgroundColor(Color.WHITE);legend.setContentDescription("EMODnet depth scale: red at zero to ten metres, yellow near fifty, green near one hundred fifty to four hundred fifty, cyan near one thousand, blue at two to three thousand five hundred, dark at six thousand metres");LayoutParams legendLp=new LayoutParams(dp(198),dp(275));legendLp.gravity=Gravity.CENTER_HORIZONTAL;body.addView(legend,legendLp);
-        TextView details=MapUi.text(activity,"Wind applies at the selected point, otherwise your fresh GPS location or the map centre. The arrow points downwind.\n\nThe heatmap shows your recorded catches and follows point filters; it does not predict fish. Past trips show up to 12 completed routes, each in a different colour.\n\nDepth contours cover marine areas; inland and near-shore coverage may be missing. Depths and sea marks are reference information and do not check boat-route clearance.",13,false);details.setPadding(0,dp(12),0,dp(12));body.addView(details);
+        TextView details=MapUi.text(activity,"Wind applies at the selected point, otherwise your fresh GPS location or the map centre. The arrow points downwind.\n\nThe moving lines show where the wind of the last hour blows around the visible map: pale up to 2 m/s, turquoise to 5, green to 8, yellow to 11, orange to 15 and red above. Between the points of the weather model the wind is estimated.\n\nThe heatmap shows your recorded catches and follows point filters; it does not predict fish. Past trips show up to 12 completed routes, each in a different colour.\n\nDepth contours cover marine areas; inland and near-shore coverage may be missing. Depths and sea marks are reference information and do not check boat-route clearance.",13,false);details.setPadding(0,dp(12),0,dp(12));body.addView(details);
         TextView sources=MapUi.text(activity,"",12,false);sources.setText(android.text.Html.fromHtml("Weather data by <a href=\"https://open-meteo.com/\">Open-Meteo.com</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a><br><br>Depths: <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\">EMODnet Bathymetry</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a><br><br>Sea marks: © <a href=\"https://www.openseamap.org/\">OpenSeaMap</a> and © <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a> · underlying data ODbL; rendered tiles <a href=\"https://creativecommons.org/licenses/by-sa/2.0/\">CC BY-SA 2.0</a>",android.text.Html.FROM_HTML_MODE_LEGACY));sources.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());sources.setLinkTextColor(BLUE);body.addView(sources);
         ScrollView scroll=new ScrollView(activity);scroll.addView(body);
         layerOptionsDialog=new AlertDialog.Builder(activity).setTitle("Layer options & sources").setView(scroll).setPositiveButton("Done",null).setNeutralButton("Retry online layers",(d,w)->map.retryFishingLayers()).create();
@@ -778,10 +780,9 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     public void resumeSensors() {
         if(!listening)invalidateHeading();
         if (!listening && rotation != null) listening = sensors.registerListener(this, rotation, SensorManager.SENSOR_DELAY_UI);
-        if (rotation == null) compass.setHeading(Double.NaN);
     }
     public void pauseSensors() { sensors.unregisterListener(this); listening = false; invalidateHeading(); }
-    private void invalidateHeading(){ui.removeCallbacks(headingExpired);heading=Double.NaN;compass.setHeading(heading);map.setHeading(heading);if(!disposed)updateNavigation();}
+    private void invalidateHeading(){ui.removeCallbacks(headingExpired);heading=Double.NaN;map.setHeading(heading);if(!disposed)updateNavigation();}
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         resumeSensors();
@@ -823,7 +824,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         double declination = location == null ? 0 : new android.hardware.GeomagneticField((float)location.getLatitude(), (float)location.getLongitude(), (float)location.getAltitude(), System.currentTimeMillis()).getDeclination();
         heading = (Math.toDegrees(angles[0]) + declination + 360) % 360;
         ui.removeCallbacks(headingExpired);ui.postDelayed(headingExpired,Math.max(1,MapCameraPolicy.HEADING_MAX_AGE_MILLIS-(now-event.timestamp/1000000L)));
-        compass.setHeading(heading);
         // True bearing navigation requires a location for magnetic declination correction.
         map.setHeading(location == null ? Double.NaN : heading);
         updateNavigation();
@@ -949,7 +949,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         int safeTop=Math.max(windFits?windTop+windHud.getHeight():compassBottom,information.getBottom())+gap;
         if(sheet!=null){FrameLayout.LayoutParams sheetLp=(FrameLayout.LayoutParams)sheet.getLayoutParams();int minimumTop=top+dp(72);if(sheetLp.topMargin!=minimumTop){sheetLp.topMargin=minimumTop;sheet.setLayoutParams(sheetLp);}}
         // On short maps, leave the compass clear when the bottom buttons reach its height.
-        int toolsEnd = stage.getHeight() - rightClearance < compassBottom ? dp(86) : dp(18);
+        int toolsEnd = stage.getHeight() - rightClearance < compassBottom ? dp(COMPASS_DP + 16) : dp(18);
         FrameLayout.LayoutParams toolLp = (FrameLayout.LayoutParams) tools.getLayoutParams();
         if (toolLp.bottomMargin != toolsBottom || toolLp.getMarginEnd() != toolsEnd) {
             toolLp.bottomMargin = toolsBottom;
