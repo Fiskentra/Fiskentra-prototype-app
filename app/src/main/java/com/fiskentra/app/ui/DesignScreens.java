@@ -22,6 +22,9 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.*;
 import com.fiskentra.app.R;
 import com.fiskentra.app.model.*;
+import com.fiskentra.app.weather.ChartData;
+import com.fiskentra.app.weather.ChartHistory;
+import com.fiskentra.app.weather.ChartLevels;
 import com.fiskentra.app.weather.BiteOutlook;
 import com.fiskentra.app.weather.FishingAdvisor;
 import com.fiskentra.app.weather.MoonCalc;
@@ -1165,7 +1168,9 @@ public final class DesignScreens {
         String source = s.forecast == null ? "Open-Meteo forecast has not been loaded."
                 : String.format(Locale.US, "Open-Meteo · %.3f°, %.3f°\nUpdated %s",
                         s.forecast.latitude, s.forecast.longitude, weatherTime(s.forecast.fetchedAt, "MMM d, yyyy · HH:mm z"));
-        String notes = "Pressure change compares consecutive hourly forecasts. Times are local to the forecast location.";
+        String notes = "Pressure change compares consecutive hourly forecasts. Times are local to the forecast location."
+                + "\n\nPast years in the full-size charts: Open-Meteo Historical Weather (ERA5 and ECMWF models), GloFAS river model, "
+                + "Open-Meteo Marine, and the Kp index of GFZ Potsdam (CC BY 4.0). They are model values, not readings from a station near you.";
         String guideSource = FishingAdvisor.guideSource(s.species);
         if (guideSource != null && !guideSource.isEmpty()) notes += "\n\n" + guideSource;
         AlertDialog dialog = new AlertDialog.Builder(a).setTitle("Weather data")
@@ -2287,8 +2292,9 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             values[i] = s.imperial ? c * 9 / 5 + 32 : c;
         }
         String unit = s.imperial ? "°F" : "°C";
-        openZoomChart(zoomSeries("Air temperature", unit, times, values, AMBER, s.imperial ? 7 : 4,
-                v -> String.format(Locale.US, "%.1f %s", v, unit)), start, end);
+        openZoomChart(zoomSeries("Air temperature", unit, ChartData.points(times, values, null, null), AMBER,
+                s.imperial ? 7 : 4, v -> String.format(Locale.US, "%.1f %s", v, unit)), start, end, weatherPast(),
+                part -> pastRange(part, ChartHistory.TEMPERATURE, c -> s.imperial ? c * 9 / 5 + 32 : c, null, null));
     }
 
     private void openPressureZoom(long start, long end) {
@@ -2302,8 +2308,9 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             values[i] = unit.fromHpa(hours.get(i).pressureHpa);
         }
         double perHpa = unit.fromHpa(1);
-        openZoomChart(zoomSeries("Pressure", "sea level · " + unit.symbol, times, values, AMBER, unit.fromHpa(4),
-                v -> unit.format(v / perHpa)), start, end);
+        openZoomChart(zoomSeries("Pressure", "sea level · " + unit.symbol, ChartData.points(times, values, null, null), AMBER,
+                unit.fromHpa(4), v -> unit.format(v / perHpa)), start, end, weatherPast(),
+                part -> pastRange(part, ChartHistory.PRESSURE, unit::fromHpa, null, null));
     }
 
     private void openWindZoom(long start, long end) {
@@ -2321,55 +2328,69 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             anyGust |= Double.isFinite(gusts[i]);
         }
         double perKmh = unit.fromKmh(1);
-        ZoomChartView.Series series = zoomSeries("Wind", unit.symbol + (anyGust ? " · dashed: gusts" : ""), times, winds,
+        ZoomChartView.Series series = zoomSeries("Wind", unit.symbol + (anyGust ? " · dashed: gusts" : ""),
+                ChartData.points(times, winds, anyGust ? gusts : null, null),
                 Color.rgb(24, 225, 196), unit.fromKmh(10), v -> unit.format(v / perKmh));
         series.floor = 0;
-        if (anyGust) {
-            series.extra = gusts;
-            series.extraName = "gusts";
-        }
-        openZoomChart(series, start, end);
+        series.extraName = "gusts";
+        series.extraHighest = true;
+        openZoomChart(series, start, end, weatherPast(), part -> pastRange(part, ChartHistory.WIND, unit::fromKmh,
+                ChartData.convert(part.columns[ChartHistory.GUST], unit::fromKmh), null));
     }
 
     private void openRainZoom(long start, long end) {
         if (s.forecast == null) return;
         int n = s.forecast.hours.size();
         long[] times = new long[n];
-        double[] rain = new double[n], clouds = new double[n];
+        double[] rain = new double[n], clouds = new double[n], fallen = new double[n];
         for (int i = 0; i < n; i++) {
             ForecastHour hour = s.forecast.hours.get(i);
             times[i] = hour.timeMillis;
             rain[i] = hour.precipitationProbabilityPercent < 0 ? Double.NaN : hour.precipitationProbabilityPercent;
             clouds[i] = hour.cloudCoverPercent < 0 ? Double.NaN : hour.cloudCoverPercent;
+            fallen[i] = hour.precipitationMm;
         }
-        ZoomChartView.Series series = zoomSeries("Rain chance and cloud", "% · dashed: cloud", times, rain, BLUE, 20,
+        ZoomChartView.Series series = zoomSeries("Rain chance and cloud", "% · dashed: cloud · bars: rain in " + (s.imperial ? "inches" : "mm"),
+                ChartData.points(times, rain, clouds, fallen), BLUE, 100,
                 v -> Math.round(v) + "%");
         series.floor = 0;
         series.ceiling = 100;
-        series.extra = clouds;
         series.extraName = "cloud";
-        series.valueName = "rain";
-        openZoomChart(series, start, end);
+        series.valueName = "rain chance";
+        series.barText = this::rainAmount;
+        series.barMin = 2;
+        series.pastFooter = "Open-Meteo weather models, not station data · past years have no rain chance, only how much fell.";
+        // The archive has no chance of rain: only cloud and the amount that fell.
+        openZoomChart(series, start, end, weatherPast(), part -> {
+            double[] none = new double[part.times.length];
+            java.util.Arrays.fill(none, Double.NaN);
+            return new ChartData(part.times, part.ends(), none, null, null, part.columns[ChartHistory.CLOUD],
+                    part.columns[ChartHistory.RAIN]);
+        });
     }
 
     private void openGeomagneticZoom(long start, long end) {
         GeomagneticForecast kp = s.forecast == null ? null : s.forecast.geomagnetic;
         if (kp == null || kp.blocks.isEmpty()) return;
         int n = kp.blocks.size();
-        long[] times = new long[n];
+        long[] times = new long[n], ends = new long[n];
         double[] values = new double[n];
         for (int i = 0; i < n; i++) {
             times[i] = kp.blocks.get(i).startMillis;
+            ends[i] = times[i] + 3 * 3_600_000L;
             values[i] = kp.blocks.get(i).kp;
         }
-        ZoomChartView.Series series = zoomSeries("Geomagnetic activity", "Kp index, 0 to 9 · 3-hour values", times, values,
+        ZoomChartView.Series series = zoomSeries("Geomagnetic activity", "Kp index, 0 to 9 · 3-hour values",
+                new ChartData(times, ends, values, null, null, null, null),
                 PURPLE, 3, v -> String.format(Locale.US, "Kp %.1f", v));
         series.floor = 0;
         series.ceiling = 9;
-        series.blockMillis = 3 * 3_600_000L;
+        series.blocks = true;
+        series.dayZone = java.time.ZoneOffset.UTC;
         series.minSpan = 24 * 3_600_000L;
         series.footer = "NOAA · values after now are a forecast.";
-        openZoomChart(series, start, end);
+        series.pastFooter = "NOAA forecast · past years: GFZ Potsdam, CC BY 4.0.";
+        openZoomChart(series, start, end, past(ChartHistory.Kind.KP, 0, 0), part -> pastRange(part, ChartHistory.VALUE, v -> v, null, null));
     }
 
     private void openSeaLevelZoom(long start, long end) {
@@ -2385,10 +2406,13 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             values[i] = hours.get(i).seaLevelM * perMetre;
         }
         // At least 0.2 m, as on the small chart, so a near-flat Baltic curve does not look like tides.
-        ZoomChartView.Series series = zoomSeries("Sea level", "modelled · " + (s.imperial ? "ft" : "m"), times, values, BLUE,
+        ZoomChartView.Series series = zoomSeries("Sea level", "modelled · " + (s.imperial ? "ft" : "m"),
+                ChartData.points(times, values, null, null), BLUE,
                 0.2 * perMetre, v -> seaLevel(v / perMetre));
         series.footer = "Not for navigation · check the official tide table";
-        openZoomChart(series, start, end);
+        series.pastFooter = "Open-Meteo sea model · not for navigation, check the official tide table.";
+        openZoomChart(series, start, end, past(ChartHistory.Kind.SEA, marine.latitude, marine.longitude),
+                part -> pastRange(part, ChartHistory.VALUE, v -> v * perMetre, null, null));
     }
 
     /** Daily values: whole days in UTC, as the river model gives them. */
@@ -2403,7 +2427,8 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             values[i] = river.days.get(i).discharge;
         }
         ZoomChartView.Series series = zoomSeries("River flow", String.format(Locale.US,
-                "Largest river %.0f km away · m³/s · dashed: forecast", river.distanceKm), times, values, BLUE, 1,
+                "Largest river %.0f km away · m³/s · dashed: forecast", river.distanceKm),
+                ChartData.points(times, values, null, null), BLUE, 1,
                 DesignScreens::discharge);
         series.zone = java.time.ZoneOffset.UTC;
         series.floor = 0;
@@ -2411,16 +2436,17 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         series.maxGap = 3 * day;
         series.minSpan = 5 * day;
         series.footer = "GloFAS river model via Open-Meteo · not for lakes or small streams.";
-        openZoomChart(series, times[0], times[n - 1]);
+        series.pastFooter = "Past years are modelled too (GloFAS via Open-Meteo), not measured in the river.";
+        openZoomChart(series, times[0], times[n - 1], past(ChartHistory.Kind.RIVER, river.latitude, river.longitude),
+                part -> pastRange(part, ChartHistory.VALUE, v -> v, null, null));
     }
 
-    private ZoomChartView.Series zoomSeries(String title, String unit, long[] times, double[] values, int color,
+    private ZoomChartView.Series zoomSeries(String title, String unit, ChartData data, int color,
                                             double minRange, java.util.function.DoubleFunction<String> valueText) {
         ZoomChartView.Series series = new ZoomChartView.Series();
         series.title = title;
         series.unit = unit;
-        series.times = times;
-        series.values = values;
+        series.data = data;
         series.color = color;
         series.minRange = minRange;
         series.valueText = valueText;
@@ -2428,11 +2454,30 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         return series;
     }
 
+    private ChartHistory weatherPast() {
+        return past(ChartHistory.Kind.WEATHER, s.forecast.latitude, s.forecast.longitude);
+    }
+
+    private ChartHistory past(ChartHistory.Kind kind, double latitude, double longitude) {
+        java.time.ZoneId zone = weatherZone().toZoneId();
+        return new ChartHistory(new java.io.File(a.getNoBackupFilesDir(), "chart-history"), kind, latitude, longitude, zone,
+                java.time.LocalDate.now(kind == ChartHistory.Kind.WEATHER ? zone : java.time.ZoneOffset.UTC));
+    }
+
+    /** One value column of a loaded part in the chart's unit; daily parts also have the lowest and highest value. */
+    private static ChartData pastRange(ChartHistory.Part part, int column, java.util.function.DoubleUnaryOperator unit,
+                                       double[] extra, double[] bars) {
+        return new ChartData(part.times, part.ends(), ChartData.convert(part.columns[column], unit),
+                part.daily ? ChartData.convert(part.columns[column + 1], unit) : null,
+                part.daily ? ChartData.convert(part.columns[column + 2], unit) : null, extra, bars);
+    }
+
     /**
      * Full-screen chart: pinch to zoom in time, drag to move, tap for a value. The line under the title
      * says which hours are on screen and the lowest and highest value among them.
      */
-    private void openZoomChart(ZoomChartView.Series series, long start, long end) {
+    private void openZoomChart(ZoomChartView.Series series, long start, long end, ChartHistory history,
+                               java.util.function.Function<ChartHistory.Part, ChartData> convert) {
         android.app.Dialog dialog = new android.app.Dialog(a, android.R.style.Theme_Black_NoTitleBar);
         LinearLayout root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -2448,24 +2493,33 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         root.addView(heading, gap(6));
         TextView window = text("", 12, INK, false), hint = text("", 12, MUTED, false);
         // Two lines kept free where the text can need them, so the chart does not jump while zooming.
-        if (series.extra != null) window.setLines(2);
-        hint.setLines(1);
+        window.setLines(2);
+        hint.setLines(2);
         hint.setEllipsize(android.text.TextUtils.TruncateAt.END);
         root.addView(window, gap(2));
         root.addView(hint, gap(6));
         ZoomChartView chart = new ZoomChartView(a, regular, series, start, end);
+        TextView footer = text(series.footer, 11, MUTED, false);
+        // What is said about earlier years while nothing is picked.
+        String[] note = {"Zoom out for past years."};
         ZoomChartView.Listener update = c -> {
-            double[] range = c.range(), extra = c.extraRange();
-            String shown = zoomTime(series, c.viewStart()) + " – " + zoomTime(series, c.viewEnd())
-                    + (range == null ? "" : " · " + (series.valueName.isEmpty() ? "" : series.valueName + " ") + "from " + series.valueText.apply(range[0]) + " to " + series.valueText.apply(range[1]))
-                    + (extra == null ? "" : " · " + series.extraName + " from " + series.valueText.apply(extra[0]) + " to "
-                    + series.valueText.apply(extra[1]));
+            double[] range = c.range(), extra = c.extraRange(), bars = c.barRange();
+            String shown = zoomTime(series, c.viewStart(), c) + " – " + zoomTime(series, c.viewEnd(), c)
+                    + (range == null ? "" : " · " + (series.valueName.isEmpty() ? "" : series.valueName + " ") + c.fromTo(range[0], range[1]))
+                    + (extra == null ? "" : " · " + series.extraName + " " + c.fromTo(extra[0], extra[1]))
+                    + (bars == null ? "" : " · up to " + series.barText.apply(bars[1]) + (c.detailed() ? " an hour" : " a " + c.levelName()))
+                    + (c.detailed() ? "" : " · line: average of each " + c.levelName());
             window.setText(shown);
             String picked = c.picked();
-            hint.setText(picked != null ? picked : "Pinch to zoom · drag to move · tap for a value");
+            hint.setText(picked != null ? picked : "Pinch to zoom · drag to move · tap for a value\n" + note[0]);
             hint.setTextColor(picked != null ? INK : MUTED);
         };
         chart.setListener(update);
+        loadPast(dialog, chart, series, history, convert, text -> {
+            note[0] = text;
+            footer.setText(series.pastFooter);
+            update.changed(chart);
+        });
         update.changed(chart);
         root.addView(chart, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout buttons = row();
@@ -2475,7 +2529,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         LinearLayout.LayoutParams buttonPlace = gap(4);
         buttonPlace.topMargin = dp(8);
         root.addView(buttons, buttonPlace);
-        root.addView(text(series.footer, 11, MUTED, false));
+        root.addView(footer);
         int pad = dp(12);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             view.setPadding(pad + insets.getSystemWindowInsetLeft(), pad + insets.getSystemWindowInsetTop(),
@@ -2492,11 +2546,71 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         root.requestApplyInsets();
     }
 
-    /** An edge of the window rounded to the hour, or to the day for daily values. */
-    private static String zoomTime(ZoomChartView.Series series, long time) {
-        long unit = series.daily ? 86_400_000L : 3_600_000L;
+    /** Loads earlier years, one part at a time, whenever the chart has reached its first value. */
+    private void loadPast(android.app.Dialog dialog, ZoomChartView chart, ZoomChartView.Series series, ChartHistory history,
+                          java.util.function.Function<ChartHistory.Part, ChartData> convert, java.util.function.Consumer<String> note) {
+        boolean[] busy = {false}, closed = {false};
+        // The detailed values and, for hourly charts, the daily ones before them.
+        ChartData[] known = {series.data, null};
+        // After a refusal wait before asking again: a pinch reports many small steps and each would ask.
+        long[] notBefore = {0};
+        dialog.setOnDismissListener(d -> {
+            closed[0] = true;
+            if (busy[0]) new Thread(history::cancel, "chart-history-cancel").start();
+        });
+        long until = series.data.size() == 0 ? 0 : series.data.times[0];
+        java.time.ZoneId days = series.dayZone == null ? series.zone : series.dayZone;
+        chart.setPast(() -> {
+            if (busy[0] || closed[0] || history.finished() || android.os.SystemClock.elapsedRealtime() < notBefore[0]) return;
+            busy[0] = true;
+            note.accept("Loading earlier years…");
+            new Thread(() -> {
+                ChartLevels levels = null;
+                String problem = null;
+                long pause = 0;
+                try {
+                    ChartHistory.Part part = history.next(until);
+                    if (part != null) {
+                        ChartData data = convert.apply(part).trimmed();
+                        if (part.daily && !series.daily) known[1] = ChartData.join(data, known[1]);
+                        else known[0] = ChartData.join(data, known[0]);
+                        levels = new ChartLevels(known[0], known[1], series.daily, days, series.extraHighest);
+                    }
+                } catch (ChartHistory.BusyException busySource) {
+                    problem = "The archive needs a pause. Zoom out again in a minute.";
+                    pause = 60_000;
+                } catch (java.io.IOException | RuntimeException error) {
+                    problem = "Earlier years did not load. Check the internet.";
+                    pause = 5_000;
+                }
+                ChartLevels ready = levels;
+                String failure = problem;
+                long wait = pause;
+                a.runOnUiThread(() -> {
+                    busy[0] = false;
+                    notBefore[0] = wait == 0 ? 0 : android.os.SystemClock.elapsedRealtime() + wait;
+                    if (closed[0]) return;
+                    if (ready != null) chart.setLevels(ready);
+                    long first = ready == null ? chart.firstTime() : ready.start();
+                    String since = java.time.Instant.ofEpochMilli(first).atZone(days)
+                            .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US));
+                    note.accept(failure != null ? failure
+                            : "Values since " + since + (history.finished() ? ", nothing earlier." : ". Zoom out for earlier years."));
+                });
+            }, "chart-history").start();
+        });
+    }
+
+    /** An edge of the window rounded to the hour, or to the day over a long time; with the year when it is not close to today. */
+    private static String zoomTime(ZoomChartView.Series series, long time, ZoomChartView chart) {
+        boolean days = series.daily || !chart.detailed();
+        long unit = days ? 86_400_000L : 3_600_000L;
+        boolean years = chart.viewEnd() - chart.viewStart() > 90 * 86_400_000L
+                || Math.abs(System.currentTimeMillis() - time) > 90 * 86_400_000L;
+        boolean months = days || years || chart.viewEnd() - chart.viewStart() > 20 * 86_400_000L;
         return java.time.Instant.ofEpochMilli(Math.round(time / (double) unit) * unit).atZone(series.zone)
-                .format(java.time.format.DateTimeFormatter.ofPattern(series.daily ? "d MMM" : "EEE d HH:mm", Locale.US));
+                .format(java.time.format.DateTimeFormatter.ofPattern((days ? "d" : "EEE d") + (months ? " MMM" : "") + (years ? " yyyy" : "")
+                        + (days ? "" : " HH:mm"), Locale.US));
     }
 
     /** Discharge of the largest nearby river: the last 30 days and the next week; nothing without one. */
