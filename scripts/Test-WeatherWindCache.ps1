@@ -45,6 +45,7 @@ $sources = @(
     (Join-Path $source 'weather\WaterTemperature.java')
     (Join-Path $source 'weather\WeatherClient.java')
     (Join-Path $source 'weather\PastWeather.java')
+    (Join-Path $source 'weather\WindField.java')
     (Join-Path $source 'model\FishingDay.java')
     (Join-Path $source 'model\SavedPoint.java')
     (Join-Path $source 'model\CatchDetails.java')

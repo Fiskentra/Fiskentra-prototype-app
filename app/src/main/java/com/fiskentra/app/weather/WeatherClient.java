@@ -135,6 +135,37 @@ public final class WeatherClient {
         });
     }
 
+    /** Current wind around the visible map; the answer is null unless ANSWERED. */
+    public void fetchWindField(WindField.Grid grid, java.util.function.BiConsumer<PastWeather.Result, WindField> listener) {
+        if (!hasInternetRoute()) {
+            listener.accept(PastWeather.Result.OFFLINE, null);
+            return;
+        }
+        executor.execute(() -> {
+            HttpURLConnection connection = null;
+            WindField answer = null;
+            PastWeather.Result result = PastWeather.Result.FAILED;
+            try {
+                connection = (HttpURLConnection) new URL(grid.url()).openConnection();
+                connection.setConnectTimeout(5_000);
+                connection.setReadTimeout(8_000);
+                connection.setRequestProperty("Accept", "application/json");
+                connection.setRequestProperty("User-Agent", "Fiskentra-Android/0.8");
+                int status = connection.getResponseCode();
+                if (status == 429) result = PastWeather.Result.BUSY;
+                else if (status / 100 == 2) {
+                    answer = WindField.parse(grid, new org.json.JSONArray(read(connection.getInputStream())));
+                    result = PastWeather.Result.ANSWERED;
+                }
+            } catch (Exception unavailable) {
+                // The map stays without streaks until the next attempt.
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            listener.accept(result, answer);
+        });
+    }
+
     public void fetchForecast(double latitude, double longitude, boolean forceRefresh,
             ForecastListener listener) {
         if (!validCoordinate(latitude, longitude)) {

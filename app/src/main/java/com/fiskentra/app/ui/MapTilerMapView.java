@@ -99,6 +99,8 @@ public final class MapTilerMapView extends FrameLayout {
     private MarineTileLayers marineLayers;
     private LocalFishingLayers fishingLayers;
     private final MapWindLayer windLayer;
+    private final WindFlowView windView;
+    private final MapWindFlow windFlow;
     private boolean windVisible, depthsVisible, seamarksVisible, heatmapVisible, historyVisible, layerImperial;
     private float depthOpacity=.60f, heatOpacity=.70f;
     private List<SavedPoint> heatPoints=Collections.emptyList();
@@ -190,6 +192,9 @@ public final class MapTilerMapView extends FrameLayout {
         overlay = new MarkerOverlay(context);
         strokeOverlay = new HazardStrokeOverlay(context);
         windLayer = new MapWindLayer(context, this::notifyLayers);
+        windView = new WindFlowView(context);
+        windView.setVisibility(GONE);
+        windFlow = new MapWindFlow(context, windView, this::notifyLayers);
         if (BuildConfig.GOOGLE_MAPS_API_KEY.trim().isEmpty()) {
             mapView = null;
             neutralStyle = true;
@@ -206,6 +211,7 @@ public final class MapTilerMapView extends FrameLayout {
                 .compassEnabled(false).tiltGesturesEnabled(false).mapToolbarEnabled(false));
         mapView.onCreate(null);
         addView(mapView, new LayoutParams(-1, -1));
+        addView(windView, new LayoutParams(-1, -1));
         addView(overlay, new LayoutParams(-1, -1));
         addView(strokeOverlay, new LayoutParams(-1, -1));
         mapView.getMapAsync(value -> {
@@ -228,8 +234,8 @@ public final class MapTilerMapView extends FrameLayout {
             applyControlInsets();
             drawImportedRoutes();
             loadBaseStyle();
-            map.setOnCameraMoveListener(overlay::invalidate);
-            map.setOnCameraIdleListener(() -> { renderer.refreshCamera();overlay.invalidate(); persistCamera(); if(marineLayers!=null)marineLayers.refreshView();refreshWind(); if(listener!=null)listener.onCameraIdle(); });
+            map.setOnCameraMoveListener(() -> { moveWind(); overlay.invalidate(); });
+            map.setOnCameraIdleListener(() -> { renderer.refreshCamera();moveWind();overlay.invalidate(); persistCamera(); if(marineLayers!=null)marineLayers.refreshView();refreshWind(); if(listener!=null)listener.onCameraIdle(); });
             map.setOnCameraMoveStartedListener(reason -> {
                 strokeOverlay.cancelStroke();
                 if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) { follow = false; camera.gesture(); notifyMode(); selectionCamera=null;selectionRestore=null;pendingSelectedId=Long.MIN_VALUE;selectionGeneration++;overviewBounds=null;insetGeneration++;overviewGeneration++; positioned = true; }
@@ -467,8 +473,15 @@ public final class MapTilerMapView extends FrameLayout {
     public View windIndicator(){return windLayer.indicator();}
     public String windStatus(){return windLayer==null?"":windLayer.status();}
     public void compactWindIndicator(boolean compact){if(windLayer!=null)windLayer.compact(compact);}
+    /** Keeps the wind streaks on the map while it moves. */
+    private void moveWind(){
+        if(destroyed||map==null||!windVisible)return;
+        CameraPosition position=map.getCameraPosition();PointF anchor=toScreen(position.target);
+        windView.setCamera(position.target.latitude,position.target.longitude,position.zoom,position.bearing,anchor.x,anchor.y);
+    }
     private void refreshWind(){
         if(destroyed)return;
+        moveWind();windFlow.setEnabled(windVisible&&resumed);windFlow.areaChanged();
         LatLng target=map==null?null:map.getCameraPosition().target;
         if(selected!=null&&selected.hasLocation())target=new LatLng(selected.latitude,selected.longitude);
         else if(!debugCamera&&positionLive&&FiskentraLocationManager.isFresh(location))target=new LatLng(location.getLatitude(),location.getLongitude());
@@ -477,12 +490,12 @@ public final class MapTilerMapView extends FrameLayout {
     private void notifyLayers(){if(!destroyed&&listener!=null)listener.onLayersChanged();}
     public String fishingLayerStatus(){
         ArrayList<String> messages=new ArrayList<>();
-        if(windVisible)messages.add(windLayer==null?"Wind: waiting for map":windLayer.status());
+        if(windVisible){messages.add(windLayer==null?"Wind: waiting for map":windLayer.status());if(!windFlow.status().isEmpty())messages.add(windFlow.status());}
         if(depthsVisible||seamarksVisible)messages.add(marineLayers==null?"Marine layers: waiting for map":marineLayers.status());
         if(heatmapVisible||historyVisible)messages.add(fishingLayers==null?"Local layers: waiting for map":fishingLayers.status());
         return android.text.TextUtils.join("\n",messages);
     }
-    public void retryFishingLayers(){if(marineLayers!=null)marineLayers.retry();if(windLayer!=null)windLayer.retry();}
+    public void retryFishingLayers(){if(marineLayers!=null)marineLayers.retry();if(windLayer!=null)windLayer.retry();windFlow.retry();}
     public void beginDebugCamera(){
         if(!BuildConfig.DEBUG||debugCamera||destroyed)return;
         debugSavedCamera=map==null?null:map.getCameraPosition();debugSavedMode=camera.mode();
@@ -614,7 +627,7 @@ public final class MapTilerMapView extends FrameLayout {
     public void resume() { if (!destroyed && !resumed) { if(mapView!=null)mapView.onResume(); resumed = true; refreshWind(); } }
     public void pause() { if (!destroyed && resumed) { strokeOverlay.cancelStroke(); persistCamera(); if(mapView!=null)mapView.onPause(); resumed = false; refreshWind(); } }
     public void stop() { if (!destroyed && started) { if(mapView!=null)mapView.onStop(); started = false; } }
-    public void destroy() { if (!destroyed) { pause(); stop();destroyed=true;loadingStyle=false;styleGeneration++;selectionGeneration++; if(marineLayers!=null)marineLayers.close();if(fishingLayers!=null)fishingLayers.close();if(windLayer!=null)windLayer.close();if(renderer!=null)renderer.close();clearHazards();clearHazardDraft();hazardIcon=null;listener=null;geometryGeneration++;overviewGeneration++;geometryWorker.shutdownNow();if(mapView!=null)mapView.onDestroy(); } }
+    public void destroy() { if (!destroyed) { pause(); stop();destroyed=true;loadingStyle=false;styleGeneration++;selectionGeneration++; if(marineLayers!=null)marineLayers.close();if(fishingLayers!=null)fishingLayers.close();if(windLayer!=null)windLayer.close();windFlow.close();if(renderer!=null)renderer.close();clearHazards();clearHazardDraft();hazardIcon=null;listener=null;geometryGeneration++;overviewGeneration++;geometryWorker.shutdownNow();if(mapView!=null)mapView.onDestroy(); } }
     public void onLowMemory() { if (!destroyed) if(mapView!=null)mapView.onLowMemory(); }
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); start(); resume(); }
     @Override protected void onDetachedFromWindow() { destroy(); super.onDetachedFromWindow(); }
