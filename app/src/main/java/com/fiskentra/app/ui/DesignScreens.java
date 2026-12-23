@@ -25,6 +25,7 @@ import com.fiskentra.app.model.*;
 import com.fiskentra.app.weather.ChartData;
 import com.fiskentra.app.weather.ChartHistory;
 import com.fiskentra.app.weather.ChartLevels;
+import com.fiskentra.app.weather.ChartRequests;
 import com.fiskentra.app.weather.BiteOutlook;
 import com.fiskentra.app.weather.FishingAdvisor;
 import com.fiskentra.app.weather.MoonCalc;
@@ -2507,7 +2508,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             String shown = zoomTime(series, c.viewStart(), c) + " – " + zoomTime(series, c.viewEnd(), c)
                     + (range == null ? "" : " · " + (series.valueName.isEmpty() ? "" : series.valueName + " ") + c.fromTo(range[0], range[1]))
                     + (extra == null ? "" : " · " + series.extraName + " " + c.fromTo(extra[0], extra[1]))
-                    + (bars == null ? "" : " · up to " + series.barText.apply(bars[1]) + (c.detailed() ? " an hour" : " a " + c.levelName()))
+                    + (bars == null ? "" : " · up to " + series.barText.apply(bars[1]) + " per " + c.levelName())
                     + (c.detailed() ? "" : " · line: average of each " + c.levelName());
             window.setText(shown);
             String picked = c.picked();
@@ -2549,25 +2550,20 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
     /** Loads earlier years, one part at a time, whenever the chart has reached its first value. */
     private void loadPast(android.app.Dialog dialog, ZoomChartView chart, ZoomChartView.Series series, ChartHistory history,
                           java.util.function.Function<ChartHistory.Part, ChartData> convert, java.util.function.Consumer<String> note) {
-        boolean[] busy = {false}, closed = {false};
+        ChartRequests requests = new ChartRequests();
         // The detailed values and, for hourly charts, the daily ones before them.
         ChartData[] known = {series.data, null};
-        // After a refusal wait before asking again: a pinch reports many small steps and each would ask.
-        long[] notBefore = {0};
         dialog.setOnDismissListener(d -> {
-            closed[0] = true;
-            if (busy[0]) new Thread(history::cancel, "chart-history-cancel").start();
+            if (requests.close()) new Thread(history::cancel, "chart-history-cancel").start();
         });
         long until = series.data.size() == 0 ? 0 : series.data.times[0];
         java.time.ZoneId days = series.dayZone == null ? series.zone : series.dayZone;
         chart.setPast(() -> {
-            if (busy[0] || closed[0] || history.finished() || android.os.SystemClock.elapsedRealtime() < notBefore[0]) return;
-            busy[0] = true;
+            if (history.finished() || !requests.start(android.os.SystemClock.elapsedRealtime())) return;
             note.accept("Loading earlier years…");
             new Thread(() -> {
                 ChartLevels levels = null;
-                String problem = null;
-                long pause = 0;
+                Exception problem = null;
                 try {
                     ChartHistory.Part part = history.next(until);
                     if (part != null) {
@@ -2576,25 +2572,20 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
                         else known[0] = ChartData.join(data, known[0]);
                         levels = new ChartLevels(known[0], known[1], series.daily, days, series.extraHighest);
                     }
-                } catch (ChartHistory.BusyException busySource) {
-                    problem = "The archive needs a pause. Zoom out again in a minute.";
-                    pause = 60_000;
                 } catch (java.io.IOException | RuntimeException error) {
-                    problem = "Earlier years did not load. Check the internet.";
-                    pause = 5_000;
+                    problem = error;
                 }
                 ChartLevels ready = levels;
-                String failure = problem;
-                long wait = pause;
+                Exception failure = problem;
                 a.runOnUiThread(() -> {
-                    busy[0] = false;
-                    notBefore[0] = wait == 0 ? 0 : android.os.SystemClock.elapsedRealtime() + wait;
-                    if (closed[0]) return;
+                    requests.done(android.os.SystemClock.elapsedRealtime(), failure);
+                    if (requests.closed()) return;
                     if (ready != null) chart.setLevels(ready);
                     long first = ready == null ? chart.firstTime() : ready.start();
                     String since = java.time.Instant.ofEpochMilli(first).atZone(days)
                             .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US));
-                    note.accept(failure != null ? failure
+                    note.accept(failure instanceof ChartHistory.BusyException ? "The archive needs a pause. Zoom out again in a minute."
+                            : failure != null ? "Earlier years did not load. Check the internet."
                             : "Values since " + since + (history.finished() ? ", nothing earlier." : ". Zoom out for earlier years."));
                 });
             }, "chart-history").start();
