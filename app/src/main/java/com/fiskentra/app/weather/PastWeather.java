@@ -89,6 +89,12 @@ public final class PastWeather {
 
     private PastWeather() { }
 
+    /** A new point without weather, for which the current weather is right. Later it is a gap instead. */
+    public static boolean justSaved(SavedPoint point, long now) {
+        return point.weather == null && point.hasLocation() && !"gpx".equals(point.locationSource)
+                && point.timestamp > 0 && point.timestamp <= now && !settled(point.timestamp, now);
+    }
+
     /** Entries without weather whose place and time are known, newest first. */
     public static List<Gap> gaps(List<SavedPoint> points, List<FishingDay> trips, long now) {
         List<Gap> gaps = new ArrayList<>();

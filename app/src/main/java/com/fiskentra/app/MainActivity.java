@@ -194,7 +194,13 @@ public final class MainActivity extends ComponentActivity implements
             editor.apply();
         }
         fieldPanel = new BoatMapPanel(this, selectedMapPoint(), new BoatMapPanel.Actions() {
-            @Override public void saved(SavedPoint point) { syncPoint(point); fillCatchBiteScores(); }
+            @Override public void saved(SavedPoint point) {
+                syncPoint(point);
+                // Also called after a change of appearance: an older point must not get the weather of today.
+                if (PastWeather.justSaved(point, System.currentTimeMillis())) try { enrichWeatherThenSync(point); }
+                catch (RuntimeException ignored) { /* The point itself is already saved. */ }
+                fillCatchBiteScores();
+            }
             @Override public void sync(SavedPoint point) { if (syncQueue.transferEnabled()) syncPoint(point); else syncPendingPoints(); }
             @Override public void details(SavedPoint point) { showPointDetails(point); }
             @Override public void editDetails(SavedPoint point) { showCatchDetailsDialog(point); }
@@ -2066,7 +2072,9 @@ public final class MainActivity extends ComponentActivity implements
         if (point == null || !point.hasLocation()) return;
         weatherClient.fetch(point.latitude, point.longitude, (weather, weatherMessage) -> {
             SavedPoint updated;
-            try { updated = weather == null ? pointStore.find(point.id) : pointStore.updateWeather(point.id, weather); }
+            // Nothing is written when the point was moved, deleted or given weather in the meantime.
+            try { updated = weather == null ? pointStore.find(point.id)
+                    : pointStore.fillWeather(point.id, point.latitude, point.longitude, weather); }
             catch (RuntimeException failure) { return; }
             if (updated == null) return;
             if (destroyed) return;

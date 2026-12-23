@@ -40,6 +40,16 @@ public final class PastWeatherTest {
         SavedPoint imported = new SavedPoint(1, 57, 24, NOW - 9 * MINUTE, "Waypoint", "", null, null, "", "", 0, 0, "e", 0,
                 false, 1, "located", NOW, 5, "gpx", null);
         check(gaps(Collections.singletonList(imported)).isEmpty(), "imported points have no known time");
+        check(PastWeather.justSaved(point(1, NOW, "Camp", null), NOW), "a new point gets the current weather");
+        check(!PastWeather.justSaved(point(1, NOW, "Camp", SAVED), NOW), "but only when it has none");
+        check(!PastWeather.justSaved(nowhere, NOW) && !PastWeather.justSaved(imported, NOW), "and a known place and time");
+        check(!PastWeather.justSaved(new SavedPoint(1, Double.NaN, Double.NaN, NOW, "Camp", "", null), NOW), "new, but no place");
+        check(!PastWeather.justSaved(point(1, NOW + MINUTE, "Camp", null), NOW), "a time ahead is not now");
+        for (long age : new long[]{0, MINUTE, 2 * MINUTE - 1, 2 * MINUTE, 60 * MINUTE}) {
+            SavedPoint aged = point(1, NOW - age, "Camp", null);
+            check(PastWeather.justSaved(aged, NOW) == gaps(Collections.singletonList(aged)).isEmpty(),
+                    "asked about either now or as a past hour, never both");
+        }
     }
 
     private static void trips() {
