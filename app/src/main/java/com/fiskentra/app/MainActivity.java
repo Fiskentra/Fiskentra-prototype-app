@@ -2205,7 +2205,7 @@ public final class MainActivity extends ComponentActivity implements
             }
             if (gap.trip) return fishingDayStore.fillWeather(gap.id, weather, gap.start) != null;
             SavedPoint updated = pointStore.fillWeather(gap.id, gap.latitude, gap.longitude, weather);
-            if (updated != null) syncQueue.enqueue(updated);
+            if (updated != null) syncQueue.refresh(updated);
             return updated != null;
         } catch (RuntimeException ignored) { return false; /* The entry stays as it was. */ }
     }

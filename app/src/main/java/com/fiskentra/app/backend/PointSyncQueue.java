@@ -89,6 +89,18 @@ public final class PointSyncQueue {
     }
     public void addObserver(Observer observer) { if (observer != null) observers.add(observer); }
     public void removeObserver(Observer observer) { observers.remove(observer); }
+    /** For background additions such as late weather: never connects a point to the account. */
+    public void refresh(SavedPoint point) {
+        if (point == null) return; final String owner = currentOwner();
+        AccountBackupManager.get(context).localDataChanged();
+        worker.execute(() -> {
+            try {
+                SavedPoint latest = store.find(point.id);
+                if (latest == null || owner.isEmpty() || !journal.refresh(owner, latest)) return;
+                notifyObservers(point.id, ""); runSafely();
+            } catch (RuntimeException error) { notifyObservers(point.id, "Local record retained; cloud queue could not be saved"); }
+        });
+    }
     public void enqueue(SavedPoint point) {
         if (point == null) return; final String owner = currentOwner();
         AccountBackupManager.get(context).localDataChanged();

@@ -23,7 +23,40 @@ public final class CloudSyncLedgerTest {
                 new CatchDetails("Pike", 62, 2.4, "spoon", "details", true, "/private/photo.jpg"),
                 "Original", "fish", 0xFF33AA55, 22, "event:" + id, 77, true, 1, "LOCATED", id, 5, "gps");
     }
+    private static void backgroundRefresh() throws Exception {
+        com.fiskentra.app.model.WeatherSnapshot cold = new com.fiskentra.app.model.WeatherSnapshot(1000, -3, -5, 90, 0, 1000, 5, 90, 71, "", "");
+        Disk disk = new Disk(); CloudSyncLedger cloud = new CloudSyncLedger(disk);
+        PointLedger local = new PointLedger(new Disk(), "[]", "[]", "{}");
+        SavedPoint own = local.insert(point(2000));
+        cloud.connect(A, local.snapshot().points);
+        CloudSyncLedger.Request first = cloud.claim(A, 0, local); cloud.finish(first, 1, "", 0);
+
+        SavedPoint unowned = local.insert(point(3000));
+        unowned = local.fillWeather(unowned.id, unowned.latitude, unowned.longitude, cold);
+        String before = disk.text;
+        check(!cloud.refresh(A, unowned) && cloud.owner(unowned.id).isEmpty() && cloud.pending(A) == 0 && before.equals(disk.text),
+                "late weather does not connect a point to the account");
+        check(cloud.claim(A, Long.MAX_VALUE, local) == null, "and nothing is sent for it");
+
+        own = local.fillWeather(own.id, own.latitude, own.longitude, cold);
+        cloud.connect(B, java.util.Collections.emptyList()); before = disk.text;
+        check(!cloud.refresh(B, own) && before.equals(disk.text) && cloud.owner(own.id).equals(A), "another account's point is not changed");
+        check(!cloud.refresh("", own) && before.equals(disk.text), "nor without an account");
+
+        check(cloud.refresh(A, own) && cloud.pending(A) == 1, "an own point is queued");
+        CloudSyncLedger.Request update = cloud.claim(A, Long.MAX_VALUE, local);
+        check(update.remoteId.equals(first.remoteId) && update.expectedVersion == 1 && update.payload.has("weather"),
+                "it updates the same cloud record");
+        cloud.finish(update, 2, "", 0);
+        check(cloud.pending(A) == 0 && cloud.claim(A, Long.MAX_VALUE, local) == null, "once");
+
+        cloud.delete(own.id); before = disk.text;
+        check(!cloud.refresh(A, own) && before.equals(disk.text), "a deleted point is not changed");
+        check(cloud.claim(A, Long.MAX_VALUE, local).deleted, "and its deletion is still sent");
+    }
+
     public static void main(String[] args) throws Exception {
+        backgroundRefresh();
         SavedPoint scored = point(500).withBiteScores(new BiteScores(400, 1, java.util.Map.of("Pike", 3)));
         JSONObject sent = CloudPointCodec.encode(scored);
         SavedPoint received = CloudPointCodec.decode(A, "33333333-3333-4333-8333-333333333333", sent, 9);
