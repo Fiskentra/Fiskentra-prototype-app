@@ -69,6 +69,8 @@ public final class MapTilerMapView extends FrameLayout {
         default void onCluster(List<SavedPoint> points) { onPoint(points.get(0)); }
         default void onCameraMode(MapCameraPolicy.Mode mode, boolean orientationAvailable) {}
         default void onCameraIdle() {}
+        /** The direction at the top of the map, in degrees from north. */
+        default void onMapBearing(double degrees) {}
         default void onMapStatusChanged() {}
         default void onLayersChanged() {}
     }
@@ -234,8 +236,8 @@ public final class MapTilerMapView extends FrameLayout {
             applyControlInsets();
             drawImportedRoutes();
             loadBaseStyle();
-            map.setOnCameraMoveListener(() -> { moveWind(); overlay.invalidate(); });
-            map.setOnCameraIdleListener(() -> { renderer.refreshCamera();moveWind();overlay.invalidate(); persistCamera(); if(marineLayers!=null)marineLayers.refreshView();refreshWind(); if(listener!=null)listener.onCameraIdle(); });
+            map.setOnCameraMoveListener(() -> { moveWind(); overlay.invalidate(); notifyBearing(); });
+            map.setOnCameraIdleListener(() -> { renderer.refreshCamera();moveWind();overlay.invalidate(); notifyBearing(); persistCamera(); if(marineLayers!=null)marineLayers.refreshView();refreshWind(); if(listener!=null)listener.onCameraIdle(); });
             map.setOnCameraMoveStartedListener(reason -> {
                 strokeOverlay.cancelStroke();
                 if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) { follow = false; camera.gesture(); notifyMode(); selectionCamera=null;selectionRestore=null;pendingSelectedId=Long.MIN_VALUE;selectionGeneration++;overviewBounds=null;insetGeneration++;overviewGeneration++; positioned = true; }
@@ -265,9 +267,11 @@ public final class MapTilerMapView extends FrameLayout {
             renderHazards();
             renderHazardDraft();
             updateCamera();
+            notifyBearing();
         });
     }
-    public void setListener(Listener value) { listener = value; notifyMode(); notifyMapStatus(); }
+    private void notifyBearing() { if(!destroyed&&map!=null&&listener!=null)listener.onMapBearing(map.getCameraPosition().bearing); }
+    public void setListener(Listener value) { listener = value; notifyMode(); notifyMapStatus(); notifyBearing(); }
     private void notifyMapStatus() { if(listener!=null)listener.onMapStatusChanged(); }
     public void setHazardDrawing(boolean enabled) {
         if (destroyed || enabled == (strokeOverlay.getVisibility() == VISIBLE)) return;

@@ -4,28 +4,37 @@ import android.content.Context;
 import android.graphics.*;
 import android.view.View;
 
-/** Heading dial: the red needle points north, the blue one south; an amber mark on the rim shows the destination. */
+/**
+ * Compass of the map: the red needle points to its north, the blue one to its south, and both turn with the map.
+ * It does not use the magnetic sensor, which metal and electronics nearby lead astray.
+ * An amber mark on the rim shows the direction of the destination.
+ */
 final class CompassDial extends View {
     private static final int NORTH = 0xffff574e, SOUTH = 0xff4da3ff, LETTERS = 0xffd5e2f5, TICKS = 0xff8ba6bd;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path shape = new Path();
-    private double heading = Double.NaN, target = Double.NaN;
+    private double bearing, target = Double.NaN;
 
-    CompassDial(Context context) { super(context); setClickable(true); }
+    CompassDial(Context context) { super(context); setClickable(true); describe(); }
 
-    void setHeading(double value) {
-        heading = value;
-        setContentDescription(Double.isFinite(heading) ? "Compass " + Math.round(heading) + " degrees. Tap for north-up map."
-                : "Compass waiting for reliable heading. Move phone in a figure eight to calibrate. Tap for north-up map.");
+    /** The direction at the top of the map. */
+    void setMapBearing(double degrees) {
+        if (!Double.isFinite(degrees) || degrees == bearing) return;
+        bearing = degrees;
+        describe();
         invalidate();
+    }
+    private void describe() {
+        long degrees = Math.round(bearing) % 360;
+        setContentDescription(degrees == 0 ? "Compass. North is at the top of the map."
+                : "Compass. The top of the map is " + degrees + " degrees. Tap for north-up map.");
     }
     void setTarget(double value) { target = value; invalidate(); }
 
     @Override protected void onDraw(Canvas c) {
         super.onDraw(c);
         float radius = Math.min(getWidth(), getHeight()) / 2f - 2;
-        boolean known = Double.isFinite(heading);
-        float turn = known ? (float) -heading : 0;
+        float turn = (float) -bearing;
         c.save();
         c.translate(getWidth() / 2f, getHeight() / 2f);
         paint.setStyle(Paint.Style.FILL); paint.setColor(0xff001e2e); c.drawCircle(0, 0, radius, paint);
@@ -40,10 +49,9 @@ final class CompassDial extends View {
             c.rotate(15);
         }
         paint.setStyle(Paint.Style.FILL);
-        // Without a heading the needle would lie, so it is only a pale outline of the dial.
-        needle(c, radius, known ? NORTH : 0x55ff574e, known ? 0xffc93a33 : 0x55c93a33);
+        needle(c, radius, NORTH, 0xffc93a33);
         c.rotate(180);
-        needle(c, radius, known ? SOUTH : 0x554da3ff, known ? 0xff2b78cc : 0x552b78cc);
+        needle(c, radius, SOUTH, 0xff2b78cc);
         c.restore();
         paint.setColor(0xff001e2e); c.drawCircle(0, 0, radius * .09f, paint);
         paint.setColor(LETTERS); c.drawCircle(0, 0, radius * .05f, paint);
@@ -55,8 +63,8 @@ final class CompassDial extends View {
         letter(c, "E", turn + 90, radius, .21f, LETTERS);
         letter(c, "W", turn + 270, radius, .21f, LETTERS);
 
-        if (known && Double.isFinite(target)) {
-            c.rotate((float) (target - heading));
+        if (Double.isFinite(target)) {
+            c.rotate((float) (target - bearing));
             shape.rewind();
             shape.moveTo(0, -radius * .99f); shape.lineTo(-radius * .13f, -radius * .76f); shape.lineTo(radius * .13f, -radius * .76f); shape.close();
             paint.setColor(0xffffbc3e); c.drawPath(shape, paint);

@@ -221,7 +221,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         hazardPlacementBanner.setVisibility(GONE);
         information.addView(hazardPlacementBanner, new LayoutParams(-1, -2));
 
-        compass=new CompassDial(activity);compass.setOnClickListener(v->map.north());compass.setContentDescription("Compass heading. Tap for north-up map");
+        compass=new CompassDial(activity);compass.setOnClickListener(v->map.north());
         FrameLayout.LayoutParams compassLp=new FrameLayout.LayoutParams(dp(COMPASS_DP),dp(COMPASS_DP),Gravity.TOP|Gravity.END);compassLp.setMargins(0,dp(76),dp(8),0);stage.addView(compass,compassLp);
         windHud=new FrameLayout(activity);windHud.addView(map.windIndicator(),new FrameLayout.LayoutParams(-1,-2));
         FrameLayout.LayoutParams windLp=new FrameLayout.LayoutParams(dp(76),-2,Gravity.TOP|Gravity.END);windLp.setMargins(0,compassLp.topMargin+compassLp.height+dp(8),dp(8),0);stage.addView(windHud,windLp);
@@ -282,6 +282,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
 
         map.setLayers(layers[0],layers[1],layers[2]);
         map.setListener(new MapTilerMapView.Listener(){
+            public void onMapBearing(double degrees){compass.setMapBearing(degrees);}
             public void onLayersChanged(){updateLayerDialogStatus();post(()->{if(!disposed)updateWindLine();});}
             public void onMapStatusChanged(){post(()->{if(!disposed)updateGps(lastPosition);});}
             public void onPlace(double latitude, double longitude) {
@@ -779,10 +780,9 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     public void resumeSensors() {
         if(!listening)invalidateHeading();
         if (!listening && rotation != null) listening = sensors.registerListener(this, rotation, SensorManager.SENSOR_DELAY_UI);
-        if (rotation == null) compass.setHeading(Double.NaN);
     }
     public void pauseSensors() { sensors.unregisterListener(this); listening = false; invalidateHeading(); }
-    private void invalidateHeading(){ui.removeCallbacks(headingExpired);heading=Double.NaN;compass.setHeading(heading);map.setHeading(heading);if(!disposed)updateNavigation();}
+    private void invalidateHeading(){ui.removeCallbacks(headingExpired);heading=Double.NaN;map.setHeading(heading);if(!disposed)updateNavigation();}
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         resumeSensors();
@@ -824,7 +824,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         double declination = location == null ? 0 : new android.hardware.GeomagneticField((float)location.getLatitude(), (float)location.getLongitude(), (float)location.getAltitude(), System.currentTimeMillis()).getDeclination();
         heading = (Math.toDegrees(angles[0]) + declination + 360) % 360;
         ui.removeCallbacks(headingExpired);ui.postDelayed(headingExpired,Math.max(1,MapCameraPolicy.HEADING_MAX_AGE_MILLIS-(now-event.timestamp/1000000L)));
-        compass.setHeading(heading);
         // True bearing navigation requires a location for magnetic declination correction.
         map.setHeading(location == null ? Double.NaN : heading);
         updateNavigation();
