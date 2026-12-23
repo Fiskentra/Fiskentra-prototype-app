@@ -44,7 +44,24 @@ public final class FishingDayStoreTest {
         return false;
     }
 
+    private static void lateWeather() throws Exception {
+        com.fiskentra.app.model.WeatherSnapshot cold = new com.fiskentra.app.model.WeatherSnapshot(1000, -3, -5, 90, 0, 1000, 5, 90, 71, "", "");
+        com.fiskentra.app.model.WeatherSnapshot warm = new com.fiskentra.app.model.WeatherSnapshot(1000, 9, 8, 90, 0, 1000, 5, 90, 1, "", "");
+        Prefs prefs = new Prefs();
+        prefs.values.put("sessions", new JSONArray().put(day(1, 1_000L, 2_000L)).put(day(2, 3_000L, 0L)).toString());
+        FishingDayStore store = new FishingDayStore(prefs.prefs);
+        String before = (String) prefs.values.get("sessions");
+        check(store.fillWeather(2, cold, true) == null && store.fillWeather(2, cold, false) == null
+                && before.equals(prefs.values.get("sessions")), "a running trip is not written");
+        FishingDay filled = store.fillWeather(1, cold, false);
+        check(filled.endWeather.temperatureC == -3 && filled.startWeather == null && filled.startedAt == 1_000L
+                && filled.endedAt == 2_000L, "only the weather of the end changes");
+        check(store.fillWeather(1, warm, false) == null && store.all().get(1).endWeather.temperatureC == -3, "saved weather is not replaced");
+        check(store.fillWeather(9, cold, true) == null && store.all().size() == 2, "a removed trip does not come back");
+    }
+
     public static void main(String[] args) throws Exception {
+        lateWeather();
         // A damaged entry in the middle: the entries after it stay visible.
         Prefs prefs = new Prefs();
         JSONObject broken = new JSONObject().put("id", 2L).put("started_at", "not a time");

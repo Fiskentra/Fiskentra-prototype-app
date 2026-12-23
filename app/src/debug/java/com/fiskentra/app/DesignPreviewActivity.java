@@ -71,7 +71,7 @@ public final class DesignPreviewActivity extends ComponentActivity implements De
         long[] starts={morning-dayMs,morning-13*dayMs,morning-17*dayMs+14*hour,morning-20*dayMs,morning-40*dayMs};
         long[] ends={active?0:morning-dayMs+6*hour,morning-2*dayMs,morning-17*dayMs+19*hour,morning-20*dayMs+2*hour,morning-40*dayMs+5*hour};
         int[] codes={3,71,61,0,2};double[] degrees={2,-4,5,7,9};
-        for(int i=0;i<starts.length;i++)days.add(new FishingDay(starts[i],starts[i],ends[i],new WeatherSnapshot(starts[i],degrees[i],degrees[i]-2,80,0,1012,12,225,codes[i],"Europe/Riga","Preview fixture"),null,i==0?route:Collections.emptyList()));
+        for(int i=0;i<starts.length;i++)days.add(new FishingDay(starts[i],starts[i],ends[i],new WeatherSnapshot(starts[i],degrees[i],degrees[i]-2,80,0,1012,12,225,codes[i],"Europe/Riga","Preview fixture"),ends[i]==0?null:new WeatherSnapshot(ends[i],degrees[i]+i,degrees[i],80,0,1012,12,225,3,"Europe/Riga","Preview fixture"),i==0?route:Collections.emptyList()));
         String[] types={"Catch","Catch","Waypoint","Tackle change","Catch","Hazard"};
         for(int i=0;i<6;i++)points.add(journalPoint(600+i,starts[0]+(i+1)*40*60000L,types[i],starts[0],i==2?"Reeds begin near the drop-off, two boats were anchored further out and the bottom falls to nine metres":""));
         points.add(journalPoint(610,starts[1]+3*hour,"Catch",starts[1],""));points.add(journalPoint(611,starts[1]+5*dayMs,"Camp",starts[1],""));

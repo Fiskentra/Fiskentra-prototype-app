@@ -95,6 +95,20 @@ public final class CloudSyncLedger {
             commit(next);
         } catch (Exception error) { throw failure(error); }
     }
+    /**
+     * Used for background additions to a point. Only a point that this account already has is updated; any other
+     * point stays out of the cloud until the user edits or connects it. Returns whether the point is in the journal.
+     */
+    public synchronized boolean refresh(String owner, SavedPoint point) {
+        if (point == null || !connected(owner)) return false;
+        try {
+            JSONObject next = copy(); JSONObject entry = next.getJSONObject("points").optJSONObject(String.valueOf(point.id));
+            if (entry == null || !owner.equals(entry.optString("owner")) || entry.optBoolean("deleted")) return false;
+            update(entry, point);
+            commit(next);
+            return true;
+        } catch (Exception error) { throw failure(error); }
+    }
     /** Deletion stays attached to its original owner, even while signed out or using another account. */
     public synchronized void delete(long id) {
         if (!available) return; // The local ledger keeps the tombstone until cloud recovery.

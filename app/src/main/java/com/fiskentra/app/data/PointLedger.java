@@ -167,6 +167,17 @@ public final class PointLedger {
         return edit(id, edit);
     }
 
+    /**
+     * Adds weather that was loaded later. Nothing is written when the point is deleted, already has weather or was
+     * moved while it loaded; any other edit made meanwhile is kept.
+     */
+    public synchronized SavedPoint fillWeather(long id, double latitude, double longitude, WeatherSnapshot weather) {
+        SavedPoint current = find(id);
+        if (weather == null || current == null || current.weather != null || !current.hasLocation()
+                || current.latitude != latitude || current.longitude != longitude) return null;
+        return edit(id, p -> p.withWeather(weather));
+    }
+
     public synchronized boolean deleteIfRevision(long id, long expectedRevision) {
         SavedPoint current = find(id);
         return current != null && current.revision == expectedRevision && delete(id);

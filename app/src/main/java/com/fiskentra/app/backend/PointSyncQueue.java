@@ -52,6 +52,12 @@ public final class PointSyncQueue {
         worker.scheduleWithFixedDelay(this::runSafely, 1, 5, TimeUnit.SECONDS);
     }
     private String currentOwner() { SupabaseAuthManager.Session session = auth.session(); return session == null ? "" : session.userId; }
+    /** Whether the point belongs to an account other than the current one; without an account, to any. */
+    public boolean belongsToOther(SavedPoint point) {
+        String owner = currentOwner(), claim = journal.owner(point.id);
+        if (!claim.isEmpty() && !owner.equals(claim)) return true;
+        return point.eventId.startsWith("cloud:") && (owner.isEmpty() || !point.eventId.startsWith("cloud:" + owner + ":"));
+    }
     public boolean hasAccount() { return auth.isSignedIn(); }
     /** Called on the backup worker after explicit full-backup consent. No HTTP or fabricated ACK. */
     public String prepareBackupPointId(String owner, SavedPoint point) {
@@ -83,6 +89,18 @@ public final class PointSyncQueue {
     }
     public void addObserver(Observer observer) { if (observer != null) observers.add(observer); }
     public void removeObserver(Observer observer) { observers.remove(observer); }
+    /** For background additions such as late weather: never connects a point to the account. */
+    public void refresh(SavedPoint point) {
+        if (point == null) return; final String owner = currentOwner();
+        AccountBackupManager.get(context).localDataChanged();
+        worker.execute(() -> {
+            try {
+                SavedPoint latest = store.find(point.id);
+                if (latest == null || owner.isEmpty() || !journal.refresh(owner, latest)) return;
+                notifyObservers(point.id, ""); runSafely();
+            } catch (RuntimeException error) { notifyObservers(point.id, "Local record retained; cloud queue could not be saved"); }
+        });
+    }
     public void enqueue(SavedPoint point) {
         if (point == null) return; final String owner = currentOwner();
         AccountBackupManager.get(context).localDataChanged();

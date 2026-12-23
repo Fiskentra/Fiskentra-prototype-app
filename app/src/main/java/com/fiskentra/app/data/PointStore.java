@@ -101,6 +101,10 @@ public final class PointStore {
     }
     public void delete(long id) { ledger.delete(id); }
     public SavedPoint updateWeather(long id, WeatherSnapshot weather) { return ledger.edit(id, p -> p.withWeather(weather)); }
+    /** Adds weather to a point that has none; null when there was nothing to do. */
+    public SavedPoint fillWeather(long id, double latitude, double longitude, WeatherSnapshot weather) {
+        return ledger.fillWeather(id, latitude, longitude, weather);
+    }
     /** Fills the scores of a catch that has none; null when there was nothing to do. */
     public SavedPoint fillBiteScores(long id, com.fiskentra.app.model.BiteScores scores) {
         SavedPoint point = find(id);

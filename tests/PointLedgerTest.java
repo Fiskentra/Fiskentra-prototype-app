@@ -19,6 +19,26 @@ public final class PointLedgerTest {
                 "fish", 0xFF33AA55, 22, event, 77, true, 1, "UNLOCATED", 0, Double.NaN, "");
     }
     static PointLedger open(Path file) { return new PointLedger(new PointLedger.AtomicDisk(file.toFile()), "[]", "[]", "{}"); }
+    private static void lateWeather(Path file) throws Exception {
+        com.fiskentra.app.model.WeatherSnapshot cold = new com.fiskentra.app.model.WeatherSnapshot(1000, -3, -5, 90, 0, 1000, 5, 90, 71, "", "");
+        com.fiskentra.app.model.WeatherSnapshot warm = new com.fiskentra.app.model.WeatherSnapshot(1000, 9, 8, 90, 0, 1000, 5, 90, 1, "", "");
+        PointLedger store = open(file);
+        long id = store.insert(capture("flic:w:1", 1000)).id;
+        check(store.fillWeather(id, 56.1, 24.2, cold) == null, "no weather without a location");
+        store.edit(id, p -> p.withLocation(56.1, 24.2, 1000, 12, "gps"));
+        check(store.fillWeather(id, 56.3, 24.2, cold) == null && store.find(id).weather == null, "a point moved while loading is skipped");
+        store.edit(id, p -> p.withMetadata("Edited while loading", "Camp", "note"));
+        SavedPoint before = store.find(id), filled = store.fillWeather(id, 56.1, 24.2, cold);
+        org.json.JSONObject a = PointLedger.encode(before), b = PointLedger.encode(filled);
+        a.remove("revision"); b.remove("revision"); b.remove("weather");
+        check(filled.weather.temperatureC == -3 && a.similar(b), "only the weather changes and the user's edit stays");
+        check(store.fillWeather(id, 56.1, 24.2, warm) == null && store.find(id).weather.temperatureC == -3, "saved weather is not replaced");
+        long gone = store.insert(capture("flic:w:2", 1000)).id;
+        store.edit(gone, p -> p.withLocation(56.1, 24.2, 1000, 12, "gps"));
+        store.delete(gone);
+        check(store.fillWeather(gone, 56.1, 24.2, cold) == null && store.find(gone) == null, "a deleted point does not come back");
+    }
+
     public static void main(String[] args) throws Exception {
         Path root = Files.createTempDirectory("fiskentra-ledger-test-");
         try {
@@ -40,6 +60,7 @@ public final class PointLedgerTest {
             store = open(file); one = store.find(one.id);
             check(one.timestamp == 1000 && one.locatedAtUtc == 22000, "manual confirmation separates fix time from event time");
             check(one.favorite && one.tripId == 77 && one.eventId.equals("flic:a:1"), "location copy preserves metadata");
+            lateWeather(root.resolve("weather.json"));
             SavedPoint base = one; List<SavedPoint> old = store.snapshot().points;
             store.edit(one.id, p -> p.withMetadata("Renamed","Catch","note").withAppearance("Renamed","flag",0xFFAA00FF,26)
                     .withCatchDetails(new CatchDetails("Pike",62,2.4,"spoon","notes",true,"/private/photo.jpg",4.5,"Spinning rod, 0.12 braid")));

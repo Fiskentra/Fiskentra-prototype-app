@@ -123,6 +123,19 @@ public final class FishingDayStore {
         }
     }
 
+    /** Adds the weather of the start or end of a finished trip that has none; null when there was nothing to do. */
+    public FishingDay fillWeather(long id, WeatherSnapshot weather, boolean start) {
+        if (weather == null) return null;
+        synchronized (FishingDayStore.class) {
+            for (FishingDay day : all()) {
+                if (day.id != id) continue;
+                if (day.isActive() || (start ? day.startWeather : day.endWeather) != null) return null;
+                return updateWeather(id, weather, start);
+            }
+            return null;
+        }
+    }
+
     public FishingDay updateRoute(long id, List<double[]> route) {
         synchronized (FishingDayStore.class) {
             List<FishingDay> sessions = new ArrayList<>(all());
