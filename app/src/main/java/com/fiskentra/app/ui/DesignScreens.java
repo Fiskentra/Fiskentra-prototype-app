@@ -1874,8 +1874,7 @@ public final class DesignScreens {
             cards.add(card);
         }
         if (cards.isEmpty()) return false;
-        section(body, dayTitle(day.date, today), day.weather == null ? ""
-                : temperature(day.weather.temperatureC) + ", " + day.weather.condition());
+        section(body, dayTitle(day.date, today), weatherWords(day.weather));
         for (View card : cards) body.addView(card, gap(5));
         return true;
     }
@@ -1914,9 +1913,12 @@ public final class DesignScreens {
                 : trip.catches() + (trip.catches() == 1 ? " catch" : " catches") + " · " + trip.points.size() + " saved";
         if (km >= 0.05) facts += String.format(Locale.US, " · %.1f %s", s.imperial ? km * .621371 : km, s.imperial ? "mi" : "km");
         copy.addView(text(facts, 12, MUTED, false));
+        String conditions = tripWeather(day);
+        if (!conditions.isEmpty()) copy.addView(text(conditions, 12, MUTED, false));
         head.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
         head.addView(icon(R.drawable.ic_chevron_right, INK, 18));
-        head.setContentDescription("Fishing day, " + range + ", " + facts + ", open trip summary");
+        head.setContentDescription("Fishing day, " + range + ", " + facts
+                + (conditions.isEmpty() ? "" : ", " + conditions.replace("→", "to")) + ", open trip summary");
         head.setOnClickListener(v -> host.trip(day));
         card.addView(head);
         boolean all = points.size() <= TRIP_PREVIEW + 1 || expandedTrips.contains(day.id);
@@ -1934,6 +1936,17 @@ public final class DesignScreens {
             card.addView(more);
         }
         return card;
+    }
+
+    /** Saved weather of the start and end of a trip, once when both read the same. */
+    private String tripWeather(FishingDay day) {
+        String start = weatherWords(day.startWeather), end = day.isActive() ? "" : weatherWords(day.endWeather);
+        return start.isEmpty() || start.equals(end) ? end.isEmpty() ? start : end
+                : end.isEmpty() ? start : start + " → " + end;
+    }
+
+    private String weatherWords(WeatherSnapshot weather) {
+        return weather == null ? "" : temperature(weather.temperatureC) + ", " + weather.condition();
     }
 
     private View journalCalendar(JournalIndex index, LocalDate today) {

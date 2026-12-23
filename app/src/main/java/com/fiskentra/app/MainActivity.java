@@ -63,6 +63,7 @@ import com.fiskentra.app.ui.SwipeSwitchLayout;
 import com.fiskentra.app.weather.FishingAdvisor;
 import com.fiskentra.app.weather.CatchOutlook;
 import com.fiskentra.app.weather.TripOutlook;
+import com.fiskentra.app.weather.PastWeather;
 import com.fiskentra.app.weather.WeatherClient;
 
 import java.io.File;
@@ -416,6 +417,7 @@ public final class MainActivity extends ComponentActivity implements
         stopBackgroundServiceIfIdle();
         fillCatchBiteScores(); // Catches made with the button while the app was closed.
         fillTripBiteScores();
+        fillMissingWeather();
         if ("saved".equals(screen) || "log".equals(screen) || "beta".equals(screen)
                 || isForecastScreen(screen)) {
             render(screen);
@@ -586,6 +588,7 @@ public final class MainActivity extends ComponentActivity implements
         ScrollView previousScroll = next.equals(screen) ? content.findViewWithTag(scrollTag) : null;
         int scrollY = previousScroll == null ? 0 : previousScroll.getScrollY();
         if (fieldPanel != null) { selectedMapStyle = fieldPanel.map().getBaseStyle(); mapPrefs.edit().putString(MAP_STYLE, selectedMapStyle).apply(); }
+        if ("log".equals(next) && !next.equals(screen)) fillMissingWeather();
         screen = next;
         if (isForecastScreen(next)) {
             if (!forecastRestored) {
@@ -2054,6 +2057,10 @@ public final class MainActivity extends ComponentActivity implements
         }
     }
 
+    /** Main thread only. */
+    private boolean fillingWeather;
+    private long lastWeatherFill;
+
     private void enrichWeatherThenSync(SavedPoint point) {
         if (point == null || !point.hasLocation()) return;
         weatherClient.fetch(point.latitude, point.longitude, (weather, weatherMessage) -> {
@@ -2132,6 +2139,59 @@ public final class MainActivity extends ComponentActivity implements
                     });
                 }
             } catch (RuntimeException ignored) { /* The trip itself is already saved. */ }
+        });
+    }
+
+    /**
+     * Adds weather to saved points and trips whose own request failed when they were saved, one request at a time.
+     * A failure ends the pass; the next one starts when the app or the journal is opened again.
+     */
+    private void fillMissingWeather() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (fillingWeather || lastWeatherFill != 0 && now - lastWeatherFill < 60_000L) return;
+        fillingWeather = true;
+        lastWeatherFill = now;
+        dataIo.execute(() -> {
+            List<PastWeather.Gap> gaps = new ArrayList<>();
+            try { gaps = PastWeather.gaps(pointStore.all(), fishingDayStore.all(), System.currentTimeMillis()); }
+            catch (RuntimeException ignored) { /* The entries themselves are already saved. */ }
+            fillWeather(gaps, false);
+        });
+    }
+
+    private void fillWeather(List<PastWeather.Gap> gaps, boolean changed) {
+        if (gaps.isEmpty() || destroyed) { weatherFilled(changed); return; }
+        PastWeather.Gap first = gaps.get(0);
+        try {
+            weatherClient.fetchPast(first, answer -> {
+                if (answer == null) { weatherFilled(changed); return; }
+                dataIo.execute(() -> {
+                    boolean added = changed;
+                    List<PastWeather.Gap> rest = new ArrayList<>();
+                    for (PastWeather.Gap gap : gaps) {
+                        if (!gap.sameRequest(first)) { rest.add(gap); continue; }
+                        try {
+                            WeatherSnapshot weather = PastWeather.at(answer, gap.time);
+                            if (gap.trip) {
+                                added |= fishingDayStore.fillWeather(gap.id, weather, gap.start) != null;
+                                continue;
+                            }
+                            SavedPoint updated = pointStore.fillWeather(gap.id, weather);
+                            if (updated == null) continue;
+                            syncQueue.enqueue(updated);
+                            added = true;
+                        } catch (RuntimeException ignored) { /* The entry stays as it was. */ }
+                    }
+                    fillWeather(rest, added);
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException closed) { weatherFilled(changed); }
+    }
+
+    private void weatherFilled(boolean changed) {
+        runOnUiThread(() -> {
+            fillingWeather = false;
+            if (changed && !destroyed && ("saved".equals(screen) || "log".equals(screen))) render(screen);
         });
     }
 

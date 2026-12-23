@@ -104,6 +104,31 @@ public final class WeatherClient {
         });
     }
 
+    /** Hourly weather of the date and place of an entry that has none; null on any failure. */
+    public void fetchPast(PastWeather.Gap gap, java.util.function.Consumer<JSONObject> listener) {
+        if (!hasInternetRoute()) {
+            listener.accept(null);
+            return;
+        }
+        executor.execute(() -> {
+            HttpURLConnection connection = null;
+            JSONObject answer = null;
+            try {
+                connection = (HttpURLConnection) new URL(PastWeather.url(gap, System.currentTimeMillis())).openConnection();
+                connection.setConnectTimeout(5_000);
+                connection.setReadTimeout(5_000);
+                connection.setRequestProperty("Accept", "application/json");
+                connection.setRequestProperty("User-Agent", "Fiskentra-Android/0.8");
+                if (connection.getResponseCode() / 100 == 2) answer = new JSONObject(read(connection.getInputStream()));
+            } catch (Exception unavailable) {
+                // The entry stays without weather until the next attempt.
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            listener.accept(answer);
+        });
+    }
+
     public void fetchForecast(double latitude, double longitude, boolean forceRefresh,
             ForecastListener listener) {
         if (!validCoordinate(latitude, longitude)) {
