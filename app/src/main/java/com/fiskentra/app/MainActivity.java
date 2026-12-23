@@ -753,6 +753,7 @@ public final class MainActivity extends ComponentActivity implements
     private void toggleTrackRecording() {
         boolean starting = !trackStore.isActive();
         String status = trackStore.toggleRecording();
+        openTripDay();
         ensureBackgroundService();
         if (starting) captureTripWeather(true, trackStore.startedAt());
         onActionResult(FiskentraFlic2Manager.Action.TRACK_TOGGLE, true, status);
@@ -766,22 +767,31 @@ public final class MainActivity extends ComponentActivity implements
             ensureBackgroundService();
             captureTripWeather(true, trackStore.startedAt());
         }
-        if (fishingDayStore.active() == null) {
-            FishingDay day = fishingDayStore.start();
-            selectedLogDateMillis = day.startedAt;
-            calendarMonthMillis = firstDayOfMonth(day.startedAt);
-            captureFishingDayWeather(day, true);
-        }
+        FishingDay day = fishingDayStore.openFor(trackStore.startedAt());
+        selectedLogDateMillis = day.startedAt;
+        calendarMonthMillis = firstDayOfMonth(day.startedAt);
+        if (day.startWeather == null) captureFishingDayWeather(day, true);
         Toast.makeText(this, "Trip started · offline capture is ready", Toast.LENGTH_SHORT).show();
         render("tripActive");
     }
 
+
+    /** Gives the recording its own journal day. Finishing the trip repeats this, so a failure here loses nothing. */
+    private void openTripDay() {
+        if (!trackStore.isActive()) return;
+        try { fishingDayStore.openFor(trackStore.startedAt()); }
+        catch (RuntimeException ignored) { /* The recording itself is already running and saved. */ }
+    }
 
     private void finishActiveTrip() {
         designSummaryDay=null;
         long tripId = trackStore.startedAt();
         List<double[]> completedRoute = new ArrayList<>(trackStore.points());
         if (trackStore.isActive()) {
+            // Before the recording is closed: its day must exist, and must not be one left open earlier.
+            FishingDay own = fishingDayStore.openFor(tripId);
+            if (own.startWeather == null && trackStore.startWeather() != null)
+                fishingDayStore.updateStartWeather(own.id, trackStore.startWeather());
             trackStore.stop();
             stopBackgroundServiceIfIdle();
             captureTripWeather(false, tripId);
@@ -790,7 +800,11 @@ public final class MainActivity extends ComponentActivity implements
         if (day != null) {
             FishingDay finished = fishingDayStore.stop();
             if (finished != null) {
-                FishingDay archived = fishingDayStore.updateRoute(finished.id, completedRoute);
+                // A day ended without a recording of its own keeps its route; the last track is another trip.
+                boolean ownTrack = FishingDayStore.sameTrip(finished.startedAt, tripId)
+                        && trackStore.stoppedAt() > finished.startedAt;
+                FishingDay archived = ownTrack ? fishingDayStore.updateRoute(finished.id, completedRoute)
+                        : finished;
                 designSummaryDay = archived == null ? finished : archived;
                 selectedLogDateMillis = finished.startedAt;
                 calendarMonthMillis = firstDayOfMonth(finished.startedAt);
@@ -2503,7 +2517,11 @@ public final class MainActivity extends ComponentActivity implements
         if (FiskentraFlicService.isRunning()) return;
         if (action == FiskentraFlic2Manager.Action.TRACK_TOGGLE) {
             dataIo.execute(() -> {
-                try { onActionResult(action, true, trackStore.toggleRecording(eventId, occurredAtUtc)); }
+                try {
+                    String status = trackStore.toggleRecording(eventId, occurredAtUtc);
+                    openTripDay();
+                    onActionResult(action, true, status);
+                }
                 catch (RuntimeException error) { onActionResult(action, false, getString(R.string.data_save_failed)); }
             }); return;
         }

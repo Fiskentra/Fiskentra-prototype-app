@@ -163,6 +163,13 @@ public final class FiskentraFlicService extends Service implements
         });
     }
 
+    /** Gives the recording its own journal day. Finishing the trip repeats this, so a failure here loses nothing. */
+    private void openTripDay() {
+        if (!trackStore.isActive()) return;
+        try { new com.fiskentra.app.data.FishingDayStore(this).openFor(trackStore.startedAt()); }
+        catch (RuntimeException ignored) { /* The recording itself is already running and saved. */ }
+    }
+
     @Override public void onAction(FiskentraFlic2Manager.Action action) {
         onCapture(action, java.util.UUID.randomUUID().toString(), System.currentTimeMillis());
     }
@@ -172,6 +179,7 @@ public final class FiskentraFlicService extends Service implements
             CAPTURE_IO.execute(() -> {
                 try {
                     String message = trackStore.toggleRecording(eventId, occurredAtUtc);
+                    openTripDay();
                     updateNotification(message);
                     handler.post(() -> flicManager.reportActionResult(action, true, message));
                 } catch (RuntimeException error) {
