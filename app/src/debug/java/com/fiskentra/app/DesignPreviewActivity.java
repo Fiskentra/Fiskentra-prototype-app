@@ -40,6 +40,7 @@ public final class DesignPreviewActivity extends ComponentActivity implements De
         state.singleTest=state.doubleTest=state.holdTest=state.setupStep==3;
         state.device="Flic 2";state.email="alex@example.com";state.name="Alex";
         if(!getIntent().getBooleanExtra("empty",false))loadFixture();
+        if("log".equals(getIntent().getStringExtra("screen"))&&!getIntent().getBooleanExtra("empty",false))loadJournal(getIntent().getBooleanExtra("active",false));
         design=new DesignScreens(this,this);
         String requested=getIntent().getStringExtra("screen");
         SavedPoint editorPoint=new SavedPoint(501,55.9421,37.5802,System.currentTimeMillis(),"Waypoint","Reeds begin near the drop-off",null,null,"North inlet");
@@ -60,6 +61,27 @@ public final class DesignPreviewActivity extends ComponentActivity implements De
         for(int i=0;i<5;i++)state.points.add(new SavedPoint(i+1,55.9421+i*.00012,37.5802+i*.00013,state.tripStarted+(i*43+10)*60000L,"Catch","Preview fixture",weather,new CatchDetails("Pike",40+i*7,.8+i*.65,lures[i],"",true,"")));
         // An older catch proves that summary aggregation excludes other trips.
         state.points.add(new SavedPoint(99,55.94,37.58,state.tripStarted-60000L,"Catch","Outside preview trip",weather,new CatchDetails("Perch",20,.3,"Bait","",true,"")));
+    }
+    /** Trips of every shape: many days long, past midnight, nothing saved; plus points outside any trip. */
+    private void loadJournal(boolean active){
+        long now=System.currentTimeMillis(),hour=3600000L,dayMs=24*hour;
+        List<FishingDay> days=new ArrayList<>();List<SavedPoint> points=new ArrayList<>();
+        List<double[]> route=new ArrayList<>();for(int i=0;i<60;i++)route.add(new double[]{56.95+i*.0008,24.1+i*.0006,now-dayMs+i*60000d,0});
+        Calendar base=Calendar.getInstance();base.set(Calendar.HOUR_OF_DAY,8);base.set(Calendar.MINUTE,15);base.set(Calendar.SECOND,0);long morning=base.getTimeInMillis();
+        long[] starts={morning-dayMs,morning-13*dayMs,morning-17*dayMs+14*hour,morning-20*dayMs,morning-40*dayMs};
+        long[] ends={active?0:morning-dayMs+6*hour,morning-2*dayMs,morning-17*dayMs+19*hour,morning-20*dayMs+2*hour,morning-40*dayMs+5*hour};
+        int[] codes={3,71,61,0,2};double[] degrees={2,-4,5,7,9};
+        for(int i=0;i<starts.length;i++)days.add(new FishingDay(starts[i],starts[i],ends[i],new WeatherSnapshot(starts[i],degrees[i],degrees[i]-2,80,0,1012,12,225,codes[i],"Europe/Riga","Preview fixture"),null,i==0?route:Collections.emptyList()));
+        String[] types={"Catch","Catch","Waypoint","Tackle change","Catch","Hazard"};
+        for(int i=0;i<6;i++)points.add(journalPoint(600+i,starts[0]+(i+1)*40*60000L,types[i],starts[0],i==2?"Reeds begin near the drop-off, two boats were anchored further out and the bottom falls to nine metres":""));
+        points.add(journalPoint(610,starts[1]+3*hour,"Catch",starts[1],""));points.add(journalPoint(611,starts[1]+5*dayMs,"Camp",starts[1],""));
+        points.add(journalPoint(612,starts[2]+hour,"Catch",starts[2],""));points.add(journalPoint(613,starts[2]+4*hour,"Catch",starts[2],"Took it on the drop"));
+        points.add(journalPoint(614,morning-15*dayMs,"Waypoint",0,""));points.add(journalPoint(615,morning-41*dayMs,"Camp",0,"Good place for a tent"));
+        state.days=days;state.points=points;state.active=active;
+    }
+    private SavedPoint journalPoint(long id,long time,String type,long trip,String note){
+        WeatherSnapshot weather=new WeatherSnapshot(time,3,1,80,0,1012,12,225,3,"Europe/Riga","Preview fixture");
+        return new SavedPoint(id,56.95,24.1,time,type,note,weather,"Catch".equals(type)?new CatchDetails(id%2==0?"Pike":"Perch",40+id%30,.8+id%7*.4,"Wobbler","",true,""):null).withTripId(trip);
     }
     public DesignScreens.State read(){return state;}
     public void go(String screen){if(screen.startsWith("auth:")){state.authMode=screen.substring(5);screen="profile";}route=screen;root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(DesignScreens.BG);root.addView(design.create(screen),new LinearLayout.LayoutParams(-1,0,1));if(!screen.equals("profile")&&!screen.equals("flicSetup")&&!screen.equals("onboarding")&&!screen.equals("profileSetup")&&!screen.equals("flicRequired"))root.addView(design.navigation(screen));setContentView(root);root.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(0,insets.getSystemWindowInsetTop(),0,insets.getSystemWindowInsetBottom());return insets;});root.requestApplyInsets();}
