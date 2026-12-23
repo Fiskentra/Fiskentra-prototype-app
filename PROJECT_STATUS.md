@@ -1,6 +1,6 @@
 # Fiskentra Project Status
 
-The current Android version is **0.30.16 / versionCode 61**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
+The current Android version is **0.30.17 / versionCode 62**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
 
 - 0.30.1 — reworked forecast page (bite outlook, charts, more weather data).
 - 0.30.2 — journal keeps entries when one stored entry is damaged; trip days marked in the calendar.
@@ -17,6 +17,7 @@ The current Android version is **0.30.16 / versionCode 61**. Every update merged
 - 0.30.14 — Same app as 0.30.12. 0.30.13 (versionCode 58) was not merged: its screen comparing the forecast with catches is postponed, the code stays in the local branch `claude/forecast-comparison`.
 - 0.30.15 — The wind indicator on the Map page shows metres per second (m/s) instead of km/h for metric units.
 - 0.30.16 — On the Charts tab, air temperature and pressure open full size: pinch or the buttons zoom in time, dragging moves, a tap shows the value; the time and value axes follow the window.
+- 0.30.17 — Wind, rain chance and cloud, geomagnetic activity, sea level and river flow open full size with zoom too, like air temperature and pressure.
 
 Earlier candidate **0.29.2 / versionCode 47**. Personal danger zones can be drawn with one finger. The app alerts within 100 m of the nearest boundary. See the [Android 0.29.2 notes](README.md#android-0292-versioncode-47) for drawing and alert behavior. The Wind layer now stays visible on short or zoomed displays (compact panel, then a one-line row), no longer requires Android's validated-network flag and shows the failure reason. APK file `artifacts/Fiskentra-0.29.2-wind-fix-debug.apk`.
 

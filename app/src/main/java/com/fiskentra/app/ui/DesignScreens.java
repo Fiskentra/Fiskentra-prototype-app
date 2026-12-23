@@ -457,7 +457,7 @@ public final class DesignScreens {
         Runnable openTemperature = () -> openTemperatureZoom(start, end);
         SeriesChart temperatureChart = new SeriesChart(times, temperatures, null, AMBER, start, end, Double.NaN, Double.NaN, Double.NaN, 3,
                 "Air temperature, next 5 days. " + temperatureSummary);
-        body.addView(expandable(temperatureChart, "Open the air temperature chart full size", openTemperature),
+        body.addView(!Double.isFinite(temperatureChart.low) ? temperatureChart : expandable(temperatureChart, "Open the air temperature chart full size", openTemperature),
                 new LinearLayout.LayoutParams(-1, dp(110)));
         body.addView(text(temperatureSummary, 12, INK, false), gap(10));
 
@@ -466,13 +466,17 @@ public final class DesignScreens {
         boolean anyGust = Double.isFinite(strongest);
         section(body, "Wind", "Next 5 days · " + windUnit().symbol + (anyGust ? " · dashed: gusts" : ""));
         String windSummary = anyGust ? "Strongest gust " + Math.round(strongest) + " " + windUnit().symbol : "Hourly mean wind";
-        body.addView(new SeriesChart(times, winds, anyGust ? gusts : null, Color.rgb(24, 225, 196), start, end, 0, Double.NaN, Double.NaN, 3,
-                "Wind, next 5 days. " + windSummary), new LinearLayout.LayoutParams(-1, dp(110)));
+        SeriesChart windChart = new SeriesChart(times, winds, anyGust ? gusts : null, Color.rgb(24, 225, 196), start, end, 0, Double.NaN, Double.NaN, 3,
+                "Wind, next 5 days. " + windSummary);
+        body.addView(!Double.isFinite(windChart.low) ? windChart : expandable(windChart, "Open the wind chart full size", () -> openWindZoom(start, end)),
+                new LinearLayout.LayoutParams(-1, dp(110)));
         body.addView(text(windSummary, 12, INK, false), gap(10));
 
         section(body, "Rain chance and cloud", "Next 5 days · % · dashed: cloud");
-        body.addView(new SeriesChart(times, rain, clouds, BLUE, start, end, 0, 100, 50, 3,
-                "Precipitation probability and cloud cover, next 5 days"), new LinearLayout.LayoutParams(-1, dp(96)));
+        SeriesChart rainChart = new SeriesChart(times, rain, clouds, BLUE, start, end, 0, 100, 50, 3,
+                "Precipitation probability and cloud cover, next 5 days");
+        body.addView(!Double.isFinite(rainChart.low) ? rainChart : expandable(rainChart, "Open the rain chance and cloud chart full size", () -> openRainZoom(start, end)),
+                new LinearLayout.LayoutParams(-1, dp(96)));
         body.addView(gapView(10));
 
         GeomagneticForecast kp = s.forecast.geomagnetic;
@@ -495,8 +499,10 @@ public final class DesignScreens {
             section(body, "Geomagnetic activity", "NOAA Kp index · 3-day forecast");
             SeriesChart chart = new SeriesChart(kpTimes, kpValues, null, PURPLE, start, end, 0, 9, 3, 3,
                     "Geomagnetic Kp index. " + kpSummary);
+            View shown = !Double.isFinite(chart.low) ? chart : expandable(chart, "Open the geomagnetic chart full size", () -> openGeomagneticZoom(start, end));
+            // Tapping the chart itself keeps explaining it; only the button opens it full size.
             chart.setOnClickListener(v -> showGeomagnetic());
-            body.addView(chart, new LinearLayout.LayoutParams(-1, dp(96)));
+            body.addView(shown, new LinearLayout.LayoutParams(-1, dp(96)));
             body.addView(text(kpSummary, 12, INK, false), gap(10));
         }
         addSeaLevelChart(body);
@@ -2248,7 +2254,9 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         body.addView(text(chart.summary, 12, chart.samples.isEmpty() ? MUTED : INK, false), gap(10));
     }
 
-    /** A chart with a full-size button in its top-right corner; tapping the chart opens it too. */
+    /**
+     *  A chart with a full-size button in its top-right corner; tapping the chart opens it too, unless the caller
+     *  gives the chart its own action afterwards. */
     private View expandable(View chart, String label, Runnable open) {
         FrameLayout frame = new FrameLayout(a);
         frame.addView(chart, new FrameLayout.LayoutParams(-1, -1));
@@ -2279,8 +2287,8 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             values[i] = s.imperial ? c * 9 / 5 + 32 : c;
         }
         String unit = s.imperial ? "°F" : "°C";
-        openZoomChart("Air temperature", unit, times, values, AMBER, start, end, s.imperial ? 7 : 4,
-                v -> String.format(Locale.US, "%.1f %s", v, unit));
+        openZoomChart(zoomSeries("Air temperature", unit, times, values, AMBER, s.imperial ? 7 : 4,
+                v -> String.format(Locale.US, "%.1f %s", v, unit)), start, end);
     }
 
     private void openPressureZoom(long start, long end) {
@@ -2294,16 +2302,137 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             values[i] = unit.fromHpa(hours.get(i).pressureHpa);
         }
         double perHpa = unit.fromHpa(1);
-        openZoomChart("Pressure", "sea level · " + unit.symbol, times, values, AMBER, start, end, unit.fromHpa(4),
-                v -> unit.format(v / perHpa));
+        openZoomChart(zoomSeries("Pressure", "sea level · " + unit.symbol, times, values, AMBER, unit.fromHpa(4),
+                v -> unit.format(v / perHpa)), start, end);
+    }
+
+    private void openWindZoom(long start, long end) {
+        if (s.forecast == null) return;
+        WindUnit unit = windUnit();
+        int n = s.forecast.hours.size();
+        long[] times = new long[n];
+        double[] winds = new double[n], gusts = new double[n];
+        boolean anyGust = false;
+        for (int i = 0; i < n; i++) {
+            ForecastHour hour = s.forecast.hours.get(i);
+            times[i] = hour.timeMillis;
+            winds[i] = Double.isFinite(hour.windSpeedKmh) && hour.windSpeedKmh >= 0 ? unit.fromKmh(hour.windSpeedKmh) : Double.NaN;
+            gusts[i] = Double.isFinite(hour.windGustKmh) && hour.windGustKmh >= 0 ? unit.fromKmh(hour.windGustKmh) : Double.NaN;
+            anyGust |= Double.isFinite(gusts[i]);
+        }
+        double perKmh = unit.fromKmh(1);
+        ZoomChartView.Series series = zoomSeries("Wind", unit.symbol + (anyGust ? " · dashed: gusts" : ""), times, winds,
+                Color.rgb(24, 225, 196), unit.fromKmh(10), v -> unit.format(v / perKmh));
+        series.floor = 0;
+        if (anyGust) {
+            series.extra = gusts;
+            series.extraName = "gusts";
+        }
+        openZoomChart(series, start, end);
+    }
+
+    private void openRainZoom(long start, long end) {
+        if (s.forecast == null) return;
+        int n = s.forecast.hours.size();
+        long[] times = new long[n];
+        double[] rain = new double[n], clouds = new double[n];
+        for (int i = 0; i < n; i++) {
+            ForecastHour hour = s.forecast.hours.get(i);
+            times[i] = hour.timeMillis;
+            rain[i] = hour.precipitationProbabilityPercent < 0 ? Double.NaN : hour.precipitationProbabilityPercent;
+            clouds[i] = hour.cloudCoverPercent < 0 ? Double.NaN : hour.cloudCoverPercent;
+        }
+        ZoomChartView.Series series = zoomSeries("Rain chance and cloud", "% · dashed: cloud", times, rain, BLUE, 20,
+                v -> Math.round(v) + "%");
+        series.floor = 0;
+        series.ceiling = 100;
+        series.extra = clouds;
+        series.extraName = "cloud";
+        series.valueName = "rain";
+        openZoomChart(series, start, end);
+    }
+
+    private void openGeomagneticZoom(long start, long end) {
+        GeomagneticForecast kp = s.forecast == null ? null : s.forecast.geomagnetic;
+        if (kp == null || kp.blocks.isEmpty()) return;
+        int n = kp.blocks.size();
+        long[] times = new long[n];
+        double[] values = new double[n];
+        for (int i = 0; i < n; i++) {
+            times[i] = kp.blocks.get(i).startMillis;
+            values[i] = kp.blocks.get(i).kp;
+        }
+        ZoomChartView.Series series = zoomSeries("Geomagnetic activity", "Kp index, 0 to 9 · 3-hour values", times, values,
+                PURPLE, 3, v -> String.format(Locale.US, "Kp %.1f", v));
+        series.floor = 0;
+        series.ceiling = 9;
+        series.blockMillis = 3 * 3_600_000L;
+        series.minSpan = 24 * 3_600_000L;
+        series.footer = "NOAA · values after now are a forecast.";
+        openZoomChart(series, start, end);
+    }
+
+    private void openSeaLevelZoom(long start, long end) {
+        MarineForecast marine = s.forecast == null ? null : s.forecast.marine;
+        if (marine == null) return;
+        List<MarineForecast.Hour> hours = new ArrayList<>();
+        for (MarineForecast.Hour hour : marine.hours) if (Double.isFinite(hour.seaLevelM)) hours.add(hour);
+        long[] times = new long[hours.size()];
+        double[] values = new double[times.length];
+        double perMetre = s.imperial ? 3.28084 : 1;
+        for (int i = 0; i < times.length; i++) {
+            times[i] = hours.get(i).timeMillis;
+            values[i] = hours.get(i).seaLevelM * perMetre;
+        }
+        // At least 0.2 m, as on the small chart, so a near-flat Baltic curve does not look like tides.
+        ZoomChartView.Series series = zoomSeries("Sea level", "modelled · " + (s.imperial ? "ft" : "m"), times, values, BLUE,
+                0.2 * perMetre, v -> seaLevel(v / perMetre));
+        series.footer = "Not for navigation · check the official tide table";
+        openZoomChart(series, start, end);
+    }
+
+    /** Daily values: whole days in UTC, as the river model gives them. */
+    private void openRiverZoom(RiverForecast river) {
+        int n = river.days.size();
+        if (n == 0) return;
+        long day = 86_400_000L;
+        long[] times = new long[n];
+        double[] values = new double[n];
+        for (int i = 0; i < n; i++) {
+            times[i] = river.days.get(i).date.toEpochDay() * day;
+            values[i] = river.days.get(i).discharge;
+        }
+        ZoomChartView.Series series = zoomSeries("River flow", String.format(Locale.US,
+                "Largest river %.0f km away · m³/s · dashed: forecast", river.distanceKm), times, values, BLUE, 1,
+                DesignScreens::discharge);
+        series.zone = java.time.ZoneOffset.UTC;
+        series.floor = 0;
+        series.daily = true;
+        series.maxGap = 3 * day;
+        series.minSpan = 5 * day;
+        series.footer = "GloFAS river model via Open-Meteo · not for lakes or small streams.";
+        openZoomChart(series, times[0], times[n - 1]);
+    }
+
+    private ZoomChartView.Series zoomSeries(String title, String unit, long[] times, double[] values, int color,
+                                            double minRange, java.util.function.DoubleFunction<String> valueText) {
+        ZoomChartView.Series series = new ZoomChartView.Series();
+        series.title = title;
+        series.unit = unit;
+        series.times = times;
+        series.values = values;
+        series.color = color;
+        series.minRange = minRange;
+        series.valueText = valueText;
+        series.zone = weatherZone().toZoneId();
+        return series;
     }
 
     /**
      * Full-screen chart: pinch to zoom in time, drag to move, tap for a value. The line under the title
      * says which hours are on screen and the lowest and highest value among them.
      */
-    private void openZoomChart(String title, String unit, long[] times, double[] values, int color, long start, long end,
-                               double minRange, java.util.function.DoubleFunction<String> valueText) {
+    private void openZoomChart(ZoomChartView.Series series, long start, long end) {
         android.app.Dialog dialog = new android.app.Dialog(a, android.R.style.Theme_Black_NoTitleBar);
         LinearLayout root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -2312,26 +2441,28 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         heading.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout titles = new LinearLayout(a);
         titles.setOrientation(LinearLayout.VERTICAL);
-        titles.addView(text(title, 17, INK, true));
-        titles.addView(text(unit, 11, MUTED, false));
+        titles.addView(text(series.title, 17, INK, true));
+        titles.addView(text(series.unit, 11, MUTED, false));
         heading.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
         heading.addView(iconButton(R.drawable.ic_nav_close, "Close chart", dialog::dismiss));
         root.addView(heading, gap(6));
         TextView window = text("", 12, INK, false), hint = text("", 12, MUTED, false);
+        // Two lines kept free where the text can need them, so the chart does not jump while zooming.
+        if (series.extra != null) window.setLines(2);
+        hint.setLines(1);
+        hint.setEllipsize(android.text.TextUtils.TruncateAt.END);
         root.addView(window, gap(2));
         root.addView(hint, gap(6));
-        ZoomChartView chart = new ZoomChartView(a, regular, times, values, color, weatherZone().toZoneId(), start, end,
-                minRange, valueText);
+        ZoomChartView chart = new ZoomChartView(a, regular, series, start, end);
         ZoomChartView.Listener update = c -> {
-            long hour = 3_600_000L;
-            String from = weatherTime(Math.round(c.viewStart() / (double) hour) * hour, "EEE d HH:mm"),
-                    to = weatherTime(Math.round(c.viewEnd() / (double) hour) * hour, "EEE d HH:mm");
-            double[] range = c.range();
-            String shown = from + " – " + to + (range == null ? "" : " · from " + valueText.apply(range[0])
-                    + " to " + valueText.apply(range[1]));
+            double[] range = c.range(), extra = c.extraRange();
+            String shown = zoomTime(series, c.viewStart()) + " – " + zoomTime(series, c.viewEnd())
+                    + (range == null ? "" : " · " + (series.valueName.isEmpty() ? "" : series.valueName + " ") + "from " + series.valueText.apply(range[0]) + " to " + series.valueText.apply(range[1]))
+                    + (extra == null ? "" : " · " + series.extraName + " from " + series.valueText.apply(extra[0]) + " to "
+                    + series.valueText.apply(extra[1]));
             window.setText(shown);
             String picked = c.picked();
-            hint.setText(picked != null ? picked : "Pinch to zoom · drag to move · tap for a value · double-tap to reset");
+            hint.setText(picked != null ? picked : "Pinch to zoom · drag to move · tap for a value");
             hint.setTextColor(picked != null ? INK : MUTED);
         };
         chart.setListener(update);
@@ -2344,7 +2475,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         LinearLayout.LayoutParams buttonPlace = gap(4);
         buttonPlace.topMargin = dp(8);
         root.addView(buttons, buttonPlace);
-        root.addView(text("Open-Meteo weather model · the forecast, not measurements.", 11, MUTED, false));
+        root.addView(text(series.footer, 11, MUTED, false));
         int pad = dp(12);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             view.setPadding(pad + insets.getSystemWindowInsetLeft(), pad + insets.getSystemWindowInsetTop(),
@@ -2361,14 +2492,26 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         root.requestApplyInsets();
     }
 
+    /** An edge of the window rounded to the hour, or to the day for daily values. */
+    private static String zoomTime(ZoomChartView.Series series, long time) {
+        long unit = series.daily ? 86_400_000L : 3_600_000L;
+        return java.time.Instant.ofEpochMilli(Math.round(time / (double) unit) * unit).atZone(series.zone)
+                .format(java.time.format.DateTimeFormatter.ofPattern(series.daily ? "d MMM" : "EEE d HH:mm", Locale.US));
+    }
+
     /** Discharge of the largest nearby river: the last 30 days and the next week; nothing without one. */
     private void addRiverChart(LinearLayout body) {
         RiverForecast river = s.forecast == null ? null : s.forecast.river;
         if (river == null) return;
         section(body, "River flow", String.format(Locale.US, "Largest river %.0f km away · m³/s", river.distanceKm));
         RiverChart chart = new RiverChart(river);
+        View shown = expandable(chart, "Open the river flow chart full size", () -> openRiverZoom(river));
+        // The forecast ends in the top corner and the scale starts at 0, so the free place is below the line.
+        FrameLayout.LayoutParams place = (FrameLayout.LayoutParams) ((FrameLayout) shown).getChildAt(1).getLayoutParams();
+        place.gravity = Gravity.BOTTOM | Gravity.END;
+        place.bottomMargin = dp(23);
         chart.setOnClickListener(v -> showRiver());
-        body.addView(chart, new LinearLayout.LayoutParams(-1, dp(96)));
+        body.addView(shown, new LinearLayout.LayoutParams(-1, dp(96)));
         TextView summary = text(riverSummary(river), 12, INK, false);
         summary.setOnClickListener(v -> showRiver());
         body.addView(summary, gap(2));
@@ -2498,8 +2641,9 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         if (s.forecast == null || s.forecast.marine == null || !s.forecast.marine.hasSeaLevel()) return;
         SeaLevelChart chart = new SeaLevelChart(s.forecast.marine);
         section(body, "Sea level", "Today and tomorrow · modelled · " + (s.imperial ? "ft" : "m"));
+        View shown = chart.samples.isEmpty() ? chart : expandable(chart, "Open the sea level chart full size", () -> openSeaLevelZoom(chart.start, chart.end));
         chart.setOnClickListener(v -> showSea());
-        body.addView(chart, new LinearLayout.LayoutParams(-1, dp(96)));
+        body.addView(shown, new LinearLayout.LayoutParams(-1, dp(96)));
         String tides = nextTides();
         body.addView(text(tides.isEmpty() ? "No clear high or low water in the next 24 h." : tides, 12, INK, false), gap(2));
         body.addView(text("Not for navigation · check the official tide table", 11, MUTED, false), gap(10));

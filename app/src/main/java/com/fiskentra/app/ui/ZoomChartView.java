@@ -25,7 +25,7 @@ import java.util.Locale;
 import java.util.function.DoubleFunction;
 
 /**
- * A full-size line chart of an hourly series. Pinch to show more or fewer hours, drag to move in time,
+ * A full-size line chart of a forecast series: hourly, daily or in blocks of hours. Pinch to show more or fewer hours, drag to move in time,
  * tap for the value at a point, double-tap to go back to the first view. The time labels and the value
  * axis follow the window on screen, like a trading chart. Built in code only, so it has no XML constructor.
  */
@@ -33,9 +33,34 @@ import java.util.function.DoubleFunction;
 final class ZoomChartView extends View {
     interface Listener { void changed(ZoomChartView chart); }
 
-    private static final long MAX_GAP = 3 * ChartViewport.HOUR;
+    /** What to draw. Only times, values, color, minRange, valueText and zone are required. */
+    static final class Series {
+        String title = "", unit = "", footer = "Open-Meteo weather model · the forecast, not measurements.";
+        long[] times;
+        double[] values;
+        /** A second, dashed line in the same unit, with its name for the text above the chart. */
+        double[] extra;
+        String extraName = "";
+        /** Name before the main value, only where the title does not make it clear. */
+        String valueName = "";
+        int color;
+        ZoneId zone;
+        /** The value axis is never narrower than this, and stays between floor and ceiling. */
+        double minRange, floor = Double.NaN, ceiling = Double.NaN;
+        DoubleFunction<String> valueText;
+        /** Above 0: each value holds for this long from its time and is drawn as a flat step. */
+        long blockMillis;
+        /** One value per day: dates without hours, and the forecast part dashed. */
+        boolean daily;
+        /** Longest pause between points that the line still crosses, and the closest zoom. */
+        long maxGap = 3 * ChartViewport.HOUR, minSpan = ChartViewport.MIN_SPAN;
+    }
+
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path line = new Path(), fill = new Path();
+    private final Path line = new Path(), fill = new Path(), second = new Path();
+    private final Series series;
+    /** The marker for the present: this moment, or the start of today for daily values. */
+    private final long now;
     private final DashPathEffect dash;
     private final RectF box = new RectF();
     private final long[] times;
@@ -43,7 +68,6 @@ final class ZoomChartView extends View {
     private final int color;
     private final Typeface typeface;
     private final ZoneId zone;
-    private final double minRange;
     private final DoubleFunction<String> valueText;
     private final long homeStart, homeEnd;
     private final ChartViewport view;
@@ -51,24 +75,28 @@ final class ZoomChartView extends View {
     private final GestureDetector gestures;
     private final DateTimeFormatter hour = DateTimeFormatter.ofPattern("HH:mm", Locale.US),
             day = DateTimeFormatter.ofPattern("EEE d", Locale.US),
-            full = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", Locale.US);
+            month = DateTimeFormatter.ofPattern("d MMM", Locale.US),
+            date = DateTimeFormatter.ofPattern("EEE d MMM", Locale.US);
     private Listener listener;
     /** Index of the point under the crosshair, or -1. */
     private int picked = -1;
     private double[] axis;
 
-    ZoomChartView(Context context, Typeface typeface, long[] times, double[] values, int color, ZoneId zone,
-                  long homeStart, long homeEnd, double minRange, DoubleFunction<String> valueText) {
+    ZoomChartView(Context context, Typeface typeface, Series series, long homeStart, long homeEnd) {
         super(context);
         this.typeface = typeface;
-        this.times = times;
-        this.values = values;
-        this.color = color;
-        this.zone = zone;
-        this.minRange = minRange;
-        this.valueText = valueText;
-        long first = times.length == 0 ? homeStart : times[0], last = times.length == 0 ? homeEnd : times[times.length - 1];
-        view = new ChartViewport(Math.min(first, homeStart), Math.max(last, homeEnd), homeStart, homeEnd);
+        this.series = series;
+        times = series.times;
+        values = series.values;
+        color = series.color;
+        zone = series.zone;
+        valueText = series.valueText;
+        long current = System.currentTimeMillis();
+        now = series.daily ? Instant.ofEpochMilli(current).atZone(zone).truncatedTo(ChronoUnit.DAYS).toInstant().toEpochMilli()
+                : current;
+        long first = times.length == 0 ? homeStart : times[0];
+        long last = times.length == 0 ? homeEnd : times[times.length - 1] + series.blockMillis;
+        view = new ChartViewport(Math.min(first, homeStart), Math.max(last, homeEnd), homeStart, homeEnd, series.minSpan);
         this.homeStart = view.start();
         this.homeEnd = view.end();
         dash = new DashPathEffect(new float[]{dp(4), dp(3)}, 0);
@@ -95,8 +123,9 @@ final class ZoomChartView extends View {
             @Override public boolean onSingleTapConfirmed(MotionEvent e) {
                 performClick();
                 long time = timeAt(e.getX());
-                int index = ChartViewport.nearest(times, values, time);
-                picked = index >= 0 && times[index] >= view.start() && times[index] <= view.end() ? index : -1;
+                picked = series.blockMillis > 0 ? ChartViewport.block(times, series.blockMillis, time)
+                        : ChartViewport.nearest(times, values, time);
+                if (!onScreen(picked)) picked = -1;
                 changed();
                 return true;
             }
@@ -113,21 +142,42 @@ final class ZoomChartView extends View {
 
     long viewStart() { return view.start(); }
     long viewEnd() { return view.end(); }
+
     /** Lowest and highest value in the window, or null. */
-    double[] range() {
+    double[] range() { return range(values); }
+
+    /** The same for the second line, or null without one. */
+    double[] extraRange() { return series.extra == null ? null : range(series.extra); }
+
+    private double[] range(double[] of) {
         double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < times.length; i++) {
-            if (times[i] < view.start() || times[i] > view.end() || !Double.isFinite(values[i])) continue;
-            min = Math.min(min, values[i]);
-            max = Math.max(max, values[i]);
+            if (!onScreen(i) || !Double.isFinite(of[i])) continue;
+            min = Math.min(min, of[i]);
+            max = Math.max(max, of[i]);
         }
         return Double.isFinite(min) ? new double[]{min, max} : null;
+    }
+
+    /** Whether a point, or some of its block, is in the window. */
+    private boolean onScreen(int index) {
+        if (index < 0) return false;
+        return times[index] <= view.end() && (series.blockMillis > 0 ? times[index] + series.blockMillis > view.start()
+                : times[index] >= view.start());
     }
 
     /** Crosshair text such as "Tue 22 Dec, 14:00 · 3.4 °C", or null when nothing is picked. */
     String picked() {
         if (picked < 0) return null;
-        return Instant.ofEpochMilli(times[picked]).atZone(zone).format(full) + " · " + valueText.apply(values[picked]);
+        ZonedDateTime at = Instant.ofEpochMilli(times[picked]).atZone(zone);
+        String text = at.format(date);
+        if (!series.daily) text += ", " + at.format(hour);
+        if (series.blockMillis > 0)
+            text += "–" + Instant.ofEpochMilli(times[picked] + series.blockMillis).atZone(zone).format(hour);
+        text += " · " + (series.valueName.isEmpty() ? "" : series.valueName + " ") + valueText.apply(values[picked]);
+        if (series.extra != null && Double.isFinite(series.extra[picked]))
+            text += " · " + series.extraName + " " + valueText.apply(series.extra[picked]);
+        return text;
     }
 
     void zoomBy(double factor) {
@@ -142,7 +192,7 @@ final class ZoomChartView extends View {
     }
 
     private void changed() {
-        if (picked >= 0 && (times[picked] < view.start() || times[picked] > view.end())) picked = -1;
+        if (!onScreen(picked)) picked = -1;
         invalidate();
         if (listener != null) listener.changed(this);
     }
@@ -194,11 +244,12 @@ final class ZoomChartView extends View {
         paint.setStrokeWidth(dp(0.5f));
         int lineColor = DesignScreens.LINE, muted = DesignScreens.MUTED, ink = DesignScreens.INK;
 
-        axis = ChartViewport.valueAxis(times, values, view.start(), view.end(), minRange, 5);
+        axis = ChartViewport.valueAxis(times, values, series.extra, view.start(), view.end(), series.minRange, 5,
+                series.floor, series.ceiling);
         if (axis != null) {
             int decimals = (int) Math.max(0, Math.ceil(-Math.log10(axis[2]) - 1e-9));
             paint.setTextAlign(Paint.Align.LEFT);
-            for (double value = axis[0]; value <= axis[1] + axis[2] / 2; value += axis[2]) {
+            for (double value = axis[0]; value <= axis[1] + axis[2] * 1e-6; value += axis[2]) {
                 float y = y(value);
                 paint.setColor(lineColor);
                 canvas.drawLine(left, y, right, y, paint);
@@ -212,7 +263,11 @@ final class ZoomChartView extends View {
         long step = ChartViewport.timeStep(span, Math.max(2, (int) ((right - left) / dp(58))));
         paint.setTextAlign(Paint.Align.CENTER);
         ZonedDateTime cursor = Instant.ofEpochMilli(view.start()).atZone(zone).truncatedTo(ChronoUnit.DAYS);
+        if (series.daily) step = Math.max(step, 24 * ChartViewport.HOUR);
         int stepHours = (int) (step / ChartViewport.HOUR);
+        // Several days between labels: count from a fixed day so the labels do not jump while dragging.
+        if (stepHours > 24) cursor = cursor.minusDays(Math.floorMod(cursor.toLocalDate().toEpochDay(), (long) stepHours / 24));
+        DateTimeFormatter dayLabel = stepHours > 48 ? month : day;
         float firstMidnight = Float.NaN;
         while (cursor.toInstant().toEpochMilli() <= view.end()) {
             long time = cursor.toInstant().toEpochMilli();
@@ -226,7 +281,7 @@ final class ZoomChartView extends View {
                 if (midnight) {
                     if (!Float.isFinite(firstMidnight)) firstMidnight = x;
                     paint.setColor(ink);
-                    canvas.drawText(cursor.format(day), label(cursor.format(day), x), bottom + dp(31), paint);
+                    canvas.drawText(cursor.format(dayLabel), label(cursor.format(dayLabel), x), bottom + dp(31), paint);
                 }
             }
             ZonedDateTime next = stepHours >= 24 ? cursor.plusDays(stepHours / 24) : cursor.plusHours(stepHours);
@@ -238,7 +293,7 @@ final class ZoomChartView extends View {
         {
             // With no midnight on screen still say which day it is.
             ZonedDateTime first = Instant.ofEpochMilli(view.start()).atZone(zone);
-            String name = first.format(day);
+            String name = first.format(dayLabel);
             // Only where it does not run into the label of the next midnight.
             boolean room = !Float.isFinite(firstMidnight) || left + paint.measureText(name) * 1.5f + dp(8) < firstMidnight;
             if ((first.getHour() != 0 || first.getMinute() != 0) && room) {
@@ -257,36 +312,37 @@ final class ZoomChartView extends View {
 
         canvas.save();
         canvas.clipRect(left, top - dp(4), right, bottom);
-        line.reset();
-        fill.reset();
-        long previous = Long.MIN_VALUE;
-        float runStart = Float.NaN, lastX = Float.NaN;
-        for (int i = 0; i < times.length; i++) {
-            if (!Double.isFinite(values[i])) continue;
-            boolean near = times[i] >= view.start() - MAX_GAP && times[i] <= view.end() + MAX_GAP;
-            if (!near) { previous = Long.MIN_VALUE; continue; }
-            float x = x(times[i]), y = y(values[i]);
-            if (previous == Long.MIN_VALUE || times[i] - previous > MAX_GAP) {
-                if (Float.isFinite(runStart)) { fill.lineTo(lastX, bottom); fill.lineTo(runStart, bottom); fill.close(); }
-                line.moveTo(x, y);
-                fill.moveTo(x, y);
-                runStart = x;
-            } else {
-                line.lineTo(x, y);
-                fill.lineTo(x, y);
-            }
-            lastX = x;
-            previous = times[i];
-        }
-        if (Float.isFinite(runStart)) { fill.lineTo(lastX, bottom); fill.lineTo(runStart, bottom); fill.close(); }
+        trace(values, line, fill, bottom);
         paint.setColor(Color.argb(46, Color.red(color), Color.green(color), Color.blue(color)));
         canvas.drawPath(fill, paint);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(dp(1.8f));
         paint.setColor(color);
-        canvas.drawPath(line, paint);
+        if (series.daily && now < view.end()) {
+            // Solid up to today, dashed after it.
+            float today = Math.max(left, x(now));
+            canvas.save();
+            canvas.clipRect(left, top - dp(4), today, bottom);
+            canvas.drawPath(line, paint);
+            canvas.restore();
+            canvas.save();
+            canvas.clipRect(today, top - dp(4), right, bottom);
+            paint.setPathEffect(dash);
+            canvas.drawPath(line, paint);
+            paint.setPathEffect(null);
+            canvas.restore();
+        } else {
+            canvas.drawPath(line, paint);
+        }
+        if (series.extra != null) {
+            trace(series.extra, second, null, bottom);
+            paint.setStrokeWidth(dp(1.5f));
+            paint.setColor(muted);
+            paint.setPathEffect(dash);
+            canvas.drawPath(second, paint);
+            paint.setPathEffect(null);
+        }
 
-        long now = System.currentTimeMillis();
         if (now >= view.start() && now <= view.end()) {
             float x = x(now);
             paint.setStrokeWidth(dp(1));
@@ -296,12 +352,15 @@ final class ZoomChartView extends View {
             paint.setPathEffect(null);
             paint.setStyle(Paint.Style.FILL);
             paint.setTextAlign(Paint.Align.LEFT);
-            canvas.drawText("now", x + dp(4), top + dp(10), paint);
+            canvas.drawText(series.daily ? "today" : "now", x + dp(4), top + dp(10), paint);
         }
         canvas.restore();
 
         if (picked >= 0) {
-            float x = x(times[picked]), y = y(values[picked]);
+            // A block is marked in its middle, or in the middle of the part on screen.
+            float x = series.blockMillis == 0 ? x(times[picked])
+                    : (Math.max(left, x(times[picked])) + Math.min(right, x(times[picked] + series.blockMillis))) / 2;
+            float y = y(values[picked]);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(dp(1));
             paint.setColor(muted);
@@ -323,6 +382,44 @@ final class ZoomChartView extends View {
             paint.setColor(DesignScreens.BG);
             canvas.drawText(label, box.left + dp(4), y + dp(4), paint);
         }
+    }
+
+    /** Builds the line, and the area under it when {@code area} is given, for the part near the window. */
+    private void trace(double[] of, Path path, Path area, float bottom) {
+        path.reset();
+        if (area != null) area.reset();
+        long block = series.blockMillis, gap = block > 0 ? 0 : series.maxGap, margin = Math.max(block, series.maxGap);
+        long previous = Long.MIN_VALUE;
+        float runStart = Float.NaN, lastX = Float.NaN;
+        for (int i = 0; i < times.length; i++) {
+            if (!Double.isFinite(of[i])) continue;
+            if (times[i] < view.start() - margin || times[i] > view.end() + margin) continue;
+            float x = x(times[i]), y = y(of[i]);
+            if (previous == Long.MIN_VALUE || times[i] - previous > gap) {
+                close(area, runStart, lastX, bottom);
+                path.moveTo(x, y);
+                if (area != null) area.moveTo(x, y);
+                runStart = x;
+            } else {
+                path.lineTo(x, y);
+                if (area != null) area.lineTo(x, y);
+            }
+            if (block > 0) {
+                x = x(times[i] + block);
+                path.lineTo(x, y);
+                if (area != null) area.lineTo(x, y);
+            }
+            lastX = x;
+            previous = times[i] + block;
+        }
+        close(area, runStart, lastX, bottom);
+    }
+
+    private static void close(Path area, float from, float to, float bottom) {
+        if (area == null || !Float.isFinite(from)) return;
+        area.lineTo(to, bottom);
+        area.lineTo(from, bottom);
+        area.close();
     }
 
     private float dp(float value) {
