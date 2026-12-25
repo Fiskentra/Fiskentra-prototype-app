@@ -235,8 +235,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         LayoutParams guidanceLp=new LayoutParams(-1,-2);guidanceLp.topMargin=dp(4);information.addView(guidance,guidanceLp);
 
         lower=new LinearLayout(activity);lower.setOrientation(HORIZONTAL);lower.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);lower.setPadding(dp(14),0,dp(14),dp(12));
-        if(getResources().getConfiguration().screenWidthDp>=360)lower.addView(new View(activity),new LayoutParams(dp(48),1));
-        lower.addView(hud.routePanel,new LayoutParams(0,-2,1));
         ImageButton add=floatingButton(R.drawable.ic_plus,"Add point",this::addMenu,true);
         LayoutParams addLp=new LayoutParams(dp(56),dp(56));addLp.setMarginStart(dp(12));lower.addView(add,addLp);
         stage.addView(lower,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
@@ -360,7 +358,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         boolean active = tracks.isActive(), paused = tracks.isPaused(), trackMode = "Track".equals(mode), navMode = "Navigation".equals(mode);
         boolean returning=backtrack!=null&&backtrack.active();
         card.setVisibility(VISIBLE);
-        hud.routePanel.setVisibility(destination == null ? GONE : VISIBLE);
         lower.setVisibility(sheet==null&&!returning?VISIBLE:GONE);backtrackDock.setVisibility(sheet==null&&returning?VISIBLE:GONE);tools.setVisibility(sheet==null?VISIBLE:GONE);
         String distance = MapUi.distance(trackDistance,imperial);
         setTextIfChanged(tripInfo,active?(paused?"Track paused - ":"Track - ")+distance:"");tripInfo.setVisibility(active?VISIBLE:GONE);
@@ -626,13 +623,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         }
         boolean ready=guidanceReady();
         updateNavigationState(ready);
-        hud.profile(destination!=null);
         hud.status(navigation.getText().toString());
-        if(destination!=null&&ready){
-            double meters=FieldNavigation.distance(location.getLatitude(),location.getLongitude(),destination.latitude,destination.longitude);
-            double bearing=FieldNavigation.bearing(location.getLatitude(),location.getLongitude(),destination.latitude,destination.longitude);
-            hud.summary(nearDestination?"Destination reached":BoatArrivalPolicy.distanceLabel(meters,imperial)+" - "+Math.round((bearing+360)%360)+"\u00b0",destination.title);
-        }else hud.summary(destination==null?"":guidanceWaitMessage(),destination==null?"":destination.title);
         updateMapInsets();
     }
     private void updateNavigationState(boolean ready) {
