@@ -22,25 +22,16 @@ final class BoatNavigationHud {
         void stop();
     }
 
-    final LinearLayout turnPanel, routePanel;
+    final LinearLayout turnPanel;
     private final Context context;
-    private final TextView routeSummary, statusTitle, statusDetail;
-    private boolean hasDestination, compact;
-    private String mainSummary = "", secondarySummary = "", secondaryStatus = "";
+    private final TextView statusTitle, statusDetail;
+    private boolean compact;
+    private String secondaryStatus = "";
     private static final int NAVY = 0xff001e2e, INK = 0xffeff4ff,
             MUTED = 0xffb7c9e6, BLUE = 0xff00a7ff, LINE = 0xff53778f;
 
     BoatNavigationHud(Context context, Actions actions) {
         this.context = context;
-
-        routePanel = capsule();
-        routePanel.addView(icon(R.drawable.ic_waves, BLUE), iconSpace(20, 8));
-        routeSummary = text(14, true, INK);
-        routeSummary.setMaxLines(2);
-        routePanel.addView(routeSummary, new LinearLayout.LayoutParams(0, -2, 1));
-        routePanel.addView(icon(R.drawable.ic_chevron_right, MUTED), iconSpace(16, 0));
-        // Shown only during active guidance; destinations are chosen from Search places.
-        routePanel.setOnClickListener(v -> actions.options());
 
         turnPanel = capsule();
         turnPanel.addView(icon(R.drawable.ic_navigation, BLUE), iconSpace(18, 8));
@@ -56,13 +47,7 @@ final class BoatNavigationHud {
         turnPanel.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
         turnPanel.setOnClickListener(v -> actions.options());
 
-        profile(false);
         status("Boat guidance");
-    }
-
-    void profile(boolean hasDestination) {
-        this.hasDestination = hasDestination;
-        renderSummary();
     }
 
     void status(String message) {
@@ -78,27 +63,6 @@ final class BoatNavigationHud {
     void compact(boolean value) {
         compact = value;
         statusDetail.setVisibility(value || secondaryStatus.isEmpty() ? View.GONE : View.VISIBLE);
-    }
-
-    void summary(String main, String secondary) {
-        mainSummary = main == null ? "" : main.trim().replace('\n', ' ');
-        secondarySummary = secondary == null ? "" : secondary.trim().replace('\n', ' ');
-        renderSummary();
-    }
-
-    private void renderSummary() {
-        String label = !hasDestination ? ""
-                : hasReadableValue(mainSummary) ? mainSummary : "Waiting for GPS";
-        setText(routeSummary, label);
-        routePanel.setContentDescription(!hasDestination ? "Boat guidance"
-                : "Boat guidance, " + label + (secondarySummary.isEmpty() ? "" : ". " + secondarySummary) + ". Open options");
-    }
-
-    private boolean hasReadableValue(String value) {
-        for (int i = 0; i < value.length(); i++) {
-            if (Character.isLetterOrDigit(value.charAt(i))) return true;
-        }
-        return false;
     }
 
     private LinearLayout capsule() {
@@ -121,7 +85,6 @@ final class BoatNavigationHud {
     private LinearLayout.LayoutParams iconSpace(int size, int after) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(size), dp(size));
         params.setMarginEnd(dp(after));
-        if (after == 0) params.setMarginStart(dp(7));
         return params;
     }
 
