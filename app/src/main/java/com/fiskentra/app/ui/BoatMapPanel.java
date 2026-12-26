@@ -101,6 +101,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private final Button primary, secondary;
     private final FrameLayout windHud;
     private final ImageView bluetoothIcon;
+    private final BatteryIcon batteryIcon;
     private String mode;
     private final BoatNavigationHud hud;
     private final SensorManager sensors;
@@ -179,6 +180,8 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         bluetoothIcon=new ImageView(activity);bluetoothIcon.setImageResource(R.drawable.ic_bluetooth);bluetoothIcon.setColorFilter(Palette.AMBER);
         signals.addView(bluetoothIcon,new LayoutParams(dp(16),dp(16)));
         status=text("Flic",12);status.setPadding(dp(4),0,dp(8),0);status.setSingleLine(true);signals.addView(status);
+        batteryIcon=new BatteryIcon(activity);batteryIcon.setVisibility(GONE);
+        LayoutParams batteryLp=new LayoutParams(dp(23),dp(12));batteryLp.setMarginEnd(dp(8));signals.addView(batteryIcon,batteryLp);
         View signalRule=rule();signals.addView(signalRule,new LayoutParams(dp(1),dp(16)));
         ImageView gpsIcon=new ImageView(activity);gpsIcon.setImageResource(R.drawable.ic_map_pin);gpsIcon.setColorFilter(MUTED);
         LayoutParams gpsIconLp=new LayoutParams(dp(16),dp(16));gpsIconLp.setMargins(dp(8),0,dp(4),0);signals.addView(gpsIcon,gpsIconLp);
@@ -318,9 +321,8 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     public void setFlicBattery(int percent) {
         if (percent == flicBattery) return;
         flicBattery = percent;
-        android.text.SpannableString value = new android.text.SpannableString(percent < 0 ? "Flic" : "Flic " + percent + "%");
-        if (percent >= 0) value.setSpan(new android.text.style.ForegroundColorSpan(percent <= 20 ? Palette.ALERT : MUTED), 4, value.length(), 0);
-        status.setText(value);
+        batteryIcon.setPercent(percent);
+        batteryIcon.setVisibility(percent < 0 ? GONE : VISIBLE);
     }
     public void update(Location current, String signalText) {
         if(disposed)return;lastPosition=current;
