@@ -13,6 +13,7 @@ import java.util.concurrent.CopyOnWriteArraySet;
 
 import com.fiskentra.app.model.FlicPressPolicy;
 
+import io.flic.flic2libandroid.BatteryLevel;
 import io.flic.flic2libandroid.Flic2Button;
 import io.flic.flic2libandroid.Flic2ButtonListener;
 import io.flic.flic2libandroid.Flic2Manager;
@@ -74,6 +75,23 @@ public final class FiskentraFlic2Manager {
 
     public int pairedButtonCount() {
         return manager.getButtons().size();
+    }
+
+    /**
+     * Battery in percent as the button last reported it, estimated from its voltage; -1 when unknown.
+     * Connected buttons go first; of several the weakest counts.
+     */
+    public int batteryPercent() {
+        int connected = -1, known = -1;
+        for (Flic2Button button : manager.getButtons()) {
+            BatteryLevel level = button.getLastKnownBatteryLevel();
+            if (level == null) continue;
+            int percent = Math.max(0, Math.min(100, level.getEstimatedPercentage()));
+            if (known < 0 || percent < known) known = percent;
+            if (button.getConnectionState() == Flic2Button.CONNECTION_STATE_CONNECTED_READY
+                    && (connected < 0 || percent < connected)) connected = percent;
+        }
+        return connected >= 0 ? connected : known;
     }
 
     public void attachAndConnectPairedButtons() {

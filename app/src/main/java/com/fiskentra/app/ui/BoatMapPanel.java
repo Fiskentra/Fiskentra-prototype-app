@@ -51,6 +51,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private final FrameLayout statusChip;
     private final TextView speed;
     private String speedValue="";
+    private int flicBattery=-1;
     private final EditText searchInput;
     private MapSheet sheet;
     private PointSheet pointSheet;
@@ -313,6 +314,14 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         });
     }
     public MapTilerMapView map() { return map; }
+    /** Percent, or -1 when the button has not reported its battery. */
+    public void setFlicBattery(int percent) {
+        if (percent == flicBattery) return;
+        flicBattery = percent;
+        android.text.SpannableString value = new android.text.SpannableString(percent < 0 ? "Flic" : "Flic " + percent + "%");
+        if (percent >= 0) value.setSpan(new android.text.style.ForegroundColorSpan(percent <= 20 ? Palette.ALERT : MUTED), 4, value.length(), 0);
+        status.setText(value);
+    }
     public void update(Location current, String signalText) {
         if(disposed)return;lastPosition=current;
         imperial=new UserPreferences(activity).usesImperialUnits();map.setRangeRing(prefs.getBoolean("range_ring",false),imperial);
@@ -331,8 +340,9 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         if (!fresh()) { map.north(); requestGps(); toast("Waiting for a fresh location"); } else map.locate();
     }
     private void requestGps(){android.location.LocationManager manager=activity.getSystemService(android.location.LocationManager.class);boolean enabled=manager!=null&&(manager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)||manager.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER));if(!enabled)activity.startActivity(new android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS));else actions.requestLocation();}
+    private String signalsWithBattery() { return flicBattery < 0 ? lastSignals : lastSignals + "\nFlic battery · about " + flicBattery + "%"; }
     private void signalDetails() {
-        new AlertDialog.Builder(activity).setTitle("Connections & map").setMessage(lastSignals + "\n" + map.getMapStatus())
+        new AlertDialog.Builder(activity).setTitle("Connections & map").setMessage(signalsWithBattery() + "\n" + map.getMapStatus())
                 .setPositiveButton("Done", null).setNeutralButton("Request GPS", (d,w) -> requestGps()).setNegativeButton(R.string.map_basemap_retry,(d,w)->map.retryBaseStyle()).show();
     }
     private void modeMenu() {
@@ -871,7 +881,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         String compactGps=state==LocationQualityPolicy.State.FRESH?(fix.hasAccuracy()?"\u00b1"+MapUi.distance(fix.getAccuracy(),imperial):"GPS"):state==LocationQualityPolicy.State.LOCATION_DISABLED?"GPS off":state==LocationQualityPolicy.State.PERMISSION_REQUIRED?"GPS!":"GPS...";
         setTextIfChanged(gps,compactGps);gps.setTextColor(state==LocationQualityPolicy.State.FRESH?MUTED:Palette.AMBER);
         updateSpeed(state==LocationQualityPolicy.State.FRESH?fix:null);
-        String signalDescription=lastSignals+". "+label+". "+activity.getString(R.string.map_boat_speed,speedValue);if(!android.text.TextUtils.equals(statusChip.getContentDescription(),signalDescription))statusChip.setContentDescription(signalDescription);
+        String signalDescription=signalsWithBattery()+". "+label+". "+activity.getString(R.string.map_boat_speed,speedValue);if(!android.text.TextUtils.equals(statusChip.getContentDescription(),signalDescription))statusChip.setContentDescription(signalDescription);
         String gpsNotice="";if(state!=LocationQualityPolicy.State.FRESH)gpsNotice=label;else if(!fine)gpsNotice=activity.getString(R.string.map_gps_approximate);else if(fix.hasAccuracy()&&fix.getAccuracy()>25)gpsNotice=activity.getString(R.string.map_gps_low,MapUi.distance(fix.getAccuracy(),imperial));
         String notice=map.getMapStatus();
         if(!gpsNotice.isEmpty())notice=notice.isEmpty()?gpsNotice:notice+"\n"+gpsNotice;
