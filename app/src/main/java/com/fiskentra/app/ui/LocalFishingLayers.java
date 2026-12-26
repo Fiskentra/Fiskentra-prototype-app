@@ -31,7 +31,7 @@ final class LocalFishingLayers implements AutoCloseable {
     static final int MAX_HISTORY_TRIPS = 12;
     private static final int MAX_POINTS_PER_TRIP = 8000;
     private static final int[] COLORS = {0xffffb74d, 0xffab8cff, 0xffef74b5, 0xff70bfff,
-            0xffd5e65a, 0xff77d7ab, 0xffff8b71, 0xffc5a5ff, 0xff73d5df, 0xffeec96f, 0xffc78eb0, 0xff9fbe72};
+            0xff35dfd1, 0xff77d7ab, 0xffff8b71, 0xffc5a5ff, 0xff73d5df, 0xffeec96f, 0xffc78eb0, 0xff9fbe72};
     private final GoogleMap map;
     private final float density;
     private final List<Polyline> historyLines = new ArrayList<>();
@@ -143,7 +143,7 @@ final class LocalFishingLayers implements AutoCloseable {
 
     private void addHistoryPart(List<LatLng> part, int color) {
         if (part.size() < 2) return;
-        Polyline casing = map.addPolyline(new PolylineOptions().addAll(part).color(0xdd001e2e).width(6 * density)
+        Polyline casing = map.addPolyline(new PolylineOptions().addAll(part).color(0xdd101210).width(6 * density)
                 .geodesic(true).startCap(new RoundCap()).endCap(new RoundCap()).zIndex(.9f));
         Polyline line = map.addPolyline(new PolylineOptions().addAll(part).color(color).width(3 * density)
                 .geodesic(true).startCap(new RoundCap()).endCap(new RoundCap()).zIndex(1.1f));

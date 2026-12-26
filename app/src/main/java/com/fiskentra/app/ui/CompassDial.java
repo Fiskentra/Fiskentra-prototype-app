@@ -10,7 +10,7 @@ import android.view.View;
  * An amber mark on the rim shows the direction of the destination.
  */
 final class CompassDial extends View {
-    private static final int NORTH = 0xffff574e, SOUTH = 0xff4da3ff, LETTERS = 0xffd5e2f5, TICKS = 0xff8ba6bd;
+    private static final int NORTH = Palette.NORTH, SOUTH = Palette.SOUTH, LETTERS = Palette.INK, TICKS = Palette.MUTED;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path shape = new Path();
     private double bearing, target = Double.NaN;
@@ -37,8 +37,8 @@ final class CompassDial extends View {
         float turn = (float) -bearing;
         c.save();
         c.translate(getWidth() / 2f, getHeight() / 2f);
-        paint.setStyle(Paint.Style.FILL); paint.setColor(0xff001e2e); c.drawCircle(0, 0, radius, paint);
-        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(radius * .03f); paint.setColor(0xff53778f);
+        paint.setStyle(Paint.Style.FILL); paint.setColor(Palette.PANEL); c.drawCircle(0, 0, radius, paint);
+        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(radius * .03f); paint.setColor(Palette.LINE);
         c.drawCircle(0, 0, radius - radius * .015f, paint);
 
         c.save();
@@ -53,7 +53,7 @@ final class CompassDial extends View {
         c.rotate(180);
         needle(c, radius, SOUTH, 0xff2b78cc);
         c.restore();
-        paint.setColor(0xff001e2e); c.drawCircle(0, 0, radius * .09f, paint);
+        paint.setColor(Palette.PANEL); c.drawCircle(0, 0, radius * .09f, paint);
         paint.setColor(LETTERS); c.drawCircle(0, 0, radius * .05f, paint);
 
         paint.setTextAlign(Paint.Align.CENTER);
@@ -68,7 +68,7 @@ final class CompassDial extends View {
             shape.rewind();
             shape.moveTo(0, -radius * .99f); shape.lineTo(-radius * .13f, -radius * .76f); shape.lineTo(radius * .13f, -radius * .76f); shape.close();
             paint.setColor(0xffffbc3e); c.drawPath(shape, paint);
-            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(radius * .03f); paint.setColor(0xff001e2e); c.drawPath(shape, paint);
+            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(radius * .03f); paint.setColor(Palette.PANEL); c.drawPath(shape, paint);
         }
         c.restore();
     }

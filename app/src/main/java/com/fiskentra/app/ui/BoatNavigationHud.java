@@ -27,14 +27,14 @@ final class BoatNavigationHud {
     private final TextView statusTitle, statusDetail;
     private boolean compact;
     private String secondaryStatus = "";
-    private static final int NAVY = 0xff001e2e, INK = 0xffeff4ff,
-            MUTED = 0xffb7c9e6, BLUE = 0xff00a7ff, LINE = 0xff53778f;
+    private static final int NAVY = Palette.PANEL, INK = Palette.INK,
+            MUTED = Palette.MUTED, ACCENT = Palette.ACCENT, LINE = Palette.LINE;
 
     BoatNavigationHud(Context context, Actions actions) {
         this.context = context;
 
         turnPanel = capsule();
-        turnPanel.addView(icon(R.drawable.ic_navigation, BLUE), iconSpace(18, 8));
+        turnPanel.addView(icon(R.drawable.ic_navigation, ACCENT), iconSpace(18, 8));
         LinearLayout copy = new LinearLayout(context);
         copy.setOrientation(LinearLayout.VERTICAL);
         copy.setGravity(Gravity.CENTER_VERTICAL);
@@ -76,7 +76,7 @@ final class BoatNavigationHud {
         background.setColor(NAVY);
         background.setCornerRadius(dp(24));
         background.setStroke(dp(1), LINE);
-        panel.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3300a7ff), background, null));
+        panel.setBackground(new RippleDrawable(ColorStateList.valueOf(Palette.RIPPLE), background, null));
         panel.setFocusable(true);
         panel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         return panel;

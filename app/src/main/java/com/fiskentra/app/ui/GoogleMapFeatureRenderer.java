@@ -170,10 +170,10 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
         Bitmap bitmap = Bitmap.createBitmap(diameter + labelWidth, diameter, Bitmap.Config.ARGB_8888);
         bitmap.setDensity(android.util.DisplayMetrics.DENSITY_DEFAULT);
         Canvas canvas = new Canvas(bitmap); float center = diameter / 2f;
-        paint.setColor(cluster ? 0xff001e2e : point.color == 0 ? MapTilerMapView.colorFor(point.type) : point.color);
+        paint.setColor(cluster ? Palette.PANEL : point.color == 0 ? MapTilerMapView.colorFor(point.type) : point.color);
         canvas.drawCircle(center, center, radius, paint);
         paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(2 * density);
-        paint.setColor(cluster ? 0xff35dfd1 : Color.WHITE); canvas.drawCircle(center, center, radius, paint);
+        paint.setColor(cluster ? Palette.ACCENT : Color.WHITE); canvas.drawCircle(center, center, radius, paint);
         paint.setStyle(Paint.Style.FILL);
         if (cluster) {
             paint.setColor(Color.WHITE); paint.setTextAlign(Paint.Align.CENTER);
@@ -185,7 +185,7 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
             if (!label.isEmpty()) {
                 paint.setTextAlign(Paint.Align.LEFT);
                 float x = diameter + 4 * density, y = center - (paint.ascent() + paint.descent()) / 2;
-                paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(3 * density); paint.setColor(0xff001e2e);
+                paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(3 * density); paint.setColor(Palette.PANEL);
                 canvas.drawText(label, x, y, paint); paint.setStyle(Paint.Style.FILL); paint.setColor(Color.WHITE);
                 canvas.drawText(label, x, y, paint);
             }
@@ -220,9 +220,9 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
 
     private void addLine(List<Polyline> lines, List<LatLng> part, float casingWidth, float width, boolean visible) {
         if (part.size() < 2) return;
-        lines.add(map.addPolyline(new PolylineOptions().addAll(part).color(0xff001e2e)
+        lines.add(map.addPolyline(new PolylineOptions().addAll(part).color(Palette.PANEL)
                 .width(casingWidth * density).startCap(new RoundCap()).endCap(new RoundCap()).geodesic(true).visible(visible).zIndex(1)));
-        lines.add(map.addPolyline(new PolylineOptions().addAll(part).color(0xff35dfd1)
+        lines.add(map.addPolyline(new PolylineOptions().addAll(part).color(Palette.ACCENT)
                 .width(width * density).startCap(new RoundCap()).endCap(new RoundCap()).geodesic(true).visible(visible).zIndex(2)));
     }
 

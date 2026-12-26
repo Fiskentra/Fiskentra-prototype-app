@@ -126,8 +126,8 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private PopupWindow marineCredits;
     private TextView layerDialogStatus;
     private AlertDialog layerOptionsDialog;
-    private static final int INK = 0xffeff4ff, MUTED = 0xffb7c9e6, NAVY = 0xff001e2e,
-            BLUE = 0xff00a7ff, BUTTON = 0xff0059e8, LINE = 0xff53778f, AQUA = 0xff35dfd1;
+    private static final int INK = Palette.INK, MUTED = Palette.MUTED, NAVY = Palette.PANEL,
+            ACCENT = Palette.ACCENT, LINE = Palette.LINE;
     public BoatMapPanel(Activity activity, SavedPoint selected, Actions actions) {
         super(activity); this.activity = activity; this.actions = actions; this.selected = selected;
         points = new PointStore(activity); tracks = new TrackStore(activity);
@@ -154,7 +154,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
 
         searchBar=row();searchBar.setMinimumHeight(dp(52));searchBar.setPadding(dp(14),dp(2),dp(2),dp(2));
         searchBar.setBackground(surface(NAVY,24,LINE));searchBar.setElevation(dp(4));
-        ImageView searchIcon=new ImageView(activity);searchIcon.setImageResource(R.drawable.ic_search);searchIcon.setColorFilter(BLUE);
+        ImageView searchIcon=new ImageView(activity);searchIcon.setImageResource(R.drawable.ic_search);searchIcon.setColorFilter(ACCENT);
         searchIcon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         searchBar.addView(searchIcon,new LayoutParams(dp(24),dp(24)));
         searchInput=new EditText(activity);searchInput.setSingleLine(true);searchInput.setTextSize(14);searchInput.setTextColor(INK);searchInput.setHintTextColor(MUTED);
@@ -173,7 +173,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         statusChip=new FrameLayout(activity);statusChip.setMinimumHeight(dp(44));statusChip.setOnClickListener(v->signalDetails());
         statusChip.setContentDescription("Flic and GPS connection details");
         LinearLayout signals=row();signals.setPadding(dp(8),0,dp(8),0);signals.setMinimumHeight(dp(32));signals.setBackground(surface(NAVY,18,LINE));
-        bluetoothIcon=new ImageView(activity);bluetoothIcon.setImageResource(R.drawable.ic_bluetooth);bluetoothIcon.setColorFilter(0xffffb53e);
+        bluetoothIcon=new ImageView(activity);bluetoothIcon.setImageResource(R.drawable.ic_bluetooth);bluetoothIcon.setColorFilter(Palette.AMBER);
         signals.addView(bluetoothIcon,new LayoutParams(dp(16),dp(16)));
         status=text("Flic",12);status.setPadding(dp(4),0,dp(8),0);status.setSingleLine(true);signals.addView(status);
         View signalRule=rule();signals.addView(signalRule,new LayoutParams(dp(1),dp(16)));
@@ -185,7 +185,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         signals.addView(rule(), speedRuleLp);
         ImageView speedIcon = new ImageView(activity);
         speedIcon.setImageResource(R.drawable.ic_gauge);
-        speedIcon.setColorFilter(BLUE);
+        speedIcon.setColorFilter(ACCENT);
         speedIcon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         signals.addView(speedIcon, new LayoutParams(dp(14), dp(14)));
         speed = text("", 12);
@@ -241,7 +241,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         tools=new LinearLayout(activity);tools.setOrientation(VERTICAL);
         ImageButton hazardButton = floatingButton(R.drawable.ic_alert_triangle,
                 activity.getString(R.string.map_hazards), this::showHazards, false);
-        hazardButton.setColorFilter(0xffff9083);
+        hazardButton.setColorFilter(Palette.ALERT);
         LayoutParams hazardButtonLp = new LayoutParams(dp(48), dp(48));
         hazardButtonLp.bottomMargin = dp(8);
         tools.addView(hazardButton, hazardButtonLp);
@@ -251,7 +251,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         // Trip details remain available on demand, rather than covering the map at rest.
         card=new LinearLayout(activity);card.setOrientation(VERTICAL);card.setPadding(dp(8),dp(8),dp(8),dp(8));
         LinearLayout cardHeader=row();title=text("Current trip",19);title.setTypeface(Typeface.DEFAULT_BOLD);cardHeader.addView(title,new LayoutParams(0,-2,1));
-        state=text("Ready",11);state.setTextColor(AQUA);cardHeader.addView(state);card.addView(cardHeader);
+        state=text("Ready",11);state.setTextColor(ACCENT);cardHeader.addView(state);card.addView(cardHeader);
         cardHeader.setMinimumHeight(dp(48));cardHeader.setOnClickListener(v->{compact=!compact;prefs.edit().putBoolean("compact_hud",compact).apply();renderPanel();});
         subtitle=text("Start a fishing trip",13);subtitle.setTextColor(MUTED);card.addView(subtitle);
         tripMetrics=row();tripMetrics.setPadding(0,dp(12),0,dp(10));
@@ -329,7 +329,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         location = FiskentraLocationManager.isFresh(current) ? current : null;
         boolean connected = signalText.contains("Flic · connected");
         status.setContentDescription(connected?"Flic connected":signalText.contains("not paired")?"Flic not paired":"Flic disconnected");
-        bluetoothIcon.setColorFilter(connected ? AQUA : 0xffffb53e);
+        bluetoothIcon.setColorFilter(connected ? ACCENT : Palette.AMBER);
         updateGps(current);
         backtrack.update(location);
         refreshData();
@@ -375,9 +375,9 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         secondary.setText(navMode ? "Show point" : trackMode ? (paused ? "▶ Resume" : "Ⅱ Pause") : "☷ Events · " + count);
         secondary.setEnabled(!navMode || destination != null); secondary.setAlpha(secondary.isEnabled() ? 1f : .45f);
         if (trackMode) { secondary.setEnabled(active); secondary.setAlpha(active ? 1f : .45f); }
-        secondary.setBackground(surface(trackMode && active ? BUTTON : NAVY, 12, trackMode && active ? BUTTON : LINE));
+        secondary.setBackground(surface(trackMode && active ? Palette.SELECTED : NAVY, 12, trackMode && active ? ACCENT : LINE));
         primary.setText(navMode ? (destination == null ? "Choose point" : "Stop") : active ? (trackMode ? "■ Stop & save" : "End trip") : "Start trip");
-        primary.setTextColor(BLUE); primary.setBackground(surface(NAVY, 12, BLUE));
+        primary.setTextColor(ACCENT); primary.setBackground(surface(NAVY, 12, ACCENT));
         tripMetrics.setVisibility(compact?GONE:VISIBLE);
         updateNavigation();
     }
@@ -727,7 +727,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         TextView legendTitle=MapUi.text(activity,"Depth colour legend · metres relative to Lowest Astronomical Tide (LAT). The colour scale is non-linear.",13,true);legendTitle.setPadding(0,dp(14),0,dp(8));body.addView(legendTitle);
         ImageView legend=new ImageView(activity);legend.setImageResource(R.drawable.depth_legend);legend.setScaleType(ImageView.ScaleType.FIT_CENTER);legend.setBackgroundColor(Color.WHITE);legend.setContentDescription("EMODnet depth scale: red at zero to ten metres, yellow near fifty, green near one hundred fifty to four hundred fifty, cyan near one thousand, blue at two to three thousand five hundred, dark at six thousand metres");LayoutParams legendLp=new LayoutParams(dp(198),dp(275));legendLp.gravity=Gravity.CENTER_HORIZONTAL;body.addView(legend,legendLp);
         TextView details=MapUi.text(activity,"Wind applies at the selected point, otherwise your fresh GPS location or the map centre. The arrow points downwind.\n\nThe moving lines show where the wind of the last hour blows around the visible map: pale up to 2 m/s, turquoise to 5, green to 8, yellow to 11, orange to 15 and red above. Between the points of the weather model the wind is estimated.\n\nThe heatmap shows your recorded catches and follows point filters; it does not predict fish. Past trips show up to 12 completed routes, each in a different colour.\n\nDepth contours cover marine areas; inland and near-shore coverage may be missing. Depths and sea marks are reference information and do not check boat-route clearance.",13,false);details.setPadding(0,dp(12),0,dp(12));body.addView(details);
-        TextView sources=MapUi.text(activity,"",12,false);sources.setText(android.text.Html.fromHtml("Weather data by <a href=\"https://open-meteo.com/\">Open-Meteo.com</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a><br><br>Depths: <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\">EMODnet Bathymetry</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a><br><br>Sea marks: © <a href=\"https://www.openseamap.org/\">OpenSeaMap</a> and © <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a> · underlying data ODbL; rendered tiles <a href=\"https://creativecommons.org/licenses/by-sa/2.0/\">CC BY-SA 2.0</a>",android.text.Html.FROM_HTML_MODE_LEGACY));sources.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());sources.setLinkTextColor(BLUE);body.addView(sources);
+        TextView sources=MapUi.text(activity,"",12,false);sources.setText(android.text.Html.fromHtml("Weather data by <a href=\"https://open-meteo.com/\">Open-Meteo.com</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a><br><br>Depths: <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\">EMODnet Bathymetry</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a><br><br>Sea marks: © <a href=\"https://www.openseamap.org/\">OpenSeaMap</a> and © <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a> · underlying data ODbL; rendered tiles <a href=\"https://creativecommons.org/licenses/by-sa/2.0/\">CC BY-SA 2.0</a>",android.text.Html.FROM_HTML_MODE_LEGACY));sources.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());sources.setLinkTextColor(ACCENT);body.addView(sources);
         ScrollView scroll=new ScrollView(activity);scroll.addView(body);
         layerOptionsDialog=new AlertDialog.Builder(activity).setTitle("Layer options & sources").setView(scroll).setPositiveButton("Done",null).setNeutralButton("Retry online layers",(d,w)->map.retryFishingLayers()).create();
         layerOptionsDialog.setOnDismissListener(d->{layerDialogStatus=null;layerOptionsDialog=null;});layerOptionsDialog.show();
@@ -871,7 +871,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         if(state!=LocationQualityPolicy.State.FRESH)location=null;map.setPositionLive(state==LocationQualityPolicy.State.FRESH);
         switch(state){case PERMISSION_REQUIRED:label=activity.getString(R.string.map_gps_permission);break;case LOCATION_DISABLED:label=activity.getString(R.string.map_gps_disabled);break;case STALE:label=activity.getString(R.string.map_gps_stale,Math.max(0,(android.os.SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos())/1000000000L));break;case FRESH:label=fix.hasAccuracy()?activity.getString(R.string.map_gps_accuracy,MapUi.distance(fix.getAccuracy(),imperial)):activity.getString(R.string.map_gps_unknown);break;default:label=activity.getString(R.string.map_gps_locating);}
         String compactGps=state==LocationQualityPolicy.State.FRESH?(fix.hasAccuracy()?"\u00b1"+MapUi.distance(fix.getAccuracy(),imperial):"GPS"):state==LocationQualityPolicy.State.LOCATION_DISABLED?"GPS off":state==LocationQualityPolicy.State.PERMISSION_REQUIRED?"GPS!":"GPS...";
-        setTextIfChanged(gps,compactGps);gps.setTextColor(state==LocationQualityPolicy.State.FRESH?MUTED:0xffffb53e);
+        setTextIfChanged(gps,compactGps);gps.setTextColor(state==LocationQualityPolicy.State.FRESH?MUTED:Palette.AMBER);
         updateSpeed(state==LocationQualityPolicy.State.FRESH?fix:null);
         String signalDescription=lastSignals+". "+label+". "+activity.getString(R.string.map_boat_speed,speed.getText());if(!android.text.TextUtils.equals(statusChip.getContentDescription(),signalDescription))statusChip.setContentDescription(signalDescription);
         String gpsNotice="";if(state!=LocationQualityPolicy.State.FRESH)gpsNotice=label;else if(!fine)gpsNotice=activity.getString(R.string.map_gps_approximate);else if(fix.hasAccuracy()&&fix.getAccuracy()>25)gpsNotice=activity.getString(R.string.map_gps_low,MapUi.distance(fix.getAccuracy(),imperial));
@@ -879,7 +879,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         if(!gpsNotice.isEmpty())notice=notice.isEmpty()?gpsNotice:notice+"\n"+gpsNotice;
         setTextIfChanged(mapNotice,notice);mapNotice.setVisibility(notice.isEmpty()?GONE:VISIBLE);updateOfflineCoverage();
     }
-    private void updateLocate(MapCameraPolicy.Mode value,boolean available){if(locateButton==null)return;locateButton.setImageResource(value==MapCameraPolicy.Mode.FOLLOW_HEADING?R.drawable.ic_navigation:R.drawable.ic_current_location);locateButton.setColorFilter(value==MapCameraPolicy.Mode.FREE?INK:BLUE);locateButton.setContentDescription(activity.getString(value==MapCameraPolicy.Mode.FREE?R.string.map_camera_free:value==MapCameraPolicy.Mode.FOLLOW_HEADING?R.string.map_camera_heading:available?R.string.map_camera_position:R.string.map_heading_unavailable));}
+    private void updateLocate(MapCameraPolicy.Mode value,boolean available){if(locateButton==null)return;locateButton.setImageResource(value==MapCameraPolicy.Mode.FOLLOW_HEADING?R.drawable.ic_navigation:R.drawable.ic_current_location);locateButton.setColorFilter(value==MapCameraPolicy.Mode.FREE?INK:ACCENT);locateButton.setContentDescription(activity.getString(value==MapCameraPolicy.Mode.FREE?R.string.map_camera_free:value==MapCameraPolicy.Mode.FOLLOW_HEADING?R.string.map_camera_heading:available?R.string.map_camera_position:R.string.map_heading_unavailable));}
     private void showOverlay(String kind,View content){
         cancelHazardPlacement();
         if(sheet!=null)removeSheet(true);
@@ -1018,19 +1018,19 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private TextView text(String value, int size) { TextView text = new TextView(activity); text.setText(value); text.setTextColor(INK); text.setTextSize(size); text.setGravity(Gravity.CENTER_VERTICAL); text.setFontFeatureSettings("tnum"); return text; }
     private GradientDrawable surface(int color, int radius, int stroke) { GradientDrawable bg = new GradientDrawable(); bg.setColor(color); bg.setCornerRadius(dp(radius)); bg.setStroke(dp(1), stroke); return bg; }
     private LinearLayout row() { LinearLayout row = new LinearLayout(activity); row.setGravity(Gravity.CENTER_VERTICAL); return row; }
-    private View rule() { View v = new View(activity); v.setBackgroundColor(0xff235366); v.setLayoutParams(new LayoutParams(-1, dp(1))); return v; }
+    private View rule() { View v = new View(activity); v.setBackgroundColor(Palette.LINE); v.setLayoutParams(new LayoutParams(-1, dp(1))); return v; }
     private LinearLayout metric(TextView value, TextView label) { LinearLayout col = new LinearLayout(activity); col.setOrientation(VERTICAL); col.setGravity(Gravity.CENTER); value.setGravity(Gravity.CENTER); value.setTypeface(Typeface.DEFAULT_BOLD); value.setSingleLine(true); value.setAutoSizeTextTypeUniformWithConfiguration(14,23,1,android.util.TypedValue.COMPLEX_UNIT_SP); label.setTextColor(MUTED); label.setGravity(Gravity.CENTER); col.addView(value, new LayoutParams(-1, dp(32))); col.addView(label); return col; }
     private View iconButton(int resource, String label, Runnable action, boolean background) {
         ImageButton v = new ImageButton(activity); v.setImageResource(resource); v.setColorFilter(INK); v.setPadding(dp(10),dp(10),dp(10),dp(10)); v.setContentDescription(label);
-        v.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x4400a7ff), background ? surface(NAVY, resource == R.drawable.ic_settings_adjust || resource == R.drawable.ic_current_location ? 30 : 9, LINE) : new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT), null));
+        v.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Palette.RIPPLE), background ? surface(NAVY, resource == R.drawable.ic_settings_adjust || resource == R.drawable.ic_current_location ? 30 : 9, LINE) : new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT), null));
         v.setOnClickListener(w -> action.run()); return v;
     }
-    private Button button(String label, Runnable action) { Button button = new Button(activity); button.setText(label); button.setTextSize(13); button.setTextColor(INK); button.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3300aed5), surface(NAVY,12,LINE), null)); button.setAllCaps(false); button.setMinHeight(0); button.setMinimumHeight(0); button.setMinWidth(0); button.setMinimumWidth(0); button.setPadding(dp(6), 0, dp(6), 0); button.setOnClickListener(v -> action.run()); return button; }
+    private Button button(String label, Runnable action) { Button button = new Button(activity); button.setText(label); button.setTextSize(13); button.setTextColor(INK); button.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Palette.RIPPLE), surface(NAVY,12,LINE), null)); button.setAllCaps(false); button.setMinHeight(0); button.setMinimumHeight(0); button.setMinWidth(0); button.setMinimumWidth(0); button.setPadding(dp(6), 0, dp(6), 0); button.setOnClickListener(v -> action.run()); return button; }
     private void setTextIfChanged(TextView view,CharSequence value){if(!android.text.TextUtils.equals(view.getText(),value))view.setText(value);}
     private ImageButton floatingButton(int resource,String label,Runnable action,boolean primary){
-        ImageButton button=new ImageButton(activity);button.setImageResource(resource);button.setColorFilter(primary?Color.WHITE:INK);button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        ImageButton button=new ImageButton(activity);button.setImageResource(resource);button.setColorFilter(primary?Palette.ON_ACCENT:INK);button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         button.setPadding(dp(primary?16:12),dp(primary?16:12),dp(primary?16:12),dp(primary?16:12));button.setContentDescription(label);button.setElevation(dp(4));
-        button.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x4400a7ff),surface(primary?BUTTON:NAVY,100,primary?BUTTON:LINE),null));button.setOnClickListener(v->action.run());return button;
+        button.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Palette.RIPPLE),surface(primary?ACCENT:NAVY,100,primary?ACCENT:LINE),null));button.setOnClickListener(v->action.run());return button;
     }
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     private void toast(String message) { Toast.makeText(activity, message, Toast.LENGTH_LONG).show(); }

@@ -32,15 +32,15 @@ final class PointSheet extends LinearLayout implements MapSheet.Expandable,MapSh
     private boolean expanded,photoFailed;
     PointSheet(Context c,Actions actions){super(c);setOrientation(VERTICAL);
         LinearLayout head=new LinearLayout(c);head.setGravity(Gravity.CENTER_VERTICAL);title=MapUi.text(c,"",22,true);head.addView(title,new LayoutParams(0,-2,1));favorite=new ImageButton(c);favorite.setImageResource(android.R.drawable.btn_star_big_off);favorite.setScaleType(ImageView.ScaleType.FIT_CENTER);favorite.setPadding(MapUi.dp(c,10),MapUi.dp(c,10),MapUi.dp(c,10),MapUi.dp(c,10));favorite.setContentDescription(c.getString(R.string.map_favorite));favorite.setOnClickListener(v->actions.favorite());favorite.setBackgroundColor(Color.TRANSPARENT);head.addView(favorite,new LayoutParams(MapUi.dp(c,48),MapUi.dp(c,48)));Button more=MapUi.button(c,R.string.map_more,actions::more,false);more.setText("⋮");more.setTextSize(24);more.setContentDescription(c.getString(R.string.map_more));more.setBackgroundColor(Color.TRANSPARENT);head.addView(more,new LayoutParams(MapUi.dp(c,48),MapUi.dp(c,48)));addView(head);
-        info=MapUi.text(c,"",13,false);info.setTextColor(0xffaac5e4);addView(info);
+        info=MapUi.text(c,"",13,false);info.setTextColor(Palette.MUTED);addView(info);
         media=new LinearLayout(c);media.setGravity(Gravity.CENTER_VERTICAL);media.setPadding(0,MapUi.dp(c,8),0,MapUi.dp(c,8));addView(media,new LayoutParams(-1,-2));
         photo=new ImageView(c);photo.setScaleType(ImageView.ScaleType.CENTER_CROP);photo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        android.graphics.drawable.GradientDrawable photoShape=new android.graphics.drawable.GradientDrawable();photoShape.setColor(0xff0d3548);photoShape.setCornerRadius(MapUi.dp(c,10));photo.setBackground(photoShape);photo.setClipToOutline(true);media.addView(photo);photo.setVisibility(GONE);
+        android.graphics.drawable.GradientDrawable photoShape=new android.graphics.drawable.GradientDrawable();photoShape.setColor(Palette.SURFACE);photoShape.setCornerRadius(MapUi.dp(c,10));photo.setBackground(photoShape);photo.setClipToOutline(true);media.addView(photo);photo.setVisibility(GONE);
         metrics=MapUi.column(c);media.addView(metrics);details=MapUi.text(c,"",15,true);metrics.addView(details);
-        weight=MapUi.text(c,"",26,true);metrics.addView(weight);weightLabel=MapUi.text(c,c.getString(R.string.data_weight_label),13,false);weightLabel.setTextColor(0xffaac5e4);metrics.addView(weightLabel);
-        length=MapUi.text(c,"",26,true);metrics.addView(length);lengthLabel=MapUi.text(c,c.getString(R.string.data_length_label),13,false);lengthLabel.setTextColor(0xffaac5e4);metrics.addView(lengthLabel);
+        weight=MapUi.text(c,"",26,true);metrics.addView(weight);weightLabel=MapUi.text(c,c.getString(R.string.data_weight_label),13,false);weightLabel.setTextColor(Palette.MUTED);metrics.addView(weightLabel);
+        length=MapUi.text(c,"",26,true);metrics.addView(length);lengthLabel=MapUi.text(c,c.getString(R.string.data_length_label),13,false);lengthLabel.setTextColor(Palette.MUTED);metrics.addView(lengthLabel);
         photoError=MapUi.text(c,c.getString(R.string.map_no_photo),13,false);addView(photoError);photoError.setVisibility(GONE);
-        notes=MapUi.text(c,"",13,false);addView(notes);distance=MapUi.text(c,"",13,false);distance.setTextColor(0xffaac5e4);status=MapUi.text(c,"",13,false);status.setTextColor(0xffaac5e4);
+        notes=MapUi.text(c,"",13,false);addView(notes);distance=MapUi.text(c,"",13,false);distance.setTextColor(Palette.MUTED);status=MapUi.text(c,"",13,false);status.setTextColor(Palette.MUTED);
         footer=MapUi.column(c);footer.setPadding(0,MapUi.dp(c,4),0,0);footer.addView(distance);footer.addView(status);
         actionRow=new LinearLayout(c);actionRow.setGravity(Gravity.CENTER_VERTICAL);actionRow.setPadding(0,MapUi.dp(c,6),0,0);footer.addView(actionRow,new LayoutParams(-1,-2));secondary=new LinearLayout(c);secondary.setGravity(Gravity.CENTER_VERTICAL);
         navigate=MapUi.button(c,R.string.map_navigate,actions::navigate,true);navigate.setMinHeight(MapUi.dp(c,56));edit=MapUi.button(c,R.string.map_edit,actions::edit,false);detailAction=MapUi.button(c,R.string.map_details,actions::details,false);
@@ -69,7 +69,7 @@ final class PointSheet extends LinearLayout implements MapSheet.Expandable,MapSh
         String catchNotes=c==null?"":c.notes;
         String combinedNotes=catchNotes.isEmpty()?p.note:p.note.isEmpty()?catchNotes:getContext().getString(R.string.ui_two_lines,catchNotes,p.note);
         notes.setText(combinedNotes.trim());
-        boolean hasLocation=p.hasLocation();navigate.setText(hasLocation?R.string.map_navigate:R.string.map_set_location);favorite.setImageResource(p.favorite?android.R.drawable.btn_star_big_on:android.R.drawable.btn_star_big_off);favorite.setColorFilter(p.favorite?0xff00bfff:0xffb7c9e6);favorite.setContentDescription(getContext().getString(p.favorite?R.string.map_unfavorite:R.string.map_favorite));
+        boolean hasLocation=p.hasLocation();navigate.setText(hasLocation?R.string.map_navigate:R.string.map_set_location);favorite.setImageResource(p.favorite?android.R.drawable.btn_star_big_on:android.R.drawable.btn_star_big_off);favorite.setColorFilter(p.favorite?Palette.ACCENT:Palette.MUTED);favorite.setContentDescription(getContext().getString(p.favorite?R.string.map_unfavorite:R.string.map_favorite));
         distance.setText(!hasLocation?getContext().getString(R.string.map_no_location):FiskentraLocationManager.isFresh(fix)?getContext().getString(R.string.map_straight_distance,MapUi.distance(FieldNavigation.distance(fix.getLatitude(),fix.getLongitude(),p.latitude,p.longitude),imperial)):getContext().getString(R.string.map_no_distance));status.setText(syncStatus);
         String path=c==null?"":c.localPhotoPath;if(!path.equals(photoPath)){photoPath=path;loadPhoto(path);}setExpanded(expanded);
     }
