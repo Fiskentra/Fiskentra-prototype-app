@@ -52,7 +52,7 @@ public final class BoatPlaceSearchPanel extends LinearLayout implements AutoClos
         void chooseOnMap(PlaceResult place);
         void close();
     }
-    private static final int NAVY = 0xff001e2e, INK = 0xffeff4ff, MUTED = 0xffb7c9e6, BLUE = 0xff0059e8, CYAN = 0xff00a7ff, LINE = 0xff53778f;
+    private static final int NAVY = Palette.PANEL, INK = Palette.INK, MUTED = Palette.MUTED, ACCENT = Palette.ACCENT, LINE = Palette.LINE;
     private final Actions actions;
     private final List<SavedPoint> filtered, all;
     private final double centerLat, centerLon;
@@ -99,17 +99,17 @@ public final class BoatPlaceSearchPanel extends LinearLayout implements AutoClos
             LinearLayout heading = row(); TextView title = text(context.getString(R.string.map_search_title), 22); title.setTypeface(Typeface.DEFAULT_BOLD);
             heading.addView(title, new LayoutParams(0, -2, 1)); addView(heading);
             input.setTextColor(INK); input.setHintTextColor(MUTED); input.setHint(R.string.map_search_hint);
-            input.setSingleLine(true); input.setImeOptions(EditorInfo.IME_ACTION_SEARCH); input.setMinHeight(dp(48)); input.setBackgroundTintList(ColorStateList.valueOf(CYAN));
+            input.setSingleLine(true); input.setImeOptions(EditorInfo.IME_ACTION_SEARCH); input.setMinHeight(dp(48)); input.setBackgroundTintList(ColorStateList.valueOf(ACCENT));
             input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(200)}); addView(input, new LayoutParams(-1, -2));
         }
         LinearLayout tabs = row(); myPoints = button(R.string.map_search_my_points, () -> source(false), false); places = button(R.string.map_search_places, () -> source(true), false);
         tabs.addView(myPoints, new LayoutParams(0, -2, 1)); tabs.addView(places, new LayoutParams(0, -2, 1)); addView(tabs);
-        scope = new CheckBox(context); scope.setTextColor(MUTED); scope.setButtonTintList(ColorStateList.valueOf(CYAN)); scope.setMinHeight(dp(48)); addView(scope);
+        scope = new CheckBox(context); scope.setTextColor(MUTED); scope.setButtonTintList(ColorStateList.valueOf(ACCENT)); scope.setMinHeight(dp(48)); addView(scope);
         status = text("", 13); status.setTextColor(MUTED); status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE); addView(status);
         retry = button(R.string.map_search_retry, this::refresh, false); addView(retry);
         resultScroll = new ScrollView(context); resultScroll.setFillViewport(false);
         results = new LinearLayout(context); results.setOrientation(VERTICAL); resultScroll.addView(results); addView(resultScroll, new LayoutParams(-1, dp(190)));
-        attribution = text("", 12); attribution.setTextColor(MUTED); attribution.setLinkTextColor(CYAN); attribution.setMovementMethod(LinkMovementMethod.getInstance()); addView(attribution);
+        attribution = text("", 12); attribution.setTextColor(MUTED); attribution.setLinkTextColor(ACCENT); attribution.setMovementMethod(LinkMovementMethod.getInstance()); addView(attribution);
         footer = new LinearLayout(context); footer.setVisibility(GONE); footer.setPadding(0,dp(8),0,0);
         if (externalQuery) {
             java.lang.ref.WeakReference<BoatPlaceSearchPanel> previous = EXTERNAL_INPUTS.get(input);
@@ -124,7 +124,7 @@ public final class BoatPlaceSearchPanel extends LinearLayout implements AutoClos
     }
     private void source(boolean usePlaces) {
         online = usePlaces; selected = null; controller.cancel();
-        myPoints.setBackground(surface(online ? NAVY : BLUE)); places.setBackground(surface(online ? BLUE : NAVY));
+        myPoints.setBackground(surface(online ? NAVY : Palette.SELECTED)); places.setBackground(surface(online ? Palette.SELECTED : NAVY));
         input.setHint(online ? R.string.map_search_address_hint : R.string.map_search_hint);
         scope.setOnCheckedChangeListener(null); scope.setChecked(false);
         scope.setText(online ? R.string.map_search_area : R.string.map_search_all_points); scope.setEnabled(!online || bounds != null);
@@ -266,7 +266,7 @@ public final class BoatPlaceSearchPanel extends LinearLayout implements AutoClos
     private Button button(int label, Runnable action, boolean primary) { return button(getContext().getString(label), action, primary); }
     private Button button(String label, Runnable action, boolean primary) {
         Button view = new Button(getContext()); view.setAllCaps(false); view.setText(label); view.setTextColor(INK); view.setTextSize(15); view.setMinHeight(dp(48)); view.setMinimumHeight(dp(48));
-        view.setPadding(dp(10), dp(10), dp(10), dp(10)); view.setBackground(surface(primary ? BLUE : NAVY)); view.setOnClickListener(v -> action.run()); return view;
+        view.setPadding(dp(10), dp(10), dp(10), dp(10)); view.setBackground(surface(primary ? ACCENT : NAVY)); if (primary) view.setTextColor(Palette.ON_ACCENT); view.setOnClickListener(v -> action.run()); return view;
     }
     private GradientDrawable surface(int color) { GradientDrawable shape = new GradientDrawable(); shape.setColor(color); shape.setCornerRadius(dp(14)); shape.setStroke(dp(1), LINE); return shape; }
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }

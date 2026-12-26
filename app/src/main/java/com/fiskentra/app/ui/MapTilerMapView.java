@@ -70,7 +70,6 @@ public final class MapTilerMapView extends FrameLayout {
         default void onCameraMode(MapCameraPolicy.Mode mode, boolean orientationAvailable) {}
         default void onCameraIdle() {}
         /** The direction at the top of the map, in degrees from north. */
-        default void onMapBearing(double degrees) {}
         default void onMapStatusChanged() {}
         default void onLayersChanged() {}
     }
@@ -205,7 +204,7 @@ public final class MapTilerMapView extends FrameLayout {
             message.setText("Google Maps is not configured yet.\nPlease install a build configured for Google Maps.");
             message.setTextColor(Color.WHITE); message.setGravity(android.view.Gravity.CENTER);
             message.setPadding((int)dp(24),(int)dp(24),(int)dp(24),(int)dp(24));
-            setBackgroundColor(0xff092f3e); addView(message,new LayoutParams(-1,-1));
+            setBackgroundColor(Palette.PANEL); addView(message,new LayoutParams(-1,-1));
             if (styleListener != null) post(() -> { if(!destroyed)styleListener.onStyleError(baseStyle); });
             return;
         }
@@ -236,8 +235,8 @@ public final class MapTilerMapView extends FrameLayout {
             applyControlInsets();
             drawImportedRoutes();
             loadBaseStyle();
-            map.setOnCameraMoveListener(() -> { moveWind(); overlay.invalidate(); notifyBearing(); });
-            map.setOnCameraIdleListener(() -> { renderer.refreshCamera();moveWind();overlay.invalidate(); notifyBearing(); persistCamera(); if(marineLayers!=null)marineLayers.refreshView();refreshWind(); if(listener!=null)listener.onCameraIdle(); });
+            map.setOnCameraMoveListener(() -> { moveWind(); overlay.invalidate(); });
+            map.setOnCameraIdleListener(() -> { renderer.refreshCamera();moveWind();overlay.invalidate(); persistCamera(); if(marineLayers!=null)marineLayers.refreshView();refreshWind(); if(listener!=null)listener.onCameraIdle(); });
             map.setOnCameraMoveStartedListener(reason -> {
                 strokeOverlay.cancelStroke();
                 if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) { follow = false; camera.gesture(); notifyMode(); selectionCamera=null;selectionRestore=null;pendingSelectedId=Long.MIN_VALUE;selectionGeneration++;overviewBounds=null;insetGeneration++;overviewGeneration++; positioned = true; }
@@ -267,11 +266,9 @@ public final class MapTilerMapView extends FrameLayout {
             renderHazards();
             renderHazardDraft();
             updateCamera();
-            notifyBearing();
         });
     }
-    private void notifyBearing() { if(!destroyed&&map!=null&&listener!=null)listener.onMapBearing(map.getCameraPosition().bearing); }
-    public void setListener(Listener value) { listener = value; notifyMode(); notifyMapStatus(); notifyBearing(); }
+    public void setListener(Listener value) { listener = value; notifyMode(); notifyMapStatus(); }
     private void notifyMapStatus() { if(listener!=null)listener.onMapStatusChanged(); }
     public void setHazardDrawing(boolean enabled) {
         if (destroyed || enabled == (strokeOverlay.getVisibility() == VISIBLE)) return;
@@ -389,6 +386,9 @@ public final class MapTilerMapView extends FrameLayout {
     public double zoom(){return map==null?0:map.getCameraPosition().zoom;}
     private List<List<double[]>> importedSegments=Collections.emptyList();
     private final List<com.google.android.gms.maps.model.Polyline> importedLines=new java.util.ArrayList<>();
+    private boolean positionCompassOn=getContext().getSharedPreferences("field_map",0).getBoolean("position_compass",true);
+    /** Off leaves only the arrow of the position. */
+    public void setPositionCompass(boolean on){positionCompassOn=on;overlay.invalidate();}
     /** Reference lines from imported GPX files, drawn under the recorded track. */
     private boolean rangeRingOn,rangeRingImperial;
     /** Scale ring around the live position: its radius follows the zoom and is labelled with the distance. */
@@ -783,7 +783,8 @@ public final class MapTilerMapView extends FrameLayout {
         private final Map<Long,Bitmap> preparedMarkers=new HashMap<>();
         private final RectF markerBounds=new RectF();
         private final Path accuracyPath=new Path();
-        private final Path coveragePath=new Path(),directionPath=new Path();
+        private final Path coveragePath=new Path();
+        private final PositionCompass positionCompass=new PositionCompass(getResources().getDisplayMetrics().density);
         private final DashPathEffect guidanceDash=new DashPathEffect(new float[]{dp(7),dp(6)},0);
         private final SavedPoint[] emphasizedPoints=new SavedPoint[3];
         private final Hit[] emphasizedHits=new Hit[3];
@@ -797,17 +798,17 @@ public final class MapTilerMapView extends FrameLayout {
             double metersPerPixel=100/pixelsPer100,wanted=Math.min(getWidth(),getHeight())*0.32*metersPerPixel;
             Object[] step=rangeRingStep(wanted,rangeRingImperial);float radius=(float)((double)step[0]/metersPerPixel);
             ringPaint.setStyle(Paint.Style.STROKE);ringPaint.setPathEffect(ringDash);
-            for(float r:new float[]{radius,radius/2f}){ringPaint.setColor(0xaa001e2e);ringPaint.setStrokeWidth(dp(4.5f));canvas.drawCircle(center.x,center.y,r,ringPaint);
-                ringPaint.setColor(0xff3fd2ff);ringPaint.setStrokeWidth(dp(2.5f));canvas.drawCircle(center.x,center.y,r,ringPaint);}
+            for(float r:new float[]{radius,radius/2f}){ringPaint.setColor(0xaa101210);ringPaint.setStrokeWidth(dp(4.5f));canvas.drawCircle(center.x,center.y,r,ringPaint);
+                ringPaint.setColor(Palette.ACCENT);ringPaint.setStrokeWidth(dp(2.5f));canvas.drawCircle(center.x,center.y,r,ringPaint);}
             ringPaint.setPathEffect(null);
             ringText.setTextSize(dp(13));ringText.setFakeBoldText(true);ringText.setColor(Color.WHITE);ringText.setTextAlign(Paint.Align.CENTER);
             ringLabel(canvas,center.x,center.y-radius,(String)step[1]);
-            if(radius/2f>dp(40))ringLabel(canvas,center.x,center.y-radius/2f,(String)step[2]);
+            if(radius/2f>dp(58))ringLabel(canvas,center.x,center.y-radius/2f,(String)step[2]);
         }
         private void ringLabel(Canvas canvas,float x,float y,String label){
             float w=ringText.measureText(label)/2f+dp(8);
-            ringPaint.setStyle(Paint.Style.FILL);ringPaint.setColor(0xee001e2e);canvas.drawRoundRect(x-w,y-dp(12),x+w,y+dp(12),dp(12),dp(12),ringPaint);
-            ringPaint.setStyle(Paint.Style.STROKE);ringPaint.setStrokeWidth(dp(1.5f));ringPaint.setColor(0xff3fd2ff);canvas.drawRoundRect(x-w,y-dp(12),x+w,y+dp(12),dp(12),dp(12),ringPaint);
+            ringPaint.setStyle(Paint.Style.FILL);ringPaint.setColor(0xee101210);canvas.drawRoundRect(x-w,y-dp(12),x+w,y+dp(12),dp(12),dp(12),ringPaint);
+            ringPaint.setStyle(Paint.Style.STROKE);ringPaint.setStrokeWidth(dp(1.5f));ringPaint.setColor(Palette.ACCENT);canvas.drawRoundRect(x-w,y-dp(12),x+w,y+dp(12),dp(12),dp(12),ringPaint);
             canvas.drawText(label,x,y+dp(4.5f),ringText);
         }
         private double accuracyLat=Double.NaN,accuracyLon=Double.NaN,accuracyMeters=Double.NaN;
@@ -844,12 +845,12 @@ public final class MapTilerMapView extends FrameLayout {
             paint.setStyle(Paint.Style.FILL); paint.setPathEffect(null);
             if(coverage!=null){
                 PointF a=project(coverage[0],coverage[3]),b=project(coverage[0],coverage[1]),d=project(coverage[2],coverage[1]),e=project(coverage[2],coverage[3]);
-                coveragePath.rewind();coveragePath.moveTo(a.x,a.y);coveragePath.lineTo(b.x,b.y);coveragePath.lineTo(d.x,d.y);coveragePath.lineTo(e.x,e.y);coveragePath.close();paint.setColor(0x2235dfd1);canvas.drawPath(coveragePath,paint);
-                paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(2));paint.setColor(coverageReady?0xff35dfd1:0xffffb53e);canvas.drawPath(coveragePath,paint);paint.setStyle(Paint.Style.FILL);
+                coveragePath.rewind();coveragePath.moveTo(a.x,a.y);coveragePath.lineTo(b.x,b.y);coveragePath.lineTo(d.x,d.y);coveragePath.lineTo(e.x,e.y);coveragePath.close();paint.setColor(0x22c6f135);canvas.drawPath(coveragePath,paint);
+                paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(2));paint.setColor(coverageReady?Palette.ACCENT:Palette.AMBER);canvas.drawPath(coveragePath,paint);paint.setStyle(Paint.Style.FILL);
             }
             if (destination != null) {
                 PointF target = project(destination.latitude, destination.longitude);
-                paint.setColor(0xff00a7ff); paint.setStrokeWidth(dp(3));
+                paint.setColor(Palette.ACCENT); paint.setStrokeWidth(dp(3));
                 if (location != null && positionLive && directGuidance
                         && LocationQualityPolicy.guidance(location.getElapsedRealtimeNanos(), android.os.SystemClock.elapsedRealtimeNanos(),
                         location.hasAccuracy() ? location.getAccuracy() : Double.NaN)) {
@@ -862,27 +863,20 @@ public final class MapTilerMapView extends FrameLayout {
             for(int i=0;i<emphasizedPoints.length;i++){SavedPoint p=emphasizedPoints[i];if(p!=null&&p.hasLocation()){
                 PointF origin=project(p.latitude,p.longitude);float radius=dp(Math.max(13,p.size*.72f));
                 int fill=p.color==0?colorFor(p.type):p.color;int ink=markerInk(fill);
-                if(emphasizedHits[i]!=null)emphasizedHits[i].screen.set(origin);paint.setColor(0xff00cce8);canvas.drawCircle(origin.x,origin.y,radius+dp(3),paint);paint.setColor(fill);canvas.drawCircle(origin.x,origin.y,radius,paint);
+                if(emphasizedHits[i]!=null)emphasizedHits[i].screen.set(origin);paint.setColor(Palette.ACCENT);canvas.drawCircle(origin.x,origin.y,radius+dp(3),paint);paint.setColor(fill);canvas.drawCircle(origin.x,origin.y,radius,paint);
                 Bitmap glyph=preparedMarkers.get(p.id);if(glyph!=null&&!glyph.isRecycled()){float half=dp(12)*p.size/18f;markerBounds.set(origin.x-half,origin.y-half,origin.x+half,origin.y+half);paint.setFilterBitmap(true);canvas.drawBitmap(glyph,null,markerBounds,paint);}
             }}
-            if(!backtrack.isEmpty()){double[] start=backtrack.get(backtrack.size()-1);if(start.length>=2&&Double.isFinite(start[0])){PointF p=project(start[0],start[1]);paint.setColor(0xff001e2e);canvas.drawRoundRect(p.x-dp(28),p.y-dp(27),p.x+dp(28),p.y-dp(4),dp(5),dp(5),paint);paint.setColor(0xff35dfd1);paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(dp(13));canvas.drawText(getContext().getString(com.fiskentra.app.R.string.map_track_start),p.x,p.y-dp(11),paint);}}
+            if(!backtrack.isEmpty()){double[] start=backtrack.get(backtrack.size()-1);if(start.length>=2&&Double.isFinite(start[0])){PointF p=project(start[0],start[1]);paint.setColor(Palette.PANEL);canvas.drawRoundRect(p.x-dp(28),p.y-dp(27),p.x+dp(28),p.y-dp(4),dp(5),dp(5),paint);paint.setColor(Palette.ACCENT);paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(dp(13));canvas.drawText(getContext().getString(com.fiskentra.app.R.string.map_track_start),p.x,p.y-dp(11),paint);}}
             if (location != null) {
                 PointF current = project(location.getLatitude(), location.getLongitude());
                 boolean fresh=positionLive&&FiskentraLocationManager.isFresh(location);
                 if(rangeRingOn)drawRangeRing(canvas,current);
                 if(accuracyVertices!=null){
                     accuracyPath.reset();for(int i=0;i<accuracyVertices.length;i++){PointF p=toScreen(accuracyVertices[i]);if(i==0)accuracyPath.moveTo(p.x,p.y);else accuracyPath.lineTo(p.x,p.y);}accuracyPath.close();
-                    paint.setColor(fresh?0x4435dfd1:0x33778899);canvas.drawPath(accuracyPath,paint);paint.setStyle(Paint.Style.STROKE);paint.setColor(fresh?0xff35dfd1:0xff8899aa);paint.setStrokeWidth(dp(1.5f));canvas.drawPath(accuracyPath,paint);paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(fresh?0x33c6f135:0x33778899);canvas.drawPath(accuracyPath,paint);paint.setStyle(Paint.Style.STROKE);paint.setColor(fresh?Palette.ACCENT:0xff8899aa);paint.setStrokeWidth(dp(1.5f));canvas.drawPath(accuracyPath,paint);paint.setStyle(Paint.Style.FILL);
                 }
-                if (fresh && camera.orientationAvailable() && Double.isFinite(orientation)) {
-                    canvas.save(); canvas.rotate((float)(orientation - map.getCameraPosition().bearing), current.x, current.y);
-                    paint.setColor(Color.rgb(0, 130, 175));
-                    directionPath.rewind();directionPath.moveTo(current.x,current.y-dp(28));
-                    directionPath.lineTo(current.x-dp(8),current.y-dp(14));directionPath.lineTo(current.x+dp(8),current.y-dp(14));directionPath.close();
-                    canvas.drawPath(directionPath,paint);canvas.restore();
-                }
-                paint.setColor(Color.WHITE); canvas.drawCircle(current.x, current.y, dp(12), paint);
-                paint.setColor(fresh?0xff0059e8:0xff778899); canvas.drawCircle(current.x, current.y, dp(8), paint);
+                positionCompass.draw(canvas,current.x,current.y,map.getCameraPosition().bearing,
+                        camera.orientationAvailable()?orientation:Double.NaN,fresh,positionCompassOn);
             }
         }
     }

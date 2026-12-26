@@ -26,7 +26,7 @@ public final class WindLayerPolicy {
                 || now - lastAttempt >= (lastSucceeded ? REFRESH_MS : RETRY_MS);
     }
 
-    /** Keep the fixed instrument between the compass and bottom controls, never over a sheet. */
+    /** Keep the fixed instrument between the search bar and bottom controls, never over a sheet. */
     public static boolean indicatorFits(int top, int height, int mapHeight, int reservedBottom, boolean sheetOpen) {
         return !sheetOpen && top >= 0 && height > 0 && mapHeight > 0 && reservedBottom >= 0
                 && (long) top + height <= (long) mapHeight - reservedBottom;

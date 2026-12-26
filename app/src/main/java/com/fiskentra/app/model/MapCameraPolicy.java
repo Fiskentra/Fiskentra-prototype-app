@@ -33,6 +33,11 @@ public final class MapCameraPolicy {
     public double orientation(double speed,double bearing,double sensor,boolean sensorReliable,long sampledAt,long now) {
         return orientation(speed,bearing,sensor,sensorReliable&&sensorFresh(sampledAt,now));
     }
+    /** Whole degrees and the nearest of eight directions, for example "40° NE". */
+    public static String directionLabel(double degrees) {
+        int whole=(int)Math.round(normalize(degrees))%360;
+        return whole+"\u00b0 "+new String[]{"N","NE","E","SE","S","SW","W","NW"}[(whole+22)/45%8];
+    }
     public static double normalize(double angle) { return (angle%360+360)%360; }
     public static double delta(double from,double to) { return (to-from+540)%360-180; }
 }

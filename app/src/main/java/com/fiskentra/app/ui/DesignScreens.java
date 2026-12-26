@@ -49,10 +49,10 @@ import java.util.*;
 
 /** Native, reference-led presentation. Persistence and integrations remain in the host. */
 public final class DesignScreens {
-    public static final int BG = Color.rgb(0, 17, 30), PANEL = Color.rgb(2, 22, 37);
-    public static final int LINE = Color.rgb(57, 65, 70), INK = Color.rgb(240, 232, 226);
-    public static final int MUTED = Color.rgb(184, 174, 168), BLUE = Color.rgb(0, 158, 255);
-    public static final int BUTTON = Color.rgb(0, 83, 211), LIME = Color.rgb(171, 211, 35);
+    public static final int BG = Palette.BACKGROUND, PANEL = Palette.PANEL;
+    public static final int LINE = Palette.LINE, INK = Palette.INK;
+    public static final int MUTED = Palette.MUTED, ACCENT = Palette.ACCENT, SKY = Palette.SKY;
+    public static final int LIME = Palette.ACCENT;
     public static final int AMBER = Color.rgb(255, 181, 0), PURPLE = Color.rgb(199, 139, 243);
     public static final int RED = Color.rgb(255, 75, 36);
 
@@ -156,7 +156,7 @@ public final class DesignScreens {
         }
     }
     public View navigation(String screen) {
-        LinearLayout bar = row(); bar.setBackgroundColor(0xff001e2e);
+        LinearLayout bar = row(); bar.setBackgroundColor(BG);
         int[] icons = {R.drawable.ic_map, R.drawable.ic_notebook, R.drawable.ic_bookmark, R.drawable.ic_bluetooth};
         String[] labels = {"Map", "Journal", "Saved", "Devices"};
         String[] routes = {"map", "log", "saved", "device"};
@@ -166,12 +166,12 @@ public final class DesignScreens {
         for (int n = 0; n < 4; n++) {
             final String target = routes[n];
             LinearLayout tab = col(); tab.setGravity(Gravity.CENTER); tab.setContentDescription(labels[n]);
-            tab.addView(icon(icons[n], n == selected ? BLUE : 0xffb7c9e6, 24));
-            TextView label = text(labels[n], 11, n == selected ? BLUE : 0xffb7c9e6, false); label.setTypeface(Typeface.DEFAULT);
+            tab.addView(icon(icons[n], n == selected ? ACCENT : Palette.MUTED, 24));
+            TextView label = text(labels[n], 11, n == selected ? ACCENT : Palette.MUTED, false); label.setTypeface(Typeface.DEFAULT);
             label.setGravity(Gravity.CENTER);label.setSingleLine(true);label.setHorizontallyScrolling(false);label.setPadding(dp(2),0,dp(2),0);
             label.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             tab.addView(label,new LinearLayout.LayoutParams(-1,dp(24)));
-            View underline = new View(a); underline.setBackgroundColor(n == selected ? BLUE : Color.TRANSPARENT);
+            View underline = new View(a); underline.setBackgroundColor(n == selected ? ACCENT : Color.TRANSPARENT);
             LinearLayout.LayoutParams underlineLp = new LinearLayout.LayoutParams(dp(28), dp(2)); underlineLp.topMargin = dp(3); tab.addView(underline, underlineLp);
             tab.setOnClickListener(v -> host.go(target));
             bar.addView(tab, new LinearLayout.LayoutParams(0, dp(56), 1));
@@ -189,7 +189,7 @@ public final class DesignScreens {
         if (back) bar.addView(iconButton(R.drawable.ic_arrow_left, "Back", a::onBackPressed));
         else {
             ImageView brand = new ImageView(a); brand.setImageResource(R.drawable.fiskentra_wordmark);
-            brand.setColorFilter(BLUE); brand.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            brand.setColorFilter(ACCENT); brand.setScaleType(ImageView.ScaleType.FIT_CENTER);
             brand.setContentDescription("Fiskentra home"); brand.setOnClickListener(v -> host.go("home"));
             bar.addView(brand, new LinearLayout.LayoutParams(dp(110), dp(36)));
         }
@@ -227,9 +227,9 @@ public final class DesignScreens {
         String[] labels = {"Forecast", "Map"};
         for (int i = 0; i < labels.length; i++) {
             final int index = i; boolean selected = i == 0 ? route.equals("home") : i == 1 && !route.equals("home");
-            LinearLayout cell = col(); TextView label = text(labels[i], 13, selected ? BLUE : MUTED, false);
+            LinearLayout cell = col(); TextView label = text(labels[i], 13, selected ? ACCENT : MUTED, false);
             label.setGravity(Gravity.CENTER); cell.addView(label, new LinearLayout.LayoutParams(-1, 0, 1));
-            View underline = new View(a); underline.setBackgroundColor(selected ? BLUE : LINE);
+            View underline = new View(a); underline.setBackgroundColor(selected ? ACCENT : LINE);
             cell.addView(underline, new LinearLayout.LayoutParams(-1, dp(selected ? 2 : 1)));
             cell.setOnClickListener(v -> host.go(index == 0 ? "home" : "map"));
             tabs.addView(cell, new LinearLayout.LayoutParams(0, -1, 1));
@@ -410,11 +410,11 @@ public final class DesignScreens {
         LinearLayout status = row();
         status.setPadding(dp(10), 0, dp(10), 0);
         status.setGravity(Gravity.CENTER_VERTICAL);
-        status.addView(tinyStatus(R.drawable.ic_bluetooth, s.connected ? "Flic connected" : "Flic offline", BLUE));
+        status.addView(tinyStatus(R.drawable.ic_bluetooth, s.connected ? "Flic connected" : "Flic offline", ACCENT));
         status.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
         status.addView(tinyStatus(R.drawable.ic_map_pin, gps(), MUTED));
         status.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
-        status.addView(tinyStatus(R.drawable.ic_download, "Local capture", BLUE));
+        status.addView(tinyStatus(R.drawable.ic_download, "Local capture", ACCENT));
         return status;
     }
 
@@ -488,7 +488,7 @@ public final class DesignScreens {
         body.addView(text(windSummary, 12, INK, false), gap(10));
 
         section(body, "Rain chance and cloud", "Next 5 days · % · dashed: cloud");
-        SeriesChart rainChart = new SeriesChart(times, rain, clouds, BLUE, start, end, 0, 100, 50, 3,
+        SeriesChart rainChart = new SeriesChart(times, rain, clouds, SKY, start, end, 0, 100, 50, 3,
                 "Precipitation probability and cloud cover, next 5 days");
         body.addView(!Double.isFinite(rainChart.low) ? rainChart : expandable(rainChart, "Open the rain chance and cloud chart full size", () -> openRainZoom(start, end)),
                 new LinearLayout.LayoutParams(-1, dp(96)));
@@ -570,8 +570,8 @@ public final class DesignScreens {
         String count = mine.isEmpty() ? "All " + FishingAdvisor.SPECIES.length + " fish"
                 : "My fish · " + mine.size() + " of " + FishingAdvisor.SPECIES.length;
         choice.addView(text(count, 13, INK, false), new LinearLayout.LayoutParams(0, -2, 1));
-        choice.addView(icon(R.drawable.ic_list_check, BLUE, 17));
-        TextView edit = text("CHOOSE FISH", 12, BLUE, false);
+        choice.addView(icon(R.drawable.ic_list_check, ACCENT, 17));
+        TextView edit = text("CHOOSE FISH", 12, ACCENT, false);
         edit.setPadding(dp(4), 0, 0, 0);
         choice.addView(edit);
         choice.setContentDescription(count + ". Choose which fish to show");
@@ -643,7 +643,7 @@ public final class DesignScreens {
             fish.addView(biteFish(bite.score), gap(3));
             fish.addView(text("Bite now " + bite.score + "/" + BiteOutlook.MAX + " · indicative", 11, MUTED, false));
         } else {
-            fish.addView(text("Change fish", 11, BLUE, false), gap(3));
+            fish.addView(text("Change fish", 11, ACCENT, false), gap(3));
         }
         fish.setContentDescription(s.species + (bite == null ? "" : ", bite outlook now " + bite.score + " of " + BiteOutlook.MAX)
                 + ". Change fish");
@@ -682,7 +682,7 @@ public final class DesignScreens {
 
         addDayHours(body, time);
         section(body,"Next 5 days",forecastCaption());body.addView(dailyStrip(false),gap(5));
-        if(s.forecast==null)body.addView(forecastLoadAction(false),gap(4));else body.addView(actionLink(R.drawable.ic_cloud_sun,"DETAILED FORECAST",BLUE,()->host.go("forecastDetail")),gap(4));
+        if(s.forecast==null)body.addView(forecastLoadAction(false),gap(4));else body.addView(actionLink(R.drawable.ic_cloud_sun,"DETAILED FORECAST",ACCENT,()->host.go("forecastDetail")),gap(4));
     }
 
     /**
@@ -798,7 +798,7 @@ public final class DesignScreens {
             ForecastDay d = upcoming.get(i);
             List<BiteOutlook> window = dayWindow(outlooks, d);
             LinearLayout cell = col(); cell.setGravity(Gravity.CENTER); cell.setPadding(dp(2), dp(5), dp(2), dp(5));
-            cell.addView(text(shortDate(d.date), 12, i == 0 ? BLUE : MUTED, false));
+            cell.addView(text(shortDate(d.date), 12, i == 0 ? ACCENT : MUTED, false));
             cell.addView(conditionIcon(d.weatherCode, INK, 27));
             TextView temperatures=text(temperature(d.maxTemperatureC) + " / " + temperature(d.minTemperatureC),12,INK,false);
             temperatures.setSingleLine(true);temperatures.setGravity(Gravity.CENTER);
@@ -904,7 +904,7 @@ public final class DesignScreens {
             label.setPadding(dp(10), 0, dp(6), 0);
             label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             addView(label, new LinearLayout.LayoutParams(0, -2, 1));
-            check = icon(R.drawable.ic_check, BLUE, 18);
+            check = icon(R.drawable.ic_check, ACCENT, 18);
             addView(check);
         }
 
@@ -920,7 +920,7 @@ public final class DesignScreens {
         @Override public void setChecked(boolean value) {
             checked = value;
             check.setVisibility(value ? VISIBLE : INVISIBLE);
-            setBackgroundColor(value ? 0xff073049 : Color.TRANSPARENT);
+            setBackgroundColor(value ? Palette.SELECTED : Color.TRANSPARENT);
         }
 
         @Override public void toggle() { setChecked(!checked); }
@@ -1163,7 +1163,7 @@ public final class DesignScreens {
                 : (s.forecastLoading ? "LOADING…" : "LOAD FORECAST");
         Runnable action = () -> host.command(needsLocation ? "weatherLocation" : "refresh");
         View view = fullButton ? button(label, R.drawable.ic_refresh, true, action)
-                : actionLink(R.drawable.ic_refresh, label, BLUE, action);
+                : actionLink(R.drawable.ic_refresh, label, ACCENT, action);
         view.setEnabled(!s.forecastLoading);
         return view;
     }
@@ -1241,7 +1241,7 @@ public final class DesignScreens {
     private View hourCell(ForecastHour hour, double pressureChange, BiteOutlook bite, boolean detailed) {
         LinearLayout cell = col();
         cell.setGravity(Gravity.CENTER);
-        cell.addView(text(hour == null ? "—" : weatherTime(hour.timeMillis, "HH:mm"), detailed ? 11 : 13, BLUE, false));
+        cell.addView(text(hour == null ? "—" : weatherTime(hour.timeMillis, "HH:mm"), detailed ? 11 : 13, ACCENT, false));
         cell.addView(hourIcon(hour == null ? -1 : hour.weatherCode, hour == null ? 0 : hour.timeMillis, MUTED, detailed ? 26 : 28));
         String temperature = hour == null ? "—" : temperature(hour.temperatureC);
         String speed = hour == null ? "—" : windSpeed(hour.windSpeedKmh);
@@ -1459,7 +1459,7 @@ public final class DesignScreens {
                 .withHour(now.getHour() / 3 * 3).toInstant().toEpochMilli();
         body.addView(biteTable(start, showAllFishOutlook, false, null), gap(4));
         String toggle = showAllFishOutlook ? "SHOW FEWER" : "SHOW ALL " + FishingAdvisor.SPECIES.length + " FISH";
-        body.addView(actionLink(showAllFishOutlook ? R.drawable.ic_arrow_left : R.drawable.ic_list_check, toggle, BLUE, () -> {
+        body.addView(actionLink(showAllFishOutlook ? R.drawable.ic_arrow_left : R.drawable.ic_list_check, toggle, ACCENT, () -> {
             showAllFishOutlook = !showAllFishOutlook;
             host.go("forecastDetail");
         }), gap(2));
@@ -1516,7 +1516,7 @@ public final class DesignScreens {
             picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             line.addView(picture, new LinearLayout.LayoutParams(dp(34), dp(24)));
         }
-        TextView name = text(fish, 12, selected ? BLUE : INK, selected);
+        TextView name = text(fish, 12, selected ? ACCENT : INK, selected);
         if (pictures) {
             name.setMaxLines(2);
             name.setPadding(dp(4), 0, dp(2), 0);
@@ -1732,7 +1732,7 @@ public final class DesignScreens {
         View layers=iconButton(R.drawable.ic_layers,"Map layers",()->host.go("map"));layers.setBackground(shape(BG,LINE,24));controls.addView(layers);
         FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(dp(40),-2,Gravity.TOP|Gravity.END);cp.setMargins(0,dp(10),dp(8),0);field.addView(controls,cp);
         if(active){LinearLayout actions=col();actions.setPadding(dp(8),dp(6),dp(8),dp(6));actions.addView(fieldButton("WAYPOINT","1 PRESS",R.drawable.ic_map_pin,AMBER,()->host.command("save:Waypoint")),gap(5));actions.addView(fieldButton("CATCH","2 PRESSES",R.drawable.ic_fish,LIME,()->host.command("save:Catch")),gap(5));actions.addView(fieldButton(s.paused?"RESUME TRACK":"PAUSE TRACK","HOLD",R.drawable.ic_route,PURPLE,()->host.command("toggleTrack")),gap(5));TextView background=text(s.paused?"● Track recording paused":"● Route recording continues with the screen locked",11,s.paused?AMBER:LIME,false);background.setGravity(Gravity.CENTER);actions.addView(background,gap(5));LinearLayout bottom=row();bottom.addView(tool(R.drawable.ic_player_pause,s.paused?"Resume":"Pause",()->host.command("toggleTrack")),weight());bottom.addView(tool(R.drawable.ic_player_stop,"Finish",()->host.command("finishTrip")),weight());actions.addView(bottom);root.addView(actions);
-        }else{LinearLayout destination=panel(8);LinearLayout detail=row();detail.addView(icon(R.drawable.ic_navigation,BLUE,32));LinearLayout label=col();label.setPadding(dp(8),0,0,0);label.addView(text(s.selected!=null?"Selected point":s.location!=null?"Your position":"Recent saved area · "+gps(),13,MUTED,false));label.addView(text(coords(),17,INK,false));detail.addView(label);destination.addView(detail,gap(8));destination.addView(button(s.active?"ACTIVE TRIP":"START TRIP",R.drawable.ic_navigation,true,()->host.go(s.active?"tripActive":"tripSetup")),gap(6));destination.addView(button("SAVE POINT",R.drawable.ic_map_pin,false,()->host.command("save:Waypoint")));root.addView(destination,gap(0));}
+        }else{LinearLayout destination=panel(8);LinearLayout detail=row();detail.addView(icon(R.drawable.ic_navigation,ACCENT,32));LinearLayout label=col();label.setPadding(dp(8),0,0,0);label.addView(text(s.selected!=null?"Selected point":s.location!=null?"Your position":"Recent saved area · "+gps(),13,MUTED,false));label.addView(text(coords(),17,INK,false));detail.addView(label);destination.addView(detail,gap(8));destination.addView(button(s.active?"ACTIVE TRIP":"START TRIP",R.drawable.ic_navigation,true,()->host.go(s.active?"tripActive":"tripSetup")),gap(6));destination.addView(button("SAVE POINT",R.drawable.ic_map_pin,false,()->host.command("save:Waypoint")));root.addView(destination,gap(0));}
         return root;
     }
     private View fieldButton(String title,String sub,int id,int color,Runnable action){LinearLayout b=row();b.setGravity(Gravity.CENTER_VERTICAL);b.setPadding(dp(12),dp(6),dp(12),dp(6));b.setBackground(shape(Color.argb(30,Color.red(color),Color.green(color),Color.blue(color)),color,5));b.addView(icon(id,color,38));LinearLayout copy=col();copy.setGravity(Gravity.CENTER);copy.addView(text(title,23,color,false));copy.addView(text(sub,13,color,false));b.addView(copy,new LinearLayout.LayoutParams(0,dp(48),1));b.setOnClickListener(v->action.run());return b;}
@@ -1755,7 +1755,7 @@ public final class DesignScreens {
         heading.setMinimumHeight(dp(44));
         heading.addView(text("Fishing journal", 19, INK, true), new LinearLayout.LayoutParams(0, -2, 1));
         if (running == null) {
-            View start = actionLink(R.drawable.ic_plus, "START DAY", BLUE, () -> host.command("startDay"));
+            View start = actionLink(R.drawable.ic_plus, "START DAY", ACCENT, () -> host.command("startDay"));
             start.setContentDescription("Start fishing day");
             start.setMinimumHeight(dp(44));
             start.setPadding(dp(8), 0, dp(8), 0);
@@ -1899,7 +1899,7 @@ public final class DesignScreens {
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(4), dp(5), dp(2), dp(5));
         head.setMinimumHeight(dp(48));
-        head.addView(icon(R.drawable.ic_route, day.isActive() ? LIME : BLUE, 26));
+        head.addView(icon(R.drawable.ic_route, day.isActive() ? LIME : SKY, 26));
         LinearLayout copy = col();
         copy.setPadding(dp(10), 0, dp(6), 0);
         copy.addView(text(day.isActive() ? "Fishing day · active" : "Fishing day", 16, INK, true));
@@ -1928,7 +1928,7 @@ public final class DesignScreens {
         }
         if (!all) {
             card.addView(divider());
-            View more = actionLink(R.drawable.ic_chevron_down, "SHOW ALL " + points.size(), BLUE, () -> {
+            View more = actionLink(R.drawable.ic_chevron_down, "SHOW ALL " + points.size(), ACCENT, () -> {
                 expandedTrips.add(day.id);
                 host.go("log");
             });
@@ -1957,7 +1957,7 @@ public final class DesignScreens {
         caption.setGravity(Gravity.CENTER);
         title.addView(caption, new LinearLayout.LayoutParams(0, -2, 1));
         if (!journalMonth.equals(YearMonth.from(today))) {
-            View back = actionLink(R.drawable.ic_calendar, "TODAY", BLUE, () -> showJournalMonth(YearMonth.from(today)));
+            View back = actionLink(R.drawable.ic_calendar, "TODAY", ACCENT, () -> showJournalMonth(YearMonth.from(today)));
             back.setContentDescription("Go to the current month");
             back.setMinimumHeight(dp(44));
             title.addView(back);
@@ -1988,7 +1988,7 @@ public final class DesignScreens {
         LinearLayout legend = row();
         legend.setGravity(Gravity.CENTER);
         legend.setPadding(0, dp(4), 0, 0);
-        legend.addView(journalLegend("Trip", BLUE));
+        legend.addView(journalLegend("Trip", SKY));
         legend.addView(journalLegend("Catch", LIME));
         legend.addView(journalLegend("Other", AMBER));
         calendar.addView(legend);
@@ -2000,8 +2000,8 @@ public final class DesignScreens {
         LinearLayout cell = col();
         cell.setGravity(Gravity.CENTER_HORIZONTAL);
         cell.setPadding(0, dp(3), 0, 0);
-        if (selected) cell.setBackground(shape(BUTTON, 0, 4));
-        else if (date.equals(today)) cell.setBackground(shape(Color.TRANSPARENT, BLUE, 4));
+        if (selected) cell.setBackground(shape(Palette.SELECTED, ACCENT, 4));
+        else if (date.equals(today)) cell.setBackground(shape(Color.TRANSPARENT, MUTED, 4));
         TextView number = text(String.valueOf(date.getDayOfMonth()), 13, inMonth ? INK : MUTED, selected || date.equals(today));
         number.setGravity(Gravity.CENTER);
         cell.addView(number);
@@ -2019,7 +2019,7 @@ public final class DesignScreens {
                 spoken.append(", ").append(temperature(day.weather.temperatureC)).append(' ').append(day.weather.condition());
             }
             int catches = day.catches(), other = day.points.size() - catches;
-            if (day.hasTrip()) { marks.addView(journalDot(BLUE)); spoken.append(", fishing day"); }
+            if (day.hasTrip()) { marks.addView(journalDot(SKY)); spoken.append(", fishing day"); }
             if (catches > 0) { marks.addView(journalDot(LIME)); spoken.append(", catches: ").append(catches); }
             if (other > 0) { marks.addView(journalDot(AMBER)); spoken.append(", other saved: ").append(other); }
         }
@@ -2143,9 +2143,9 @@ public final class DesignScreens {
         if(!path.isEmpty())LocalCatchPhoto.bind(photo,path,Math.max(dp(size),dp(120)));
         return photo;
     }
-    private View chip(String label,boolean selected,Runnable action){TextView t=text(label,12,selected?INK:MUTED,false);t.setSingleLine(true);t.setAutoSizeTextTypeUniformWithConfiguration(10,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);t.setGravity(Gravity.CENTER);t.setPadding(dp(3),dp(5),dp(3),dp(5));t.setMinimumHeight(dp(30));t.setBackground(shape(selected?BUTTON:BG,LINE,4));t.setOnClickListener(v->action.run());return t;}
+    private View chip(String label,boolean selected,Runnable action){TextView t=text(label,12,selected?Palette.ON_ACCENT:MUTED,false);t.setSingleLine(true);t.setAutoSizeTextTypeUniformWithConfiguration(10,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);t.setGravity(Gravity.CENTER);t.setPadding(dp(3),dp(5),dp(3),dp(5));t.setMinimumHeight(dp(30));t.setBackground(shape(selected?ACCENT:BG,selected?ACCENT:LINE,4));t.setOnClickListener(v->action.run());return t;}
     private View buildSaved(){LinearLayout root=base(false,false),body=scrollBody(root,8);section(body,"Saved",s.points.size()+" moments");EditText query=field("Search saved items",savedQuery,false);body.addView(query,gap(6));LinearLayout filters=row();for(String f:new String[]{"All","Catch","Waypoint","Tackle","Camp","Hazard"})filters.addView(chip(f,savedFilter.equals(f),()->{savedFilter=f;savedQuery=query.getText().toString();host.go("saved");}),weight());body.addView(filters,gap(6));LinearLayout sync=panel(5),syncRow=row();syncRow.setGravity(Gravity.CENTER_VERTICAL);syncRow.addView(icon(R.drawable.ic_cloud,INK,24));LinearLayout syncCopy=col();syncCopy.setPadding(dp(6),0,0,0);syncCopy.addView(text(a.getString(R.string.cloud_points_title),14,INK,false));syncCopy.addView(text(pointSyncSummary(),11,MUTED,false));syncRow.addView(syncCopy,new LinearLayout.LayoutParams(0,-2,1));syncRow.addView(button(a.getString(R.string.cloud_points_sync_action),0,true,this::openPointSync),new LinearLayout.LayoutParams(dp(76),dp(36)));sync.addView(syncRow);body.addView(sync,gap(6));LinearLayout items=col();body.addView(items);Runnable fill=()->{savedQuery=query.getText().toString();items.removeAllViews();int count=0;for(SavedPoint p:s.points){if(!savedFilter.equals("All")&&!p.type.startsWith(savedFilter))continue;String match=(pointName(p)+" "+p.note+" "+p.latitude+" "+p.longitude+" "+(p.catchDetails==null?"":p.catchDetails.notes)).toLowerCase(Locale.US);if(!match.contains(savedQuery.toLowerCase(Locale.US)))continue;items.addView(savedItem(p),gap(6));count++;}if(count==0)items.addView(infoCard(R.drawable.ic_search,"No saved items","Try another search or filter",null));};fill.run();watch(query,fill);return root;}
-    private View savedItem(SavedPoint p){LinearLayout card=panel(7),head=row();head.setGravity(Gravity.TOP);head.addView(icon(pointIcon(p.type),pointColor(p.type),30));LinearLayout copy=col();copy.setPadding(dp(7),0,0,0);copy.addView(text(pointName(p),17,INK,true));copy.addView(text(date(p.timestamp,"MM.dd.yyyy HH:mm")+(p.catchDetails!=null&&p.catchDetails.weightKg>0?String.format(Locale.US," · %.2f kg",p.catchDetails.weightKg):""),12,MUTED,false));copy.addView(text(pointCoordinates(p),12,MUTED,false));if(p.title!=null&&!p.title.isEmpty())copy.addView(text("Custom name · this phone",11,MUTED,false));if(p.weather!=null)copy.addView(text(temperature(p.weather.temperatureC)+" · "+p.weather.condition(),12,MUTED,false));if(p.note!=null&&!p.note.isEmpty())copy.addView(text(p.note,12,INK,false));if(p.catchDetails!=null&&!p.catchDetails.notes.isEmpty()&&!p.catchDetails.notes.equals(p.note))copy.addView(text(p.catchDetails.notes,12,INK,false));copy.addView(text(host.syncLabel(p),12,host.syncColor(p),false));head.addView(copy,new LinearLayout.LayoutParams(0,-2,1));head.addView(iconButton(R.drawable.ic_dots,"Point actions",()->pointMenu(p)));card.addView(head);card.addView(divider());LinearLayout actions=row();actions.addView(actionLink(R.drawable.ic_map_pin,p.hasLocation()?"ON MAP":a.getString(R.string.data_set_location),BLUE,()->host.point(p,"map")),weight());actions.addView(actionLink(R.drawable.ic_edit,"EDIT",BLUE,()->host.point(p,"edit")),weight());actions.addView(actionLink(R.drawable.ic_trash,"DELETE",RED,()->host.point(p,"delete")),weight());card.addView(actions);return card;}
+    private View savedItem(SavedPoint p){LinearLayout card=panel(7),head=row();head.setGravity(Gravity.TOP);head.addView(icon(pointIcon(p.type),pointColor(p.type),30));LinearLayout copy=col();copy.setPadding(dp(7),0,0,0);copy.addView(text(pointName(p),17,INK,true));copy.addView(text(date(p.timestamp,"MM.dd.yyyy HH:mm")+(p.catchDetails!=null&&p.catchDetails.weightKg>0?String.format(Locale.US," · %.2f kg",p.catchDetails.weightKg):""),12,MUTED,false));copy.addView(text(pointCoordinates(p),12,MUTED,false));if(p.title!=null&&!p.title.isEmpty())copy.addView(text("Custom name · this phone",11,MUTED,false));if(p.weather!=null)copy.addView(text(temperature(p.weather.temperatureC)+" · "+p.weather.condition(),12,MUTED,false));if(p.note!=null&&!p.note.isEmpty())copy.addView(text(p.note,12,INK,false));if(p.catchDetails!=null&&!p.catchDetails.notes.isEmpty()&&!p.catchDetails.notes.equals(p.note))copy.addView(text(p.catchDetails.notes,12,INK,false));copy.addView(text(host.syncLabel(p),12,host.syncColor(p),false));head.addView(copy,new LinearLayout.LayoutParams(0,-2,1));head.addView(iconButton(R.drawable.ic_dots,"Point actions",()->pointMenu(p)));card.addView(head);card.addView(divider());LinearLayout actions=row();actions.addView(actionLink(R.drawable.ic_map_pin,p.hasLocation()?"ON MAP":a.getString(R.string.data_set_location),ACCENT,()->host.point(p,"map")),weight());actions.addView(actionLink(R.drawable.ic_edit,"EDIT",ACCENT,()->host.point(p,"edit")),weight());actions.addView(actionLink(R.drawable.ic_trash,"DELETE",RED,()->host.point(p,"delete")),weight());card.addView(actions);return card;}
     private View actionLink(int id,String label,int color,Runnable run){LinearLayout r=row();r.setGravity(Gravity.CENTER);r.setMinimumHeight(dp(34));r.addView(icon(id,color,17));TextView t=text(label,12,color,false);t.setPadding(dp(4),0,0,0);r.addView(t);r.setContentDescription(label);r.setOnClickListener(v->run.run());return r;}
     private void pointMenu(SavedPoint p){List<String> labels=new ArrayList<>(),actions=new ArrayList<>();labels.add("Open map");actions.add("map");labels.add("Edit name, type & note");actions.add("edit");if("Catch".equals(p.type)){labels.add("Edit catch details");actions.add("catchEdit");labels.add("Add photo");actions.add("photo");}labels.add("Refresh weather");actions.add("weather");labels.add("Delete");actions.add("delete");new AlertDialog.Builder(a).setTitle(pointName(p)).setItems(labels.toArray(new String[0]),(d,w)->host.point(p,actions.get(w))).show();}
 
@@ -2194,7 +2194,7 @@ private View buildDevices(){LinearLayout root=base(false,false),body=scrollBody(
         if(s.summaryTrip!=null)body.addView(infoCard(R.drawable.ic_fish,"Bite outlook (auto)",tripOutlook(s.summaryTrip),()->showTripOutlook(s.summaryTrip,catches)),gap(10));
         body.addView(infoCard(R.drawable.ic_microphone,"Audio note","Coming soon",()->soon("Audio notes")),gap(10));
         LinearLayout graphs=row(),hours=panel(6),lurePanel=panel(6);section(hours,"Catches by time","");hours.addView(new CatchHistogram(buckets),new LinearLayout.LayoutParams(-1,dp(106)));section(lurePanel,"Catches by lure","");
-        lurePanel.addView(new LureChart(lures,catches.size()),new LinearLayout.LayoutParams(-1,dp(76)));int index=0;int[] colors={BLUE,LIME,AMBER,PURPLE};
+        lurePanel.addView(new LureChart(lures,catches.size()),new LinearLayout.LayoutParams(-1,dp(76)));int index=0;int[] colors={SKY,LIME,AMBER,PURPLE};
         for(Map.Entry<String,Integer> entry:lures.entrySet()){LinearLayout legend=row();legend.addView(icon(R.drawable.ic_circle_check,colors[index++%colors.length],14));TextView label=text(entry.getKey()+" · "+Math.round(entry.getValue()*100f/catches.size())+"%",10,MUTED,false);label.setMaxLines(2);legend.addView(label,new LinearLayout.LayoutParams(0,-2,1));lurePanel.addView(legend);}
         graphs.addView(hours,new LinearLayout.LayoutParams(0,-1,1));LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,-1,1);right.leftMargin=dp(6);graphs.addView(lurePanel,right);body.addView(graphs,gap(10));
         body.addView(button("EDIT",R.drawable.ic_edit,true,()->{if(catches.isEmpty())host.go("log");else{String[] names=new String[catches.size()];for(int i=0;i<names.length;i++){SavedPoint point=catches.get(i);names[i]=date(point.timestamp,"HH:mm")+" · "+pointName(point);}new AlertDialog.Builder(a).setTitle("Choose a catch").setItems(names,(dialog,which)->host.point(catches.get(which),"catchEdit")).show();}}),gap(8));
@@ -2211,14 +2211,14 @@ private View buildDevices(){LinearLayout root=base(false,false),body=scrollBody(
         CatchHistogram(int[] counts){super(a);this.counts=counts;setContentDescription("Recorded catches in four-hour groups: "+Arrays.toString(counts));}
         @Override protected void onDraw(Canvas canvas){super.onDraw(canvas);int max=1,total=0;for(int count:counts){max=Math.max(max,count);total+=count;}float bottom=getHeight()-dp(20),top=dp(8),step=getWidth()/6f;paint.setTypeface(regular);paint.setTextSize(dp(10));paint.setStrokeWidth(dp(.5f));
             paint.setColor(LINE);for(int i=0;i<3;i++)canvas.drawLine(0,top+(bottom-top)*i/2,getWidth(),top+(bottom-top)*i/2,paint);
-            for(int i=0;i<counts.length;i++){float x=i*step;paint.setColor(i%2==0?BLUE:LIME);canvas.drawRect(x+dp(5),bottom-(bottom-top)*counts[i]/max,x+step-dp(5),bottom,paint);paint.setColor(MUTED);canvas.drawText(String.format(Locale.US,"%02d",i*4),x+dp(5),getHeight()-dp(5),paint);}
+            for(int i=0;i<counts.length;i++){float x=i*step;paint.setColor(i%2==0?SKY:LIME);canvas.drawRect(x+dp(5),bottom-(bottom-top)*counts[i]/max,x+step-dp(5),bottom,paint);paint.setColor(MUTED);canvas.drawText(String.format(Locale.US,"%02d",i*4),x+dp(5),getHeight()-dp(5),paint);}
             if(total==0){paint.setColor(MUTED);canvas.drawText("No catches yet",dp(12),getHeight()/2f,paint);}
         }
     }
     private final class LureChart extends View {
         private final int total;private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.RectF bounds=new android.graphics.RectF();
-        private final int[] colors={BLUE,LIME,AMBER,PURPLE};
+        private final int[] colors={SKY,LIME,AMBER,PURPLE};
         private final float[] sweeps;private final String totalLabel;
         LureChart(Map<String,Integer> values,int total){super(a);this.total=total;sweeps=new float[values.size()];int index=0;for(int value:values.values())sweeps[index++]=total==0?0:value*360f/total;totalLabel=java.text.NumberFormat.getIntegerInstance().format(total);setContentDescription("Recorded catches by lure: "+values.toString());}
         @Override protected void onDraw(Canvas canvas){super.onDraw(canvas);float size=Math.min(getWidth(),getHeight())-dp(18),left=(getWidth()-size)/2f,top=dp(9);bounds.set(left,top,left+size,top+size);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(13));float angle=-90;if(total==0){paint.setColor(LINE);canvas.drawArc(bounds,0,360,false,paint);}else for(int index=0;index<sweeps.length;index++){paint.setColor(colors[index%colors.length]);canvas.drawArc(bounds,angle,sweeps[index],false,paint);angle+=sweeps[index];}paint.setStyle(Paint.Style.FILL);paint.setColor(INK);paint.setTypeface(semibold);paint.setTextSize(dp(19));canvas.drawText(totalLabel,(getWidth()-paint.measureText(totalLabel))/2f,getHeight()/2f+dp(7),paint);}
@@ -2228,9 +2228,9 @@ private View buildDevices(){LinearLayout root=base(false,false),body=scrollBody(
     private LinearLayout authBase() { return authBase(false); }
     private LinearLayout authBase(boolean spacious) {
         LinearLayout root=col();root.setBackgroundColor(BG);
-        if(spacious){FrameLayout header=new FrameLayout(a);header.addView(iconButton(R.drawable.ic_arrow_left,"Back",a::onBackPressed),new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.TOP|Gravity.START));ImageView mark=new ImageView(a);mark.setImageResource(R.drawable.fiskentra_wordmark);mark.setColorFilter(BLUE);mark.setScaleType(ImageView.ScaleType.FIT_CENTER);FrameLayout.LayoutParams mp=new FrameLayout.LayoutParams(dp(200),dp(60),Gravity.TOP|Gravity.CENTER_HORIZONTAL);mp.topMargin=dp(70);header.addView(mark,mp);root.addView(header,new LinearLayout.LayoutParams(-1,dp(150)));return root;}
+        if(spacious){FrameLayout header=new FrameLayout(a);header.addView(iconButton(R.drawable.ic_arrow_left,"Back",a::onBackPressed),new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.TOP|Gravity.START));ImageView mark=new ImageView(a);mark.setImageResource(R.drawable.fiskentra_wordmark);mark.setColorFilter(ACCENT);mark.setScaleType(ImageView.ScaleType.FIT_CENTER);FrameLayout.LayoutParams mp=new FrameLayout.LayoutParams(dp(200),dp(60),Gravity.TOP|Gravity.CENTER_HORIZONTAL);mp.topMargin=dp(70);header.addView(mark,mp);root.addView(header,new LinearLayout.LayoutParams(-1,dp(150)));return root;}
         LinearLayout top=row();top.setGravity(Gravity.CENTER_VERTICAL);top.addView(iconButton(R.drawable.ic_arrow_left,"Back",a::onBackPressed));
-        ImageView logo=new ImageView(a);logo.setImageResource(R.drawable.fiskentra_wordmark);logo.setColorFilter(BLUE);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        ImageView logo=new ImageView(a);logo.setImageResource(R.drawable.fiskentra_wordmark);logo.setColorFilter(ACCENT);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(52),1);lp.setMargins(dp(24),0,dp(64),0);top.addView(logo,lp);
         root.addView(top,new LinearLayout.LayoutParams(-1,dp(70)));return root;
     }
@@ -2239,7 +2239,7 @@ private View buildDevices(){LinearLayout root=base(false,false),body=scrollBody(
         ImageView lake=new ImageView(a);lake.setImageResource(R.drawable.fiskentra_lake_hero);lake.setScaleType(ImageView.ScaleType.CENTER_CROP);
         scene.addView(lake,new FrameLayout.LayoutParams(-1,dp(280),Gravity.TOP));
         LinearLayout root=col();root.setPadding(dp(18),dp(110),dp(18),dp(18));
-        ImageView logo=new ImageView(a);logo.setImageResource(R.drawable.fiskentra_wordmark);logo.setColorFilter(BLUE);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        ImageView logo=new ImageView(a);logo.setImageResource(R.drawable.fiskentra_wordmark);logo.setColorFilter(ACCENT);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         root.addView(logo,new LinearLayout.LayoutParams(-1,dp(72)));
         root.addView(new View(a),new LinearLayout.LayoutParams(1,dp(42)));
         TextView title=text("Plan the water.\nRemember the moment.",30,INK,true);title.setGravity(Gravity.CENTER);root.addView(title,gap(18));
@@ -2247,7 +2247,7 @@ private View buildDevices(){LinearLayout root=base(false,false),body=scrollBody(
         root.addView(new View(a),new LinearLayout.LayoutParams(1,0,1));
         root.addView(button("CREATE ACCOUNT",0,true,()->host.go("auth:signup")),gap(10));
         root.addView(button("SIGN IN",0,false,()->host.go("auth:signin")),gap(10));
-        root.addView(actionLink(R.drawable.ic_arrow_right,"EXPLORE FISKENTRA",BLUE,()->host.command("continueLocal")),gap(10));
+        root.addView(actionLink(R.drawable.ic_arrow_right,"EXPLORE FISKENTRA",ACCENT,()->host.command("continueLocal")),gap(10));
         root.addView(actionLink(R.drawable.ic_shield_check,"PRIVACY & TERMS",MUTED,()->soon("Public policies")));
         scene.addView(root,new FrameLayout.LayoutParams(-1,-1));return scene;
     }
@@ -2276,8 +2276,8 @@ private View buildDevices(){LinearLayout root=base(false,false),body=scrollBody(
         if(!signup&&!recover){
             LinearLayout options=row();options.setGravity(Gravity.CENTER_VERTICAL);
             TextView retained=text("Stay signed in",16,MUTED,false);
-            options.addView(icon(R.drawable.ic_check,BLUE,20));options.addView(retained,new LinearLayout.LayoutParams(0,-2,1));
-            TextView forgot=text("Forgot password?",17,BLUE,false);forgot.setPadding(dp(6),dp(10),0,dp(10));forgot.setOnClickListener(v->host.go("auth:recover"));options.addView(forgot);
+            options.addView(icon(R.drawable.ic_check,ACCENT,20));options.addView(retained,new LinearLayout.LayoutParams(0,-2,1));
+            TextView forgot=text("Forgot password?",17,ACCENT,false);forgot.setPadding(dp(6),dp(10),0,dp(10));forgot.setOnClickListener(v->host.go("auth:recover"));options.addView(forgot);
             body.addView(options,gap(30));
         }
         if(!s.authStatus.isEmpty())body.addView(text(s.authStatus,16,s.authError?RED:MUTED,false),gap(14));
@@ -2288,7 +2288,7 @@ private View buildDevices(){LinearLayout root=base(false,false),body=scrollBody(
             LinearLayout or=row();or.setGravity(Gravity.CENTER_VERTICAL);View left=divider(),right=divider();or.addView(left,new LinearLayout.LayoutParams(0,dp(1),1));TextView middle=text("or",18,MUTED,false);middle.setPadding(dp(18),0,dp(18),0);or.addView(middle);or.addView(right,new LinearLayout.LayoutParams(0,dp(1),1));body.addView(or,gap(20));
             View google=button("CONTINUE WITH GOOGLE",0,false,()->soon("Google sign-in"));google.setMinimumHeight(dp(58));body.addView(google,gap(26));
         }
-        TextView change=text(signup||recover?"Back to sign in":"New to Fiskentra? Create account",18,BLUE,false);change.setGravity(Gravity.CENTER);change.setPadding(0,dp(10),0,dp(10));change.setOnClickListener(v->host.go(signup||recover?"auth:signin":"auth:signup"));body.addView(change,gap(22));
+        TextView change=text(signup||recover?"Back to sign in":"New to Fiskentra? Create account",18,ACCENT,false);change.setGravity(Gravity.CENTER);change.setPadding(0,dp(10),0,dp(10));change.setOnClickListener(v->host.go(signup||recover?"auth:signin":"auth:signup"));body.addView(change,gap(22));
         LinearLayout privacy=row();privacy.setGravity(Gravity.CENTER);privacy.addView(icon(R.drawable.ic_lock,MUTED,18));TextView privacyText=text("Your fishing locations stay private.",16,MUTED,false);privacyText.setPadding(dp(8),0,0,0);privacy.addView(privacyText);body.addView(privacy);
         return root;
     }
@@ -2297,7 +2297,7 @@ private View buildDevices(){LinearLayout root=base(false,false),body=scrollBody(
         final boolean[] visible={false};View eye=iconButton(R.drawable.ic_eye,"Show or hide password",()->{visible[0]=!visible[0];int caret=input.getSelectionStart();input.setInputType(InputType.TYPE_CLASS_TEXT|(visible[0]?InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD:InputType.TYPE_TEXT_VARIATION_PASSWORD));input.setTypeface(regular);input.setSelection(Math.max(0,Math.min(caret,input.length())));});box.addView(eye);return box;
     }
     private void labelField(LinearLayout body,String label,EditText input){input.setMinimumHeight(dp(58));input.setTextSize(20);body.addView(text(label,18,INK,false),gap(8));body.addView(input,gap(24));}
-    private View accessCard(int id,String title,String subtitle,boolean allowed){LinearLayout card=row();card.setPadding(dp(10),dp(12),dp(10),dp(12));card.setGravity(Gravity.CENTER_VERTICAL);card.setMinimumHeight(dp(68));card.setBackground(shape(PANEL,LINE,4));card.addView(icon(id,BLUE,34));LinearLayout copy=col();copy.setPadding(dp(8),0,0,0);copy.addView(text(title,16,INK,false));copy.addView(text(subtitle,12,MUTED,false));card.addView(copy,new LinearLayout.LayoutParams(0,-2,1));card.addView(text(allowed?"Allowed":"Not allowed",12,allowed?LIME:MUTED,false));card.setOnClickListener(v->host.command("permissions"));return card;}
+    private View accessCard(int id,String title,String subtitle,boolean allowed){LinearLayout card=row();card.setPadding(dp(10),dp(12),dp(10),dp(12));card.setGravity(Gravity.CENTER_VERTICAL);card.setMinimumHeight(dp(68));card.setBackground(shape(PANEL,LINE,4));card.addView(icon(id,ACCENT,34));LinearLayout copy=col();copy.setPadding(dp(8),0,0,0);copy.addView(text(title,16,INK,false));copy.addView(text(subtitle,12,MUTED,false));card.addView(copy,new LinearLayout.LayoutParams(0,-2,1));card.addView(text(allowed?"Allowed":"Not allowed",12,allowed?LIME:MUTED,false));card.setOnClickListener(v->host.command("permissions"));return card;}
     private View verifyEmail(){
         LinearLayout root=authBase(),body=scrollBody(root,22);
         accountProgress(body,1);
@@ -2310,8 +2310,8 @@ private View buildDevices(){LinearLayout root=base(false,false),body=scrollBody(
         body.addView(text("Code entry is coming soon. For now, open the secure confirmation link in your email.",14,MUTED,false),gap(22));
         if(!s.authStatus.isEmpty())body.addView(text(s.authStatus,14,s.authError?RED:LIME,false),gap(14));
         body.addView(button("OPEN VERIFICATION EMAIL",0,true,()->host.command("openEmail")),gap(14));
-        body.addView(actionLink(R.drawable.ic_refresh,"RESEND EMAIL",BLUE,()->host.command("resend")),gap(14));
-        body.addView(actionLink(R.drawable.ic_edit,"CHANGE EMAIL",BLUE,()->host.go("auth:signup")),gap(22));
+        body.addView(actionLink(R.drawable.ic_refresh,"RESEND EMAIL",ACCENT,()->host.command("resend")),gap(14));
+        body.addView(actionLink(R.drawable.ic_edit,"CHANGE EMAIL",ACCENT,()->host.go("auth:signup")),gap(22));
         body.addView(text("After confirming your address, return to Fiskentra and sign in.",14,MUTED,false),gap(18));
         body.addView(new View(a),new LinearLayout.LayoutParams(1,0,1));
         body.addView(button("BACK TO SIGN IN",R.drawable.ic_arrow_left,false,()->host.go("auth:signin")));
@@ -2322,8 +2322,8 @@ private View buildDevices(){LinearLayout root=base(false,false),body=scrollBody(
         LinearLayout header=row();header.addView(iconButton(R.drawable.ic_arrow_left,"Back to sign in",()->host.go("auth:signin")));root.addView(header,new LinearLayout.LayoutParams(-1,dp(52)));
         LinearLayout body=scrollBody(root,22);body.setGravity(Gravity.CENTER_HORIZONTAL);
         body.addView(new View(a),new LinearLayout.LayoutParams(1,dp(56)));
-        FrameLayout badge=new FrameLayout(a);badge.setBackground(shape(BG,BLUE,60));
-        ImageView envelope=icon(R.drawable.ic_mail,BLUE,64);envelope.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        FrameLayout badge=new FrameLayout(a);badge.setBackground(shape(BG,ACCENT,60));
+        ImageView envelope=icon(R.drawable.ic_mail,ACCENT,64);envelope.setScaleType(ImageView.ScaleType.FIT_CENTER);
         badge.addView(envelope,new FrameLayout.LayoutParams(dp(64),dp(64),Gravity.CENTER));
         body.addView(badge,new LinearLayout.LayoutParams(dp(110),dp(110)));
         TextView title=text("Check your email",30,INK,true);title.setGravity(Gravity.CENTER);LinearLayout.LayoutParams titleLp=gap(18);titleLp.topMargin=dp(30);body.addView(title,titleLp);
@@ -2332,32 +2332,32 @@ private View buildDevices(){LinearLayout root=base(false,false),body=scrollBody(
         body.addView(new View(a),new LinearLayout.LayoutParams(1,0,1));
         body.addView(button("OPEN EMAIL APP",0,true,()->host.command("openEmail")),gap(12));
         body.addView(button("RESEND LINK",0,false,()->host.command("resendReset")),gap(18));
-        body.addView(actionLink(R.drawable.ic_arrow_left,"USE A DIFFERENT EMAIL",BLUE,()->host.go("auth:recover")));
+        body.addView(actionLink(R.drawable.ic_arrow_left,"USE A DIFFERENT EMAIL",ACCENT,()->host.go("auth:recover")));
         return root;
     }
     private void accountProgress(LinearLayout body,int step){
         section(body,"Account setup","Step "+step+" of 3");LinearLayout progress=row();
-        for(int i=0;i<3;i++){View segment=new View(a);segment.setBackground(shape(i<step?BUTTON:LINE,0,2));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(4),1);lp.rightMargin=i<2?dp(4):0;progress.addView(segment,lp);}body.addView(progress,gap(24));
+        for(int i=0;i<3;i++){View segment=new View(a);segment.setBackground(shape(i<step?ACCENT:LINE,0,2));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(4),1);lp.rightMargin=i<2?dp(4):0;progress.addView(segment,lp);}body.addView(progress,gap(24));
     }
     private View profileSetup(){
         LinearLayout root=authBase(),body=scrollBody(root,20);accountProgress(body,2);body.addView(text("Set up your profile",30,INK,true),gap(22));
-        LinearLayout avatar=col();avatar.setGravity(Gravity.CENTER);avatar.setBackground(shape(BG,BLUE,60));ImageView camera=icon(R.drawable.ic_camera,INK,32);camera.setScaleType(ImageView.ScaleType.FIT_CENTER);avatar.addView(camera);
-        TextView avatarLabel=text("ADD PHOTO",13,BLUE,false);avatarLabel.setGravity(Gravity.CENTER);avatar.addView(avatarLabel);avatar.setContentDescription("Add profile photo");avatar.setOnClickListener(v->soon("Profile photos"));
+        LinearLayout avatar=col();avatar.setGravity(Gravity.CENTER);avatar.setBackground(shape(BG,ACCENT,60));ImageView camera=icon(R.drawable.ic_camera,INK,32);camera.setScaleType(ImageView.ScaleType.FIT_CENTER);avatar.addView(camera);
+        TextView avatarLabel=text("ADD PHOTO",13,ACCENT,false);avatarLabel.setGravity(Gravity.CENTER);avatar.addView(avatarLabel);avatar.setContentDescription("Add profile photo");avatar.setOnClickListener(v->soon("Profile photos"));
         LinearLayout.LayoutParams avatarLp=new LinearLayout.LayoutParams(dp(108),dp(108));avatarLp.gravity=Gravity.CENTER_HORIZONTAL;avatarLp.bottomMargin=dp(22);body.addView(avatar,avatarLp);
         body.addView(text("Display name",17,INK,false),gap(6));EditText name=field("Set your display name",s.name,false);name.setFocusable(false);name.setContentDescription("Edit display name");name.setOnClickListener(v->{if(s.signedIn)host.command("editName");else host.go("auth:signin");});body.addView(name,gap(16));
         body.addView(text("Home region",17,INK,false),gap(6));LinearLayout region=row();region.setGravity(Gravity.CENTER_VERTICAL);region.setPadding(dp(10),dp(10),dp(6),dp(10));region.setBackground(shape(PANEL,LINE,4));region.addView(text("Coming soon",16,MUTED,false),new LinearLayout.LayoutParams(0,-2,1));region.addView(icon(R.drawable.ic_chevron_down,INK,22));region.setContentDescription("Home region");region.setOnClickListener(v->soon("Home region"));body.addView(region,gap(16));
-        body.addView(text("Primary activity",17,INK,false),gap(7));LinearLayout activities=row();View fishing=tool(R.drawable.ic_fish,"Fishing",()->message("Fishing","Fishing is the supported activity for this Android release."));fishing.setBackground(shape(BUTTON,BLUE,4));activities.addView(fishing,weight());activities.addView(tool(R.drawable.ic_route,"Hiking",()->soon("Hiking mode")),weight());activities.addView(tool(R.drawable.ic_current_location,"Hunting",()->soon("Hunting mode")),weight());body.addView(activities,gap(16));
+        body.addView(text("Primary activity",17,INK,false),gap(7));LinearLayout activities=row();View fishing=tool(R.drawable.ic_fish,"Fishing",()->message("Fishing","Fishing is the supported activity for this Android release."));fishing.setBackground(shape(Palette.SELECTED,ACCENT,4));activities.addView(fishing,weight());activities.addView(tool(R.drawable.ic_route,"Hiking",()->soon("Hiking mode")),weight());activities.addView(tool(R.drawable.ic_current_location,"Hunting",()->soon("Hunting mode")),weight());body.addView(activities,gap(16));
         body.addView(infoRow(R.drawable.ic_world,"Measurement units",s.imperial?"Imperial - mil/h":"Metric - km/h",null),gap(5));
         body.addView(text("Change measurement units in App settings.",13,MUTED,false),gap(16));
         body.addView(infoRow(R.drawable.ic_lock,"Catch locations",a.getString(R.string.cloud_points_location_storage),this::openPointSync),gap(8));body.addView(infoRow(R.drawable.ic_cloud,a.getString(R.string.cloud_points_title),pointSyncStatus(),this::openPointSync),gap(20));
-        View next=button("CONTINUE",0,true,()->host.go("flicRequired"));next.setMinimumHeight(dp(52));body.addView(next,gap(16));body.addView(actionLink(R.drawable.ic_arrow_left,"BACK",BLUE,()->host.go("profile")));return root;
+        View next=button("CONTINUE",0,true,()->host.go("flicRequired"));next.setMinimumHeight(dp(52));body.addView(next,gap(16));body.addView(actionLink(R.drawable.ic_arrow_left,"BACK",ACCENT,()->host.go("profile")));return root;
     }
-    private View flicRequired(){LinearLayout root=authBase(),body=scrollBody(root,18);section(body,"Device setup","Flic 2");ImageView device=new ImageView(a);device.setImageResource(R.drawable.flic2_setup_hero);device.setScaleType(ImageView.ScaleType.FIT_CENTER);body.addView(device,new LinearLayout.LayoutParams(-1,dp(180)));body.addView(text("Connect your field button",27,INK,false),gap(12));body.addView(text("Pair and test Flic 2 for instant field capture on the water.",16,MUTED,false),gap(16));body.addView(infoCard(R.drawable.ic_map_pin,"1 press","Save a waypoint",null),gap(10));body.addView(infoCard(R.drawable.ic_fish,"2 presses","Log a catch",null),gap(10));body.addView(infoCard(R.drawable.ic_fish_hook,"Hold","Start / pause / resume track",null),gap(16));body.addView(text("Bluetooth and location access are needed for field capture.",13,MUTED,false),gap(16));body.addView(button("SET UP FLIC 2",0,true,()->host.go("flicSetup")),gap(10));body.addView(actionLink(R.drawable.ic_arrow_right,"SET UP LATER",BLUE,()->host.command("continueLocal")));return root;}
-    private View buildFlicSetup(){LinearLayout root=authBase(),body=scrollBody(root,18);section(body,"Set up your Flic 2","Step "+(s.setupStep+1)+" of 4");LinearLayout progress=row();for(int i=0;i<4;i++){View segment=new View(a);segment.setBackgroundColor(i<=s.setupStep?BLUE:LINE);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(3),1);p.setMargins(dp(2),0,dp(2),dp(18));progress.addView(segment,p);}body.addView(progress);String[] titles={"Ready for the water","Connect your button","Test your Flic 2","You're ready to fish"};body.addView(text(titles[Math.max(0,Math.min(3,s.setupStep))],28,INK,true),gap(14));
+    private View flicRequired(){LinearLayout root=authBase(),body=scrollBody(root,18);section(body,"Device setup","Flic 2");ImageView device=new ImageView(a);device.setImageResource(R.drawable.flic2_setup_hero);device.setScaleType(ImageView.ScaleType.FIT_CENTER);body.addView(device,new LinearLayout.LayoutParams(-1,dp(180)));body.addView(text("Connect your field button",27,INK,false),gap(12));body.addView(text("Pair and test Flic 2 for instant field capture on the water.",16,MUTED,false),gap(16));body.addView(infoCard(R.drawable.ic_map_pin,"1 press","Save a waypoint",null),gap(10));body.addView(infoCard(R.drawable.ic_fish,"2 presses","Log a catch",null),gap(10));body.addView(infoCard(R.drawable.ic_fish_hook,"Hold","Start / pause / resume track",null),gap(16));body.addView(text("Bluetooth and location access are needed for field capture.",13,MUTED,false),gap(16));body.addView(button("SET UP FLIC 2",0,true,()->host.go("flicSetup")),gap(10));body.addView(actionLink(R.drawable.ic_arrow_right,"SET UP LATER",ACCENT,()->host.command("continueLocal")));return root;}
+    private View buildFlicSetup(){LinearLayout root=authBase(),body=scrollBody(root,18);section(body,"Set up your Flic 2","Step "+(s.setupStep+1)+" of 4");LinearLayout progress=row();for(int i=0;i<4;i++){View segment=new View(a);segment.setBackgroundColor(i<=s.setupStep?ACCENT:LINE);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(3),1);p.setMargins(dp(2),0,dp(2),dp(18));progress.addView(segment,p);}body.addView(progress);String[] titles={"Ready for the water","Connect your button","Test your Flic 2","You're ready to fish"};body.addView(text(titles[Math.max(0,Math.min(3,s.setupStep))],28,INK,true),gap(14));
         boolean ready;
         if(s.setupStep==0){body.addView(text("Allow the permissions Fiskentra needs to capture moments reliably.",16,MUTED,false),gap(16));body.addView(accessCard(R.drawable.ic_map_pin,"Precise location","Required for field events",s.gps),gap(12));body.addView(accessCard(R.drawable.ic_bluetooth,"Nearby devices","Required for Flic 2",s.bluetooth),gap(12));body.addView(accessCard(R.drawable.ic_bell,"Notifications","Background capture status",s.notifications),gap(16));body.addView(button("ALLOW PERMISSIONS",0,true,()->host.command("permissions")),gap(18));ready=s.gps&&s.bluetooth;}
         else if(s.setupStep==1){ImageView device=new ImageView(a);device.setImageResource(R.drawable.flic2_setup_hero);device.setScaleType(ImageView.ScaleType.FIT_CENTER);body.addView(device,new LinearLayout.LayoutParams(-1,dp(190)));body.addView(text("Keep Flic 2 close to your phone. Press and hold the button when pairing starts.",16,MUTED,false),gap(14));body.addView(infoCard(R.drawable.ic_bluetooth,s.device.isEmpty()?"Flic 2":s.device,s.connected?"Connected":"Not connected",null),gap(12));body.addView(text(s.status,13,MUTED,false),gap(12));body.addView(button("PAIR FLIC 2",R.drawable.ic_bluetooth,true,()->host.command("pair")),gap(16));ready=s.connected;}
-        else if(s.setupStep==2){body.addView(text("Press the physical button. These test presses will not create journal entries.",16,MUTED,false),gap(20));testRow(body,R.drawable.ic_map_pin,"Single press","Waypoint",s.singleTest);testRow(body,R.drawable.ic_fish,"Double press","Catch",s.doubleTest);testRow(body,R.drawable.ic_fish_hook,"Press and hold","Track recording",s.holdTest);body.addView(text(s.connected?"Listening for your Flic 2…":"Reconnect Flic 2 to continue.",14,s.connected?BLUE:AMBER,false),gap(18));ready=s.singleTest&&s.doubleTest&&s.holdTest;}
+        else if(s.setupStep==2){body.addView(text("Press the physical button. These test presses will not create journal entries.",16,MUTED,false),gap(20));testRow(body,R.drawable.ic_map_pin,"Single press","Waypoint",s.singleTest);testRow(body,R.drawable.ic_fish,"Double press","Catch",s.doubleTest);testRow(body,R.drawable.ic_fish_hook,"Press and hold","Track recording",s.holdTest);body.addView(text(s.connected?"Listening for your Flic 2…":"Reconnect Flic 2 to continue.",14,s.connected?ACCENT:AMBER,false),gap(18));ready=s.singleTest&&s.doubleTest&&s.holdTest;}
         else{ImageView readyImage=new ImageView(a);readyImage.setImageResource(R.drawable.flic2_setup_hero);readyImage.setScaleType(ImageView.ScaleType.FIT_CENTER);body.addView(readyImage,new LinearLayout.LayoutParams(-1,dp(170)));body.addView(icon(R.drawable.ic_circle_check,LIME,42),gap(12));body.addView(text(s.connected&&s.singleTest&&s.doubleTest&&s.holdTest?"Your button is connected and tested. Use one press for a waypoint, two for a catch, and hold to start, pause or resume track recording.":"Review the connection and test results below before heading out.",17,MUTED,false),gap(20));body.addView(infoCard(R.drawable.ic_bluetooth,"Flic 2",s.connected?"Connected":"Disconnected",null),gap(8));body.addView(infoCard(R.drawable.ic_map_pin,"Single press",s.singleTest?"Passed":"Not tested",null),gap(8));body.addView(infoCard(R.drawable.ic_fish,"Double press",s.doubleTest?"Passed":"Not tested",null),gap(8));body.addView(infoCard(R.drawable.ic_fish_hook,"Hold",s.holdTest?"Passed":"Not tested",null),gap(8));body.addView(infoCard(R.drawable.ic_current_location,"GPS",gps(),null),gap(8));ready=true;}
         body.addView(new View(a),new LinearLayout.LayoutParams(1,0,1));View next=button(s.setupStep==3?"ENTER FISKENTRA":"CONTINUE",R.drawable.ic_arrow_right,true,()->host.command("setupNext"));next.setEnabled(ready);next.setAlpha(ready?1f:.45f);body.addView(next,gap(12));if(s.setupStep>0)body.addView(actionLink(R.drawable.ic_arrow_left,"PREVIOUS STEP",MUTED,()->host.command("setupBack")),gap(8));body.addView(actionLink(R.drawable.ic_arrow_right,"SET UP LATER",MUTED,()->host.command("continueLocal")));return root;
     }
@@ -2371,7 +2371,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         EditText note=field("What should you remember here?",p.note==null?"":p.note,false);note.setSingleLine(false);note.setMinLines(3);note.setGravity(Gravity.TOP|Gravity.START);note.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(PointMetadata.MAX_NOTE_LENGTH)});
         String currentType=PointMetadata.isAllowedType(p.type)?p.type:"Waypoint";String[] selectedType={currentType};
         LinearLayout form=panel(4);form.addView(editorRow(R.drawable.ic_edit,"Name",name));form.addView(divider());
-        LinearLayout typeRow=row();typeRow.setGravity(Gravity.CENTER_VERTICAL);typeRow.setPadding(dp(4),dp(7),dp(4),dp(7));typeRow.addView(icon(pointIcon(currentType),pointColor(currentType),20));TextView typeLabel=text("Type",14,INK,false);typeLabel.setPadding(dp(8),0,0,0);typeRow.addView(typeLabel,new LinearLayout.LayoutParams(0,-2,1));TextView typeValue=text(currentType,14,BLUE,false);typeValue.setGravity(Gravity.END);typeRow.addView(typeValue);typeRow.addView(icon(R.drawable.ic_chevron_down,INK,18));
+        LinearLayout typeRow=row();typeRow.setGravity(Gravity.CENTER_VERTICAL);typeRow.setPadding(dp(4),dp(7),dp(4),dp(7));typeRow.addView(icon(pointIcon(currentType),pointColor(currentType),20));TextView typeLabel=text("Type",14,INK,false);typeLabel.setPadding(dp(8),0,0,0);typeRow.addView(typeLabel,new LinearLayout.LayoutParams(0,-2,1));TextView typeValue=text(currentType,14,ACCENT,false);typeValue.setGravity(Gravity.END);typeRow.addView(typeValue);typeRow.addView(icon(R.drawable.ic_chevron_down,INK,18));
         boolean catchLocked="Catch".equals(p.type)&&p.catchDetails!=null;typeRow.setContentDescription(catchLocked?"Type Catch. Catch type is locked while details exist":"Choose point type");typeRow.setOnClickListener(v->{if(catchLocked){message("Catch type is protected","Catch details are attached to this point. Editing or removing those details will be supported separately.");return;}int checked=Math.max(0,PointMetadata.TYPES.indexOf(selectedType[0]));String[] choices=PointMetadata.TYPES.toArray(new String[0]);new AlertDialog.Builder(a).setTitle("Point type").setSingleChoiceItems(choices,checked,(dialog,which)->{selectedType[0]=choices[which];typeValue.setText(choices[which]);dialog.dismiss();}).setNegativeButton("Cancel",null).show();});form.addView(typeRow);form.addView(divider());
         form.addView(infoRow(R.drawable.ic_map_pin,p.hasLocation()?"Location":a.getString(R.string.data_set_location),pointCoordinates(p),()->host.point(p,"map")));form.addView(divider());form.addView(infoRow(R.drawable.ic_cloud,"Weather",p.weather==null?"Not captured":temperature(p.weather.temperatureC)+", "+p.weather.condition(),()->host.point(p,"weather")));form.addView(divider());
         LinearLayout noteBox=col();noteBox.setPadding(dp(8),dp(8),dp(8),dp(8));noteBox.addView(text("NOTE",12,MUTED,true),gap(4));noteBox.addView(note,new LinearLayout.LayoutParams(-1,dp(88)));form.addView(noteBox);body.addView(form,gap(8));
@@ -2476,7 +2476,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
     private TextView text(String value, int size, int color, boolean bold) { TextView t = new TextView(a); t.setText(value); t.setTextSize(size<18?size+3:size); t.setTextColor(color); t.setTypeface(bold ? semibold : regular); t.setIncludeFontPadding(false); return t; }
     private ImageView icon(int id, int color, int size) { ImageView v = new ImageView(a); v.setImageResource(id); v.setColorFilter(color); v.setScaleType(ImageView.ScaleType.CENTER_INSIDE); v.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size))); v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); return v; }
     private View iconButton(int id, String label, Runnable action) { FrameLayout frame = new FrameLayout(a); frame.setLayoutParams(new LinearLayout.LayoutParams(dp(40),dp(44))); ImageView i = icon(id, INK, 22); frame.addView(i,new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER)); frame.setContentDescription(label); frame.setOnClickListener(v -> action.run()); return frame; }
-    private View button(String title, int id, boolean primary, Runnable action) { LinearLayout b = row(); b.setGravity(Gravity.CENTER); b.setMinimumHeight(dp(44)); b.setPadding(dp(5),dp(7),dp(5),dp(7)); b.setBackground(shape(primary ? BUTTON : BG, primary ? BUTTON : BLUE,4)); if(id!=0) { b.addView(icon(id, primary ? INK : BLUE,22)); View gap=new View(a); b.addView(gap,new LinearLayout.LayoutParams(dp(8),1)); } TextView t=text(title,16,primary?INK:BLUE,false); t.setGravity(Gravity.CENTER); b.addView(t); b.setContentDescription(title); b.setOnClickListener(v -> action.run()); return b; }
+    private View button(String title, int id, boolean primary, Runnable action) { LinearLayout b = row(); b.setGravity(Gravity.CENTER); b.setMinimumHeight(dp(44)); b.setPadding(dp(5),dp(7),dp(5),dp(7)); b.setBackground(shape(primary ? ACCENT : BG,ACCENT,4)); if(id!=0) { b.addView(icon(id, primary ? Palette.ON_ACCENT : ACCENT,22)); View gap=new View(a); b.addView(gap,new LinearLayout.LayoutParams(dp(8),1)); } TextView t=text(title,16,primary?Palette.ON_ACCENT:ACCENT,false); t.setGravity(Gravity.CENTER); b.addView(t); b.setContentDescription(title); b.setOnClickListener(v -> action.run()); return b; }
     private GradientDrawable shape(int fill, int border, int radius) { GradientDrawable d=new GradientDrawable(); d.setColor(fill); d.setCornerRadius(dp(radius)); if(border!=0)d.setStroke(dp(1),border);return d; }
     private LinearLayout.LayoutParams gap(int bottom) { LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(bottom);return p; }
     private LinearLayout.LayoutParams weight() { LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),0,dp(2),0);return p; }
@@ -2486,7 +2486,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
     private View tinyStatus(int id,String value,int color) { LinearLayout box=row();box.setGravity(Gravity.CENTER_VERTICAL);box.addView(icon(id,color,14));TextView label=text(value,10,color,false);label.setSingleLine(true);label.setPadding(dp(3),0,0,0);box.addView(label);return box; }
     private View infoRow(int id,String title,String value,Runnable action) { LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(4),dp(7),dp(4),dp(7));r.setMinimumHeight(dp(36));r.addView(icon(id,MUTED,22));TextView l=text(title,14,INK,false);l.setPadding(dp(8),0,dp(6),0);r.addView(l,new LinearLayout.LayoutParams(0,-2,1));TextView detail=text(value,13,MUTED,false);detail.setMaxWidth(dp(165));detail.setGravity(Gravity.END);r.addView(detail);if(action!=null){r.addView(icon(R.drawable.ic_chevron_right,INK,18));r.setOnClickListener(v->action.run());}return r; }
     private View infoCard(int id,String title,String value,Runnable action) { LinearLayout p=panel(4);p.addView(infoRow(id,title,value,action));return p; }
-    private View toggle(int id,String title,boolean enabled,Runnable action) { LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(5),dp(4),dp(5),dp(4));r.addView(icon(id,MUTED,22));TextView label=text(title,14,INK,false);label.setPadding(dp(8),0,0,0);r.addView(label,new LinearLayout.LayoutParams(0,-2,1));Switch sw=new Switch(a);sw.setChecked(enabled);sw.setContentDescription(title);sw.setButtonTintList(ColorStateList.valueOf(BLUE));final boolean[] reverting={false};sw.setOnCheckedChangeListener((b,c)->{if(reverting[0])return;if(action==null){reverting[0]=true;sw.setChecked(enabled);reverting[0]=false;soon(title);}else action.run();});r.addView(sw);return r; }
+    private View toggle(int id,String title,boolean enabled,Runnable action) { LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(5),dp(4),dp(5),dp(4));r.addView(icon(id,MUTED,22));TextView label=text(title,14,INK,false);label.setPadding(dp(8),0,0,0);r.addView(label,new LinearLayout.LayoutParams(0,-2,1));Switch sw=new Switch(a);sw.setChecked(enabled);sw.setContentDescription(title);sw.setButtonTintList(ColorStateList.valueOf(ACCENT));final boolean[] reverting={false};sw.setOnCheckedChangeListener((b,c)->{if(reverting[0])return;if(action==null){reverting[0]=true;sw.setChecked(enabled);reverting[0]=false;soon(title);}else action.run();});r.addView(sw);return r; }
     private EditText field(String hint,String value,boolean number) { EditText e=new EditText(a);e.setText(value);e.setHint(hint);e.setTextColor(INK);e.setHintTextColor(MUTED);e.setTextSize(16);e.setTypeface(regular);e.setSingleLine(true);e.setPadding(dp(10),dp(9),dp(10),dp(9));e.setBackground(shape(PANEL,LINE,4));e.setInputType(number?InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL:InputType.TYPE_CLASS_TEXT);e.setMinimumHeight(dp(44));return e; }
     private void watch(EditText edit,Runnable action) {edit.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence x,int st,int c,int af){}public void onTextChanged(CharSequence x,int st,int b,int c){action.run();}public void afterTextChanged(Editable e){}});}
     private void openPointSync() { host.command("sync"); }
@@ -2628,7 +2628,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         return image;
     }
     private int pointIcon(String type){if("Catch".equals(type))return R.drawable.ic_fish;if("Tackle change".equals(type))return R.drawable.ic_fish_hook;if("Camp".equals(type))return R.drawable.ic_tent;if("Hazard".equals(type))return R.drawable.ic_alert_triangle;return R.drawable.ic_map_pin;}
-    private int pointColor(String type){if("Catch".equals(type))return LIME;if("Tackle change".equals(type))return PURPLE;if("Hazard".equals(type))return RED;if("Camp".equals(type))return BLUE;return AMBER;}
+    private int pointColor(String type){if("Catch".equals(type))return LIME;if("Tackle change".equals(type))return PURPLE;if("Hazard".equals(type))return RED;if("Camp".equals(type))return SKY;return AMBER;}
     private int dp(float v){return Math.round(v*a.getResources().getDisplayMetrics().density);}
 
     private void addWindChart(LinearLayout body) {
@@ -2658,7 +2658,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         chart.setOnClickListener(v -> open.run());
         View button = iconButton(R.drawable.ic_maximize, label, open);
         GradientDrawable round = new GradientDrawable();
-        round.setColor(Color.argb(200, 2, 22, 37));
+        round.setColor((PANEL & 0xffffff) | 0xc8000000);
         round.setStroke(dp(1), LINE);
         round.setCornerRadius(dp(8));
         ImageView glyph = (ImageView) ((FrameLayout) button).getChildAt(0);
@@ -2741,7 +2741,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             fallen[i] = hour.precipitationMm;
         }
         ZoomChartView.Series series = zoomSeries("Rain chance and cloud", "% · dashed: cloud · bars: rain in " + (s.imperial ? "inches" : "mm"),
-                ChartData.points(times, rain, clouds, fallen), BLUE, 100,
+                ChartData.points(times, rain, clouds, fallen), SKY, 100,
                 v -> Math.round(v) + "%");
         series.floor = 0;
         series.ceiling = 100;
@@ -2797,7 +2797,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         }
         // At least 0.2 m, as on the small chart, so a near-flat Baltic curve does not look like tides.
         ZoomChartView.Series series = zoomSeries("Sea level", "modelled · " + (s.imperial ? "ft" : "m"),
-                ChartData.points(times, values, null, null), BLUE,
+                ChartData.points(times, values, null, null), SKY,
                 0.2 * perMetre, v -> seaLevel(v / perMetre));
         series.footer = "Not for navigation · check the official tide table";
         series.pastFooter = "Open-Meteo sea model · not for navigation, check the official tide table.";
@@ -2818,7 +2818,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         }
         ZoomChartView.Series series = zoomSeries("River flow", String.format(Locale.US,
                 "Largest river %.0f km away · m³/s · dashed: forecast", river.distanceKm),
-                ChartData.points(times, values, null, null), BLUE, 1,
+                ChartData.points(times, values, null, null), SKY, 1,
                 DesignScreens::discharge);
         series.zone = java.time.ZoneOffset.UTC;
         series.floor = 0;
@@ -3117,7 +3117,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             }
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(dp(1.5f));
-            paint.setColor(BLUE);
+            paint.setColor(SKY);
             canvas.drawPath(past, paint);
             paint.setPathEffect(dash);
             canvas.drawPath(future, paint);
@@ -3213,7 +3213,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
                 if (hour.timeMillis <= now && now < hour.timeMillis + 3_600_000L) { nowX = x; nowY = y; }
                 previous = hour;
             }
-            paint.setColor(BLUE);
+            paint.setColor(SKY);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(dp(1.5f));
             canvas.drawPath(line, paint);
@@ -3469,7 +3469,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
             canvas.drawPath(line, paint);
             if (Float.isFinite(nowX)) {
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(BLUE);
+                paint.setColor(SKY);
                 canvas.drawCircle(nowX, nowY, dp(3.5f), paint);
             }
         }

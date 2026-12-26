@@ -22,9 +22,9 @@ public final class MapSheet extends LinearLayout {
     MapSheet(Context c,Runnable close) { this(c, null, close); }
     private MapSheet(Context c, AttributeSet attributes, Runnable close) {
         super(c, attributes);setOrientation(VERTICAL);setPadding(dp(14),0,dp(14),dp(12));
-        GradientDrawable bg=new GradientDrawable();bg.setColor(0xff001e2e);bg.setCornerRadius(dp(18));bg.setStroke(dp(1),0xff53778f);setBackground(bg);setElevation(dp(6));
+        GradientDrawable bg=new GradientDrawable();bg.setColor(Palette.PANEL);bg.setCornerRadius(dp(18));bg.setStroke(dp(1),Palette.LINE);setBackground(bg);setElevation(dp(6));
         head=new LinearLayout(c);head.setGravity(Gravity.CENTER_VERTICAL);
-        handle=new SheetHandle(c);handle.setOnClickListener(v->setExpanded(!expanded));handle.setText("━");handle.setTextSize(24);handle.setTextColor(0xff94bce6);handle.setBackgroundColor(android.graphics.Color.TRANSPARENT);handle.setContentDescription(c.getString(R.string.map_expand));head.addView(handle,new LayoutParams(0,dp(48),1));
+        handle=new SheetHandle(c);handle.setOnClickListener(v->setExpanded(!expanded));handle.setText("━");handle.setTextSize(24);handle.setTextColor(Palette.MUTED);handle.setBackgroundColor(android.graphics.Color.TRANSPARENT);handle.setContentDescription(c.getString(R.string.map_expand));head.addView(handle,new LayoutParams(0,dp(48),1));
         ImageButton done=new ImageButton(c);done.setImageResource(R.drawable.ic_nav_close);done.setContentDescription(c.getString(R.string.map_close));done.setBackgroundColor(android.graphics.Color.TRANSPARENT);done.setPadding(dp(12),dp(12),dp(12),dp(12));done.setOnClickListener(v->{if(close!=null)close.run();else setVisibility(GONE);});head.addView(done,new LayoutParams(dp(48),dp(48)));addView(head);
         scroll=new ScrollView(c);scroll.setFillViewport(false);addView(scroll,new LayoutParams(-1,-2));
     }

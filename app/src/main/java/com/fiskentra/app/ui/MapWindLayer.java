@@ -229,8 +229,8 @@ final class MapWindLayer implements AutoCloseable {
         WindHud(Context context) {
             super(context); setOrientation(VERTICAL); setGravity(Gravity.CENTER_HORIZONTAL);
             int padding=dp(5); setPadding(padding,padding,padding,padding);
-            GradientDrawable background=new GradientDrawable();background.setColor(0xf2001e2e);
-            background.setCornerRadius(dp(12));background.setStroke(dp(1),0xff53778f);setBackground(background);
+            GradientDrawable background=new GradientDrawable();background.setColor(0xf2101210);
+            background.setCornerRadius(dp(12));background.setStroke(dp(1),Palette.LINE);setBackground(background);
             TextView title=label(10);title.setText(R.string.wind_hud_title);addView(title);
             arrow=new FlowArrow(context);addView(arrow,new LayoutParams(dp(32),dp(32)));
             speed=label(11);speed.setTypeface(Typeface.DEFAULT_BOLD);addView(speed);
@@ -244,7 +244,7 @@ final class MapWindLayer implements AutoCloseable {
             SpannableString creditText = new SpannableString(context.getText(R.string.wind_source));
             creditText.setSpan(new URLSpan("https://open-meteo.com/"), 0, creditText.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             credit.setText(creditText);
-            credit.setLinkTextColor(0xff8edaff);
+            credit.setLinkTextColor(Palette.ACCENT);
             credit.setMovementMethod(LinkMovementMethod.getInstance());
             credit.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
             addView(credit, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
@@ -253,7 +253,7 @@ final class MapWindLayer implements AutoCloseable {
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
             setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);unavailable();
         }
-        private TextView label(int size){TextView text=new TextView(getContext());text.setTextSize(size);text.setTextColor(0xffeff4ff);text.setGravity(Gravity.CENTER);text.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);return text;}
+        private TextView label(int size){TextView text=new TextView(getContext());text.setTextSize(size);text.setTextColor(Palette.INK);text.setGravity(Gravity.CENTER);text.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);return text;}
         private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
         void unavailable(){
             arrow.bearing=Float.NaN;arrow.invalidate();
@@ -276,7 +276,7 @@ final class MapWindLayer implements AutoCloseable {
             sampleTime.setText(time);
             hasSample=true;applyRows();reason.setVisibility(GONE);
             age.setText(getResources().getQuantityString(R.plurals.wind_age,(int)minutes,minutes));state.setText(status);
-            state.setTextColor(saved?0xffffbd63:0xff35dfd1);setContentDescription(description);
+            state.setTextColor(saved?0xffffbd63:Palette.ACCENT);setContentDescription(description);
         }
     }
 
@@ -288,8 +288,8 @@ final class MapWindLayer implements AutoCloseable {
         @Override protected void onDraw(Canvas canvas){
             super.onDraw(canvas);float scale=Math.min(getWidth(),getHeight())/32f;
             canvas.save();canvas.translate(getWidth()/2f,getHeight()/2f);canvas.scale(scale,scale);
-            paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(8);paint.setColor(0xffb7c9e6);canvas.drawText("N",0,-8,paint);
-            if(Float.isFinite(bearing)){canvas.rotate(bearing);path.rewind();path.moveTo(0,-7);path.lineTo(6,3);path.lineTo(2,2);path.lineTo(2,10);path.lineTo(-2,10);path.lineTo(-2,2);path.lineTo(-6,3);path.close();paint.setColor(0xff35dfd1);canvas.drawPath(path,paint);}
+            paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(8);paint.setColor(Palette.MUTED);canvas.drawText("N",0,-8,paint);
+            if(Float.isFinite(bearing)){canvas.rotate(bearing);path.rewind();path.moveTo(0,-7);path.lineTo(6,3);path.lineTo(2,2);path.lineTo(2,10);path.lineTo(-2,10);path.lineTo(-2,2);path.lineTo(-6,3);path.close();paint.setColor(Palette.ACCENT);canvas.drawPath(path,paint);}
             else {paint.setTextSize(16);canvas.drawText("—",0,9,paint);}canvas.restore();
         }
     }

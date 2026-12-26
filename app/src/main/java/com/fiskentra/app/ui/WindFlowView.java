@@ -200,7 +200,7 @@ final class WindFlowView extends View {
                 if (used[bucket] == 0) continue;
                 int alpha = (bucket % FADES + 1) * 255 / FADES;
                 paint.setStrokeWidth(density * (edge == 1 ? 3.4f : 1.9f));
-                paint.setColor(edge == 1 ? alpha / 2 << 24 | 0x001e2e : alpha << 24 | COLORS[bucket / FADES] & 0xffffff);
+                paint.setColor(edge == 1 ? alpha / 2 << 24 | 0x101210 : alpha << 24 | COLORS[bucket / FADES] & 0xffffff);
                 canvas.drawLines(lines[bucket], 0, used[bucket], paint);
             }
         }
@@ -219,7 +219,7 @@ final class WindFlowView extends View {
                 float endX = x + dx * length, endY = y + dy * length;
                 for (int edge = 1; edge >= 0; edge--) {
                     paint.setStrokeWidth(density * (edge == 1 ? 4 : 2));
-                    paint.setColor(edge == 1 ? 0x99001e2e : COLORS[color(speed)]);
+                    paint.setColor(edge == 1 ? 0x99101210 : COLORS[color(speed)]);
                     canvas.drawLine(x - dx * length, y - dy * length, endX, endY, paint);
                     canvas.drawLine(endX, endY, endX - (dx + dy) * tip, endY - (dy - dx) * tip, paint);
                     canvas.drawLine(endX, endY, endX - (dx - dy) * tip, endY - (dy + dx) * tip, paint);

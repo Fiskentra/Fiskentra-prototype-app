@@ -64,12 +64,12 @@ public final class BacktrackMapController implements AutoCloseable {
         LinearLayout heading = row(); title = text("", 18); title.setTypeface(Typeface.DEFAULT_BOLD); heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         panel.addView(heading);
         remaining = text("", 23); remaining.setTypeface(Typeface.DEFAULT_BOLD); panel.addView(remaining);
-        detail = text("", 13); detail.setTextColor(0xffb7c9e6); panel.addView(detail);
+        detail = text("", 13); detail.setTextColor(Palette.MUTED); panel.addView(detail);
         next = button(R.string.backtrack_continue, this::continueGap); panel.addView(next, new LinearLayout.LayoutParams(-1, -2));
         showNext = button(R.string.backtrack_next_section, () -> { if (displayed != null && displayedRoute != null && displayed.segmentIndex + 1 < displayedRoute.segments.size()) actions.preview(displayedRoute.segments.get(displayed.segmentIndex + 1).points.get(0)); }); panel.addView(showNext, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout buttons = row(); buttons.addView(button(R.string.backtrack_stop, this::stop), new LinearLayout.LayoutParams(0, -2, 1));
         buttons.addView(button(R.string.backtrack_full, () -> { if (displayedRoute != null) actions.overview(displayedRoute); }), new LinearLayout.LayoutParams(0, -2, 1)); panel.addView(buttons);
-        TextView options = text(activity.getString(R.string.backtrack_on_screen), 12); options.setTextColor(0xffb7c9e6); options.setMinHeight(dp(48)); options.setGravity(Gravity.CENTER_VERTICAL);
+        TextView options = text(activity.getString(R.string.backtrack_on_screen), 12); options.setTextColor(Palette.MUTED); options.setMinHeight(dp(48)); options.setGravity(Gravity.CENTER_VERTICAL);
         options.setContentDescription(activity.getString(R.string.backtrack_on_screen) + ". " + activity.getString(R.string.backtrack_options)); options.setOnClickListener(v -> options()); panel.addView(options);
         LinearLayout body = new LinearLayout(activity); body.setOrientation(LinearLayout.VERTICAL);
         while (panel.getChildCount() > 0) { View child = panel.getChildAt(0); panel.removeViewAt(0); body.addView(child); }
@@ -202,9 +202,9 @@ public final class BacktrackMapController implements AutoCloseable {
     private void dismissDialog() { if (dialog != null) { dialog.dismiss(); dialog = null; } }
     private void toast(int resource) { Toast.makeText(activity, resource, Toast.LENGTH_LONG).show(); }
     @Override public void close() { closed = true; generation++; dismissDialog(); worker.shutdownNow(); store.close(); }
-    private TextView text(String value, int size) { TextView view = new TextView(activity); view.setText(value); view.setTextSize(size); view.setTextColor(0xffeff4ff); view.setPadding(0, dp(3), 0, dp(3)); return view; }
-    private Button button(int text, Runnable action) { Button view = new Button(activity); view.setText(text); view.setAllCaps(false); view.setTextSize(14); view.setTextColor(0xffeff4ff); view.setMinHeight(dp(48)); view.setPadding(dp(8), dp(8), dp(8), dp(8)); view.setBackground(surface()); view.setOnClickListener(v -> action.run()); return view; }
+    private TextView text(String value, int size) { TextView view = new TextView(activity); view.setText(value); view.setTextSize(size); view.setTextColor(Palette.INK); view.setPadding(0, dp(3), 0, dp(3)); return view; }
+    private Button button(int text, Runnable action) { Button view = new Button(activity); view.setText(text); view.setAllCaps(false); view.setTextSize(14); view.setTextColor(Palette.INK); view.setMinHeight(dp(48)); view.setPadding(dp(8), dp(8), dp(8), dp(8)); view.setBackground(surface()); view.setOnClickListener(v -> action.run()); return view; }
     private LinearLayout row() { LinearLayout view = new LinearLayout(activity); view.setGravity(Gravity.CENTER_VERTICAL); return view; }
-    private GradientDrawable surface() { GradientDrawable shape = new GradientDrawable(); shape.setColor(0xff001e2e); shape.setCornerRadius(dp(14)); shape.setStroke(dp(1), 0xff53778f); return shape; }
+    private GradientDrawable surface() { GradientDrawable shape = new GradientDrawable(); shape.setColor(Palette.PANEL); shape.setCornerRadius(dp(14)); shape.setStroke(dp(1), Palette.LINE); return shape; }
     private int dp(int value) { return Math.round(value * activity.getResources().getDisplayMetrics().density); }
 }

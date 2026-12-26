@@ -15,6 +15,7 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import com.fiskentra.app.ui.Palette;
 import com.fiskentra.app.R;
 import com.fiskentra.app.model.OfflineAreaPolicy;
 import com.fiskentra.app.ui.MapTilerMapView;
@@ -32,7 +33,7 @@ public final class OfflineAreaPanel extends ScrollView {
         void previewDraft(OfflineMapController.Draft draft);
         void close();
     }
-    private static final int NAVY=Color.rgb(0,30,46),BLUE=Color.rgb(0,89,232),TEXT=Color.rgb(239,244,255),MUTED=Color.rgb(183,201,230),LINE=Color.rgb(83,119,143);
+    private static final int NAVY=Palette.PANEL,ACCENT=Palette.ACCENT,TEXT=Palette.INK,MUTED=Palette.MUTED,LINE=Palette.LINE;
     private final OfflineMapController controller;
     private final Host host;
     private final LinearLayout body,areas,draftBody;
@@ -56,7 +57,7 @@ public final class OfflineAreaPanel extends ScrollView {
         status=text("",13,MUTED,false);body.addView(status,compactGap());
         LinearLayout topActions=new LinearLayout(context);topActions.setOrientation(LinearLayout.HORIZONTAL);
         changeArea=button(R.string.offline_change_area,()->{editing=!editing;managing=false;if(!editing)host.previewDraft(null);updateDraft();});
-        changeArea.setBackground(background(BLUE,BLUE,12));
+        changeArea.setBackground(background(ACCENT,ACCENT,12));changeArea.setTextColor(Palette.ON_ACCENT);
         manage=button("Manage",()->{managing=!managing;editing=false;host.previewDraft(null);refresh();});
         LinearLayout.LayoutParams changeParams=new LinearLayout.LayoutParams(0,-2,1);changeParams.rightMargin=dp(6);
         topActions.addView(changeArea,changeParams);topActions.addView(manage,new LinearLayout.LayoutParams(0,-2,1));body.addView(topActions,gap());
@@ -73,12 +74,12 @@ public final class OfflineAreaPanel extends ScrollView {
         for(int km:new int[]{2,5,10}){Button choice=button(radiusText(km),()->{radius=km;updateDraft();});LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),0,dp(2),0);radii.addView(choice,p);choice.setTag(km);}
         draftBody.addView(radii,gap());
         style=text("",15,TEXT,true);style.setGravity(Gravity.CENTER_VERTICAL);style.setMinHeight(dp(48));style.setBackground(background(NAVY,LINE,12));style.setPadding(dp(12),dp(8),dp(12),dp(8));style.setOnClickListener(v->chooseStyle());draftBody.addView(style,gap());
-        validation=text("",13,Color.rgb(255,183,62),false);draftBody.addView(validation,gap());
+        validation=text("",13,Palette.AMBER,false);draftBody.addView(validation,gap());
         draftBody.addView(text(context.getString(R.string.offline_bounds_explanation),12,MUTED,false),gap());
         estimate=text("",12,MUTED,false);draftBody.addView(estimate,gap());
         draftBody.addView(text(context.getString(R.string.offline_estimate_limit),12,MUTED,false),gap());
         replacementNote=text(context.getString(R.string.offline_replacement_keeps_old),12,MUTED,false);draftBody.addView(replacementNote,gap());
-        download=button(R.string.offline_download,()->{if(draft!=null){editing=false;managing=false;host.previewDraft(null);controller.startDownload(name.getText().toString(),draft.latitude,draft.longitude,draft.radiusKm,draft.styleId);refresh();}});download.setBackground(background(BLUE,BLUE,14));draftBody.addView(download,gap());
+        download=button(R.string.offline_download,()->{if(draft!=null){editing=false;managing=false;host.previewDraft(null);controller.startDownload(name.getText().toString(),draft.latitude,draft.longitude,draft.radiusKm,draft.styleId);refresh();}});download.setBackground(background(ACCENT,ACCENT,14));download.setTextColor(Palette.ON_ACCENT);draftBody.addView(download,gap());
         editing=controller.snapshot().areas.isEmpty();refresh();
     }
 
@@ -101,9 +102,9 @@ public final class OfflineAreaPanel extends ScrollView {
         summary.setVisibility(compactReady?VISIBLE:GONE);
         if(compactReady)summary.setText(getContext().getString(R.string.ui_three_values,ready.styleName,radiusText(ready.radiusKm),formatBytes(getContext(),ready.completedBytes)));
         // A controller failure still takes precedence over a previously downloaded area's READY state.
-        status.setText(snapshot.status);status.setTextColor(compactReady&&snapshot.status.equals(ready.status)?Color.rgb(53,223,209):MUTED);
+        status.setText(snapshot.status);status.setTextColor(compactReady&&snapshot.status.equals(ready.status)?ACCENT:MUTED);
         changeArea.setText(editing?R.string.offline_cancel:R.string.offline_change_area);
-        manage.setVisibility(snapshot.areas.isEmpty()?GONE:VISIBLE);manage.setSelected(managing);manage.setBackground(background(managing?BLUE:NAVY,LINE,12));
+        manage.setVisibility(snapshot.areas.isEmpty()?GONE:VISIBLE);manage.setSelected(managing);manage.setBackground(background(managing?Palette.SELECTED:NAVY,managing?ACCENT:LINE,12));
         updateCoverage();
         StringBuilder key=new StringBuilder().append(snapshot.checked);for(OfflineMapController.Area area:snapshot.areas)key.append(area.id).append('/').append(area.state).append('/').append(area.progress).append('/').append(area.completedBytes).append('/').append(area.name).append('/').append(area.status).append(';');
         if(!renderedAreas.equals(key.toString())){renderedAreas=key.toString();areas.removeAllViews();for(OfflineMapController.Area area:snapshot.areas)addArea(area);}
@@ -119,7 +120,7 @@ public final class OfflineAreaPanel extends ScrollView {
         OfflineMapController.Area ready=controller.snapshot().readyArea;
         OfflineAreaPolicy.Coverage value=ready==null?OfflineAreaPolicy.Coverage.NO_AREA:ready.coverage(mapStyle,mapLatitude,mapLongitude,mapZoom);
         coverage.setText(getContext().getString(R.string.ui_label_value,getContext().getString(R.string.offline_coverage_title),getContext().getString(coverageResource(value))));
-        coverage.setTextColor(value==OfflineAreaPolicy.Coverage.AVAILABLE?TEXT:Color.rgb(255,183,62));
+        coverage.setTextColor(value==OfflineAreaPolicy.Coverage.AVAILABLE?TEXT:Palette.AMBER);
         route.setText(cachedRoute?R.string.offline_route_saved:R.string.offline_route_not_saved);
     }
     private void updateDraft(){
@@ -127,12 +128,12 @@ public final class OfflineAreaPanel extends ScrollView {
         if(hasCenter){try{draft=OfflineMapController.draft(latitude,longitude,radius,styleId);}catch(IllegalArgumentException invalid){validation.setText(OfflineMapController.invalidAreaResource(invalid));}}
         center.setText(hasCenter?getContext().getString(R.string.offline_center,latitude,longitude):getContext().getString(R.string.offline_choose_center_first));
         style.setText(getContext().getString(R.string.ui_label_value,getContext().getString(R.string.offline_style),MapTilerMapView.styleName(styleId)));
-        for(int i=0;i<draftBody.getChildCount();i++){View child=draftBody.getChildAt(i);if(child instanceof LinearLayout){LinearLayout row=(LinearLayout)child;for(int j=0;j<row.getChildCount();j++){View view=row.getChildAt(j);if(view instanceof Button&&view.getTag() instanceof Integer){int km=(Integer)view.getTag();((Button)view).setText(radiusText(km));view.setSelected(km==(int)radius);view.setBackground(background(km==(int)radius?BLUE:NAVY,LINE,12));}}}}
+        for(int i=0;i<draftBody.getChildCount();i++){View child=draftBody.getChildAt(i);if(child instanceof LinearLayout){LinearLayout row=(LinearLayout)child;for(int j=0;j<row.getChildCount();j++){View view=row.getChildAt(j);if(view instanceof Button&&view.getTag() instanceof Integer){int km=(Integer)view.getTag();((Button)view).setText(radiusText(km));view.setSelected(km==(int)radius);view.setBackground(background(km==(int)radius?Palette.SELECTED:NAVY,km==(int)radius?ACCENT:LINE,12));}}}}
         if(editing)host.previewDraft(draft);refresh();
     }
     private void addArea(OfflineMapController.Area area){
         LinearLayout card=column();card.setPadding(dp(12),dp(10),dp(12),dp(10));card.setBackground(background(NAVY,LINE,16));
-        card.addView(text(area.name,20,TEXT,true));card.addView(text(area.status,14,area.complete?Color.rgb(53,223,209):MUTED,true),gap());
+        card.addView(text(area.name,20,TEXT,true));card.addView(text(area.status,14,area.complete?ACCENT:MUTED,true),gap());
         card.addView(text(getContext().getString(R.string.offline_region_details,area.styleName,area.minZoom,area.maxZoom,radiusText(area.radiusKm)),12,MUTED,false),gap());
         ProgressBar progress=new ProgressBar(getContext(),null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setIndeterminate(area.indeterminate);progress.setProgress(Math.max(0,area.progress));card.addView(progress,new LinearLayout.LayoutParams(-1,dp(8)));
         String percent=area.indeterminate?getContext().getString(R.string.offline_progress_discovering):getContext().getString(R.string.offline_progress_percent,area.progress);

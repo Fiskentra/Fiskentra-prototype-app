@@ -31,6 +31,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.fiskentra.app.ui.Palette;
 import com.fiskentra.app.backend.SupabaseConnection;
 import com.fiskentra.app.backend.SupabaseAuthManager;
 import com.fiskentra.app.backend.SupabaseConfig;
@@ -92,14 +93,14 @@ public final class MainActivity extends ComponentActivity implements
     private static final int REQUEST_HAZARD_PERMISSIONS = 1004;
     private static final int REQUEST_WEATHER_LOCATION = 1005;
     private static final int REQUEST_IMPORT_GPX = 1006;
-    private static final int BG = Color.rgb(0, 21, 34);
-    private static final int SURFACE = Color.rgb(6, 27, 43);
-    private static final int SURFACE_2 = Color.rgb(10, 34, 53);
-    private static final int BORDER = Color.rgb(52, 73, 88);
-    private static final int TEXT = Color.rgb(244, 238, 232);
-    private static final int MUTED = Color.rgb(184, 171, 166);
-    private static final int ACCENT = Color.rgb(13, 124, 255);
-    private static final int SUCCESS = Color.rgb(165, 214, 50);
+    private static final int BG = Palette.BACKGROUND;
+    private static final int SURFACE = Palette.PANEL;
+    private static final int SURFACE_2 = Palette.SURFACE;
+    private static final int BORDER = Palette.LINE;
+    private static final int TEXT = Palette.INK;
+    private static final int MUTED = Palette.MUTED;
+    private static final int ACCENT = Palette.ACCENT;
+    private static final int SUCCESS = Palette.ACCENT;
     private static final int WARNING = Color.rgb(255, 176, 0);
     private static final int DANGER = Color.rgb(255, 69, 58);
     private static final String SYNC_PREFS = PointSyncQueue.PREFS;
@@ -341,7 +342,7 @@ public final class MainActivity extends ComponentActivity implements
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setGravity(Gravity.CENTER);
         nav.setPadding(0, 0, 0, 0);
-        nav.setBackground(roundRect(Color.rgb(3, 24, 38), BORDER, 1, 0));
+        nav.setBackground(roundRect(BG, BORDER, 1, 0));
         page.addView(nav, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
         setContentView(page);
@@ -607,8 +608,8 @@ public final class MainActivity extends ComponentActivity implements
         }
         // Leave the root screen to the system so predictive back-to-home remains available.
         if (appBackCallback != null) appBackCallback.setEnabled(!"home".equals(screen));
-        getWindow().setStatusBarColor("map".equals(screen) ? 0xff001e2e : BG);
-        getWindow().setNavigationBarColor("map".equals(screen) ? 0xff001e2e : BG);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
         updateFlicTestMode();
         content.removeAllViews();
         deviceStatusText = null;
@@ -896,7 +897,7 @@ public final class MainActivity extends ComponentActivity implements
                     cellLabel += " •";
                 }
                 TextView cell = text(cellLabel, dayWeather == null ? 12 : 10,
-                        selected ? Color.WHITE : (hasLog ? TEXT : MUTED),
+                        selected ? Palette.ON_ACCENT : (hasLog ? TEXT : MUTED),
                         hasLog || selected ? Typeface.BOLD : Typeface.NORMAL);
                 cell.setGravity(Gravity.CENTER);
                 cell.setBackground(roundRect(selected ? ACCENT : (hasLog ? SURFACE_2 : SURFACE), 10));
@@ -1786,7 +1787,7 @@ public final class MainActivity extends ComponentActivity implements
         button.setTextSize(10);
         button.setAllCaps(false);
         button.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        button.setTextColor(selected ? Color.WHITE : TEXT);
+        button.setTextColor(selected ? Palette.ON_ACCENT : TEXT);
         button.setBackground(roundRect(selected ? ACCENT : SURFACE_2, BORDER, 1, 7));
         button.setGravity(Gravity.CENTER);
         button.setPadding(dp(8), 0, dp(8), 0);
@@ -2733,7 +2734,7 @@ public final class MainActivity extends ComponentActivity implements
 
     private Button primaryButton(String label) {
         Button b = new Button(this);
-        b.setText(label); b.setTextColor(Color.WHITE); b.setTextSize(12); b.setAllCaps(false);
+        b.setText(label); b.setTextColor(Palette.ON_ACCENT); b.setTextSize(12); b.setAllCaps(false);
         b.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
         b.setBackground(roundRect(ACCENT, 7)); b.setGravity(Gravity.CENTER);
         return b;
