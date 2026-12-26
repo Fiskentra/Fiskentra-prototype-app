@@ -183,7 +183,7 @@ public final class MainActivity extends ComponentActivity implements
         if (connectionAlerts == null) connectionAlerts = ConnectionAlerts.get(this);
         String signals = FiskentraFlicService.isRunning() ? connectionAlerts.describe(fresh, flicConnected, flicManager.pairedButtonCount() > 0)
                 : connectionAlerts.update(fresh, flicConnected, flicManager.pairedButtonCount() > 0);
-        if (fieldPanel != null) fieldPanel.update(lastLocation, signals);
+        if (fieldPanel != null) { fieldPanel.setFlicBattery(flicManager.batteryPercent()); fieldPanel.update(lastLocation, signals); }
     }
     private View fieldMapScreen() {
         SharedPreferences fieldPrefs = getSharedPreferences("field_map", MODE_PRIVATE);
