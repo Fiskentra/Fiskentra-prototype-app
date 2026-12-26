@@ -70,7 +70,6 @@ public final class MapTilerMapView extends FrameLayout {
         default void onCameraMode(MapCameraPolicy.Mode mode, boolean orientationAvailable) {}
         default void onCameraIdle() {}
         /** The direction at the top of the map, in degrees from north. */
-        default void onMapBearing(double degrees) {}
         default void onMapStatusChanged() {}
         default void onLayersChanged() {}
     }
@@ -236,8 +235,8 @@ public final class MapTilerMapView extends FrameLayout {
             applyControlInsets();
             drawImportedRoutes();
             loadBaseStyle();
-            map.setOnCameraMoveListener(() -> { moveWind(); overlay.invalidate(); notifyBearing(); });
-            map.setOnCameraIdleListener(() -> { renderer.refreshCamera();moveWind();overlay.invalidate(); notifyBearing(); persistCamera(); if(marineLayers!=null)marineLayers.refreshView();refreshWind(); if(listener!=null)listener.onCameraIdle(); });
+            map.setOnCameraMoveListener(() -> { moveWind(); overlay.invalidate(); });
+            map.setOnCameraIdleListener(() -> { renderer.refreshCamera();moveWind();overlay.invalidate(); persistCamera(); if(marineLayers!=null)marineLayers.refreshView();refreshWind(); if(listener!=null)listener.onCameraIdle(); });
             map.setOnCameraMoveStartedListener(reason -> {
                 strokeOverlay.cancelStroke();
                 if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) { follow = false; camera.gesture(); notifyMode(); selectionCamera=null;selectionRestore=null;pendingSelectedId=Long.MIN_VALUE;selectionGeneration++;overviewBounds=null;insetGeneration++;overviewGeneration++; positioned = true; }
@@ -267,11 +266,9 @@ public final class MapTilerMapView extends FrameLayout {
             renderHazards();
             renderHazardDraft();
             updateCamera();
-            notifyBearing();
         });
     }
-    private void notifyBearing() { if(!destroyed&&map!=null&&listener!=null)listener.onMapBearing(map.getCameraPosition().bearing); }
-    public void setListener(Listener value) { listener = value; notifyMode(); notifyMapStatus(); notifyBearing(); }
+    public void setListener(Listener value) { listener = value; notifyMode(); notifyMapStatus(); }
     private void notifyMapStatus() { if(listener!=null)listener.onMapStatusChanged(); }
     public void setHazardDrawing(boolean enabled) {
         if (destroyed || enabled == (strokeOverlay.getVisibility() == VISIBLE)) return;
@@ -389,6 +386,9 @@ public final class MapTilerMapView extends FrameLayout {
     public double zoom(){return map==null?0:map.getCameraPosition().zoom;}
     private List<List<double[]>> importedSegments=Collections.emptyList();
     private final List<com.google.android.gms.maps.model.Polyline> importedLines=new java.util.ArrayList<>();
+    private boolean positionCompassOn=getContext().getSharedPreferences("field_map",0).getBoolean("position_compass",true);
+    /** Off leaves only the arrow of the position. */
+    public void setPositionCompass(boolean on){positionCompassOn=on;overlay.invalidate();}
     /** Reference lines from imported GPX files, drawn under the recorded track. */
     private boolean rangeRingOn,rangeRingImperial;
     /** Scale ring around the live position: its radius follows the zoom and is labelled with the distance. */
@@ -876,7 +876,7 @@ public final class MapTilerMapView extends FrameLayout {
                     paint.setColor(fresh?0x33c6f135:0x33778899);canvas.drawPath(accuracyPath,paint);paint.setStyle(Paint.Style.STROKE);paint.setColor(fresh?Palette.ACCENT:0xff8899aa);paint.setStrokeWidth(dp(1.5f));canvas.drawPath(accuracyPath,paint);paint.setStyle(Paint.Style.FILL);
                 }
                 positionCompass.draw(canvas,current.x,current.y,map.getCameraPosition().bearing,
-                        camera.orientationAvailable()?orientation:Double.NaN,fresh);
+                        camera.orientationAvailable()?orientation:Double.NaN,fresh,positionCompassOn);
             }
         }
     }

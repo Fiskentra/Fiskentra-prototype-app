@@ -25,12 +25,12 @@ final class PositionCompass {
         paint.setStrokeJoin(Paint.Join.ROUND);
     }
 
-    /** Pass NaN as the heading when no reliable direction is known: a dot replaces the arrow. */
-    void draw(Canvas c, float x, float y, float mapBearing, double heading, boolean live) {
+    /** Pass NaN as the heading when no reliable direction is known: a dot replaces the arrow. Without the ring only the arrow or dot is drawn. */
+    void draw(Canvas c, float x, float y, float mapBearing, double heading, boolean live, boolean ring) {
         c.save();
         c.translate(x, y);
         paint.setStyle(Paint.Style.STROKE);
-        for (int pass = 0; pass < 2; pass++) {
+        for (int pass = 0; ring && pass < 2; pass++) {
             boolean casing = pass == 0;
             paint.setColor(casing ? CASING : live ? Color.WHITE : 0xffb0b0b0);
             paint.setStrokeWidth(dp(casing ? 4 : 1.8f));
@@ -47,7 +47,7 @@ final class PositionCompass {
         }
         boolean directed = live && Double.isFinite(heading);
         float turn = (float) heading - mapBearing;
-        if (directed) {
+        if (directed && ring) {
             c.save();
             c.rotate(turn);
             paint.setPathEffect(dash);
@@ -57,8 +57,10 @@ final class PositionCompass {
             c.restore();
         }
         // Over the line, so that they stay readable when the user faces north or south.
-        letter(c, "N", -mapBearing, Palette.NORTH);
-        letter(c, "S", 180 - mapBearing, Palette.SOUTH);
+        if (ring) {
+            letter(c, "N", -mapBearing, Palette.NORTH);
+            letter(c, "S", 180 - mapBearing, Palette.SOUTH);
+        }
 
         int fill = live ? Palette.ACCENT : 0xff778899;
         c.save();
@@ -70,7 +72,7 @@ final class PositionCompass {
             if (directed) c.drawPath(arrow, paint); else c.drawCircle(0, 0, dp(8), paint);
         }
         c.restore();
-        if (directed) label(c, MapCameraPolicy.directionLabel(heading), Math.toRadians(turn));
+        if (directed && ring) label(c, MapCameraPolicy.directionLabel(heading), Math.toRadians(turn));
         c.restore();
     }
 
