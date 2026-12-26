@@ -49,6 +49,8 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private LinearLayout lower;
     private final LinearLayout searchBar, information, backtrackDock;
     private final FrameLayout statusChip;
+    private final TextView speed;
+    private String speedValue="";
     private final EditText searchInput;
     private MapSheet sheet;
     private PointSheet pointSheet;
@@ -92,7 +94,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private List<MapHazard.Vertex> hazardBoundary = Collections.emptyList();
     private Boolean placeHazardZone;
 
-    private final TextView status, gps, speed, mapNotice, navigation, tripInfo, title, subtitle, state, metricOne, metricTwo, metricThree;
+    private final TextView status, gps, mapNotice, navigation, tripInfo, title, subtitle, state, metricOne, metricTwo, metricThree;
     private final TextView metricOneLabel, metricTwoLabel, metricThreeLabel;
     private final LinearLayout card, thirdMetric, tools, guidance;
     private final Button primary, secondary;
@@ -113,8 +115,8 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private final BoatArrivalPolicy arrivalPolicy=new BoatArrivalPolicy();
     private final BoatSpeedPolicy.Measurement speedMeasurement=new BoatSpeedPolicy.Measurement();
     private final boolean[] layers;
-    /** Room at the right edge for the wind panel. */
-    private static final int WIND_CLEARANCE_DP = 124;
+    /** Room at the right edge for the speed and the wind panel. */
+    private static final int RIGHT_CLEARANCE_DP = 124;
     private static final String[] LAYER_KEYS={"points","track","labels","layer_wind","layer_depths","layer_seamarks","layer_heatmap","layer_history"};
     private static final String[] LAYER_NAMES={"Saved points","Trip track","Point labels","Wind","Depth contours","Sea marks","Catch heatmap","Past trips"};
     private float depthOpacity,heatOpacity;
@@ -169,7 +171,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         searchInput.setOnClickListener(v->search());
 
         information=new LinearLayout(activity);information.setOrientation(VERTICAL);
-        FrameLayout.LayoutParams informationLp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP|Gravity.START);informationLp.setMargins(dp(14),dp(72),dp(WIND_CLEARANCE_DP),0);stage.addView(information,informationLp);
+        FrameLayout.LayoutParams informationLp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP|Gravity.START);informationLp.setMargins(dp(14),dp(72),dp(RIGHT_CLEARANCE_DP),0);stage.addView(information,informationLp);
         statusChip=new FrameLayout(activity);statusChip.setMinimumHeight(dp(44));statusChip.setOnClickListener(v->signalDetails());
         statusChip.setContentDescription("Flic and GPS connection details");
         LinearLayout signals=row();signals.setPadding(dp(8),0,dp(8),0);signals.setMinimumHeight(dp(32));signals.setBackground(surface(NAVY,18,LINE));
@@ -179,22 +181,8 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         View signalRule=rule();signals.addView(signalRule,new LayoutParams(dp(1),dp(16)));
         ImageView gpsIcon=new ImageView(activity);gpsIcon.setImageResource(R.drawable.ic_map_pin);gpsIcon.setColorFilter(MUTED);
         LayoutParams gpsIconLp=new LayoutParams(dp(16),dp(16));gpsIconLp.setMargins(dp(8),0,dp(4),0);signals.addView(gpsIcon,gpsIconLp);
-        gps=text("GPS...",12);gps.setSingleLine(true);gps.setEllipsize(android.text.TextUtils.TruncateAt.END);gps.setTextColor(MUTED);signals.addView(gps,new LayoutParams(0,-2,1));
-        LayoutParams speedRuleLp = new LayoutParams(dp(1), dp(16));
-        speedRuleLp.setMargins(dp(6), 0, dp(6), 0);
-        signals.addView(rule(), speedRuleLp);
-        ImageView speedIcon = new ImageView(activity);
-        speedIcon.setImageResource(R.drawable.ic_gauge);
-        speedIcon.setColorFilter(ACCENT);
-        speedIcon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        signals.addView(speedIcon, new LayoutParams(dp(14), dp(14)));
-        speed = text("", 12);
-        speed.setSingleLine(true);
-        speed.setTypeface(Typeface.DEFAULT_BOLD);
-        speed.setPadding(dp(4), 0, 0, 0);
-        signals.addView(speed, new LayoutParams(-2, -2));
-        updateSpeed(null);
-        statusChip.addView(signals,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL|Gravity.START));information.addView(statusChip,new LayoutParams(-1,-2));
+        gps=text("GPS...",12);gps.setSingleLine(true);gps.setEllipsize(android.text.TextUtils.TruncateAt.END);gps.setTextColor(MUTED);signals.addView(gps);
+        statusChip.addView(signals,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_VERTICAL|Gravity.START));information.addView(statusChip,new LayoutParams(-2,-2));
         mapNotice=text("Loading map.",12);mapNotice.setPadding(dp(10),dp(6),dp(10),dp(6));mapNotice.setMaxLines(2);mapNotice.setEllipsize(android.text.TextUtils.TruncateAt.END);
         mapNotice.setBackground(surface(NAVY,12,LINE));mapNotice.setOnClickListener(v->signalDetails());information.addView(mapNotice,new LayoutParams(-1,-2));
         filterBadge=MapUi.text(activity,"",12,false);filterBadge.setBackground(surface(NAVY,12,LINE));filterBadge.setPadding(dp(8),dp(6),dp(8),dp(6));filterBadge.setOnClickListener(v->filters());filterBadge.setMinHeight(dp(40));filterBadge.setMaxLines(1);filterBadge.setEllipsize(android.text.TextUtils.TruncateAt.END);filterBadge.setVisibility(GONE);
@@ -221,6 +209,12 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         hazardPlacementBanner.setVisibility(GONE);
         information.addView(hazardPlacementBanner, new LayoutParams(-1, -2));
 
+        // Fixed size: the large number must fit beside the status chip at any system font size.
+        speed=new OutlinedText(activity);speed.setTypeface(Typeface.DEFAULT_BOLD);speed.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,42);
+        speed.setIncludeFontPadding(false);speed.setGravity(Gravity.END);speed.setPadding(dp(4),dp(2),dp(4),dp(2));speed.setMaxLines(2);
+        FrameLayout.LayoutParams speedLp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END);speedLp.setMargins(0,dp(72),dp(12),0);stage.addView(speed,speedLp);
+        updateSpeed(null);
+        speed.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot)updateMapInsets();});
         windHud=new FrameLayout(activity);windHud.addView(map.windIndicator(),new FrameLayout.LayoutParams(-1,-2));
         FrameLayout.LayoutParams windLp=new FrameLayout.LayoutParams(dp(76),-2,Gravity.TOP|Gravity.END);windLp.setMargins(0,dp(76),dp(8),0);stage.addView(windHud,windLp);
         windHud.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());
@@ -857,7 +851,14 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         double measured=fix!=null&&fix.hasSpeed()?fix.getSpeed():Double.NaN;
         double uncertainty=fix!=null&&fix.hasSpeedAccuracy()?fix.getSpeedAccuracyMetersPerSecond():Double.NaN;
         String value=speedMeasurement.update(measured,uncertainty,fix==null?0:fix.getElapsedRealtimeNanos(),android.os.SystemClock.elapsedRealtimeNanos(),imperial);
-        setTextIfChanged(speed, value);
+        if (!value.equals(speedValue)) {
+            speedValue = value;
+            int unit = value.lastIndexOf(' ');
+            android.text.SpannableString large = new android.text.SpannableString(value.substring(0, unit) + "\n" + value.substring(unit + 1));
+            large.setSpan(new android.text.style.RelativeSizeSpan(.4f), unit + 1, large.length(), 0);
+            speed.setText(large);
+            speed.setContentDescription(activity.getString(R.string.map_boat_speed, value));
+        }
         speed.setTextColor(value.startsWith("--") ? MUTED : INK);
     }
     private void updateGps(Location fix){
@@ -870,7 +871,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         String compactGps=state==LocationQualityPolicy.State.FRESH?(fix.hasAccuracy()?"\u00b1"+MapUi.distance(fix.getAccuracy(),imperial):"GPS"):state==LocationQualityPolicy.State.LOCATION_DISABLED?"GPS off":state==LocationQualityPolicy.State.PERMISSION_REQUIRED?"GPS!":"GPS...";
         setTextIfChanged(gps,compactGps);gps.setTextColor(state==LocationQualityPolicy.State.FRESH?MUTED:Palette.AMBER);
         updateSpeed(state==LocationQualityPolicy.State.FRESH?fix:null);
-        String signalDescription=lastSignals+". "+label+". "+activity.getString(R.string.map_boat_speed,speed.getText());if(!android.text.TextUtils.equals(statusChip.getContentDescription(),signalDescription))statusChip.setContentDescription(signalDescription);
+        String signalDescription=lastSignals+". "+label+". "+activity.getString(R.string.map_boat_speed,speedValue);if(!android.text.TextUtils.equals(statusChip.getContentDescription(),signalDescription))statusChip.setContentDescription(signalDescription);
         String gpsNotice="";if(state!=LocationQualityPolicy.State.FRESH)gpsNotice=label;else if(!fine)gpsNotice=activity.getString(R.string.map_gps_approximate);else if(fix.hasAccuracy()&&fix.getAccuracy()>25)gpsNotice=activity.getString(R.string.map_gps_low,MapUi.distance(fix.getAccuracy(),imperial));
         String notice=map.getMapStatus();
         if(!gpsNotice.isEmpty())notice=notice.isEmpty()?gpsNotice:notice+"\n"+gpsNotice;
@@ -919,7 +920,9 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         FrameLayout.LayoutParams infoLp=(FrameLayout.LayoutParams)information.getLayoutParams();if(infoLp.topMargin!=top){infoLp.topMargin=top;information.setLayoutParams(infoLp);}
         int bottom=sheet!=null?sheet.getHeight():backtrack!=null&&backtrack.active()?backtrackDock.getHeight():lower.getHeight();
         int gap = dp(8);
-        int windTop = top;
+        FrameLayout.LayoutParams speedLp=(FrameLayout.LayoutParams)speed.getLayoutParams();if(speedLp.topMargin!=top){speedLp.topMargin=top;speed.setLayoutParams(speedLp);}
+        int speedBottom = top + speed.getHeight();
+        int windTop = speedBottom + gap;
         FrameLayout.LayoutParams windLp=(FrameLayout.LayoutParams)windHud.getLayoutParams();if(windLp.topMargin!=windTop){windLp.topMargin=windTop;windHud.setLayoutParams(windLp);}
         int toolsBottom = bottom + dp(12);
         int rightClearance = toolsBottom + tools.getMeasuredHeight() + gap;
@@ -932,7 +935,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         boolean windFits=com.fiskentra.app.model.WindLayerPolicy.indicatorFits(windTop,windHud.getHeight(),stage.getHeight(),rightClearance,sheet!=null);
         windHud.setVisibility(windFits?VISIBLE:INVISIBLE);
         if(windPanelFits!=windFits){windPanelFits=windFits;post(()->{if(!disposed)updateWindLine();});}
-        int safeTop=Math.max(windFits?windTop+windHud.getHeight():top,information.getBottom())+gap;
+        int safeTop=Math.max(windFits?windTop+windHud.getHeight():speedBottom,information.getBottom())+gap;
         if(sheet!=null){FrameLayout.LayoutParams sheetLp=(FrameLayout.LayoutParams)sheet.getLayoutParams();int minimumTop=top+dp(72);if(sheetLp.topMargin!=minimumTop){sheetLp.topMargin=minimumTop;sheet.setLayoutParams(sheetLp);}}
         int toolsEnd = dp(18);
         FrameLayout.LayoutParams toolLp = (FrameLayout.LayoutParams) tools.getLayoutParams();
