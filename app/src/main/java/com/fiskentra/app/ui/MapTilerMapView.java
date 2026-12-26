@@ -134,6 +134,9 @@ public final class MapTilerMapView extends FrameLayout {
     private LatLngBounds overviewBounds;
     private boolean overviewPending;
     private long insetGeneration;
+    /** The view to keep until pending inset changes are committed; valid while no other camera action came after it. */
+    private CameraPosition insetCamera;
+    private long insetCameraGeneration;
     private boolean debugCamera,debugSavedPositioned;
     private CameraPosition debugSavedCamera;
     private MapCameraPolicy.Mode debugSavedMode;
@@ -141,11 +144,16 @@ public final class MapTilerMapView extends FrameLayout {
     private int controlTop, controlBottom;
     public void setControlInsets(int top, int bottom) {
         if (top == controlTop && bottom == controlBottom) return;
-        CameraPosition before=map==null||destroyed?null:map.getCameraPosition();
+        // Changes come in quick succession at start. A position read between them is already shifted
+        // by the new padding, and the map would creep a little at every start.
+        if(insetCamera==null||insetCameraGeneration!=insetGeneration)insetCamera=map==null||destroyed?null:map.getCameraPosition();
+        CameraPosition before=insetCamera;
         controlTop=top;controlBottom=bottom;animatedFix=0;applyControlInsets();queueSelectionCamera();
-        long request=++insetGeneration;
+        long request=++insetGeneration;insetCameraGeneration=request;
         postOnAnimation(()->{
-            if(destroyed||map==null||request!=insetGeneration||selectionCamera!=null||selectionRestore!=null)return;
+            if(request!=insetGeneration)return;
+            insetCamera=null;
+            if(destroyed||map==null||selectionCamera!=null||selectionRestore!=null)return;
             if(camera.mode()!=MapCameraPolicy.Mode.FREE){updateCamera();return;}
             if(overviewBounds!=null){fitOverview();return;}
             // setPadding caches insets until a camera transform. Commit them while keeping
@@ -222,6 +230,7 @@ public final class MapTilerMapView extends FrameLayout {
             fishingLayers=new LocalFishingLayers(context,map);
             android.content.SharedPreferences saved=context.getSharedPreferences("field_map",0);
             camera.restore(saved.getString("camera_mode","FREE"));
+            applyControlInsets();
             if(saved.contains("camera_lat"))try {
                 double lat=Double.parseDouble(saved.getString("camera_lat","")),lon=Double.parseDouble(saved.getString("camera_lon",""));
                 if(Double.isFinite(lat)&&Double.isFinite(lon)&&Math.abs(lat)<=85&&Math.abs(lon)<=180){movePosition(new CameraPosition.Builder().target(new LatLng(lat,lon)).zoom(saved.getFloat("camera_zoom",13)).bearing(saved.getFloat("camera_bearing",0)).build());positioned=true;}

@@ -884,7 +884,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         setTextIfChanged(gps,compactGps);gps.setTextColor(state==LocationQualityPolicy.State.FRESH?MUTED:Palette.AMBER);
         updateSpeed(state==LocationQualityPolicy.State.FRESH?fix:null);
         String signalDescription=signalsWithBattery()+". "+label+". "+activity.getString(R.string.map_boat_speed,speedValue);if(!android.text.TextUtils.equals(statusChip.getContentDescription(),signalDescription))statusChip.setContentDescription(signalDescription);
-        String gpsNotice="";if(state!=LocationQualityPolicy.State.FRESH)gpsNotice=label;else if(!fine)gpsNotice=activity.getString(R.string.map_gps_approximate);else if(fix.hasAccuracy()&&fix.getAccuracy()>25)gpsNotice=activity.getString(R.string.map_gps_low,MapUi.distance(fix.getAccuracy(),imperial));
+        String gpsNotice="";if(state!=LocationQualityPolicy.State.FRESH)gpsNotice=label;else if(!fine)gpsNotice=activity.getString(R.string.map_gps_approximate);
         String notice=map.getMapStatus();
         if(!gpsNotice.isEmpty())notice=notice.isEmpty()?gpsNotice:notice+"\n"+gpsNotice;
         setTextIfChanged(mapNotice,notice);mapNotice.setVisibility(notice.isEmpty()?GONE:VISIBLE);updateOfflineCoverage();

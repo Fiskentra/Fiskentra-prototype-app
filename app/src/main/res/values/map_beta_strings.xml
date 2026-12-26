@@ -62,7 +62,6 @@
     <string name="map_gps_locating">Locating GPS</string>
     <string name="map_gps_stale">Last position · %1$d s ago</string>
     <string name="map_gps_accuracy">Accuracy ±%1$s</string>
-    <string name="map_gps_low">Low GPS accuracy · %1$s</string>
     <string name="map_gps_approximate">Approximate location permission</string>
     <string name="map_gps_permission">Location permission required</string>
     <string name="map_gps_disabled">Location is turned off</string>
