@@ -1,6 +1,6 @@
 # Fiskentra Project Status
 
-The current Android version is **0.30.36 / versionCode 81**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
+The current Android version is **0.30.37 / versionCode 82**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
 
 - 0.30.1 — reworked forecast page (bite outlook, charts, more weather data).
 - 0.30.2 — journal keeps entries when one stored entry is damaged; trip days marked in the calendar.
@@ -37,6 +37,7 @@ The current Android version is **0.30.36 / versionCode 81**. Every update merged
 - 0.30.34 — Search on the map is a round button that opens the text field; map layers are a round button at the right. The Bluetooth, battery and GPS icons are smaller and have no background or "Flic" label. Bluetooth is green when the button is connected, blue while it is being connected and red otherwise.
 - 0.30.35 — Place and address search on the map uses Google Places (New) with the Google Maps key instead of MapTiler, whose key was missing from builds since 0.30.1. The key needs the "Places API (New)" service.
 - 0.30.36 — The Bluetooth, battery and GPS icons are in the top left corner of the map; the search button is beside the map layers button.
+- 0.30.37 — The map has a scale bar. Locate also zooms in when the map is far out. The map buttons have no background; locate and add point are as large as the others and stand higher. The danger button and the point count badge are gone: danger zones and the state of the point filter are in Map tools, which is now in groups. The battery icon is upright and GPS is a satellite. Layer credits appear at the bottom.
 
 Earlier candidate **0.29.2 / versionCode 47**. Personal danger zones can be drawn with one finger. The app alerts within 100 m of the nearest boundary. See the [Android 0.29.2 notes](README.md#android-0292-versioncode-47) for drawing and alert behavior. The Wind layer now stays visible on short or zoomed displays (compact panel, then a one-line row), no longer requires Android's validated-network flag and shows the failure reason. APK file `artifacts/Fiskentra-0.29.2-wind-fix-debug.apk`.
 

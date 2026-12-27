@@ -47,7 +47,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private final Actions actions;
     private final PointStore points;
     private FrameLayout stage;
-    private LinearLayout lower;
     private final LinearLayout searchBar, information, backtrackDock;
     private final FrameLayout statusChip;
     private final TextView speed;
@@ -58,8 +57,9 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private PointSheet pointSheet;
     private String overlayMode="NONE";
     private View overlayFocus;
-    private ImageButton locateButton;
-    private TextView filterBadge, windLine;
+    private OutlinedIcon locateButton;
+    private MapScaleBar scaleBar;
+    private TextView windLine;
     private Location lastPosition;
     private MapFilterPolicy filter;
     private List<SavedPoint> allPoints=Collections.emptyList(),filteredPoints=Collections.emptyList(),mapPoints=Collections.emptyList();
@@ -102,7 +102,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private final Button primary, secondary;
     private final FrameLayout windHud;
     private final OutlinedIcon bluetoothIcon;
-    private final ImageButton searchButton, layersButton;
+    private final OutlinedIcon searchButton, layersButton;
     private FlicConnectionPolicy.State flicState=FlicConnectionPolicy.State.DISCONNECTED;
     private final BatteryIcon batteryIcon;
     private String mode;
@@ -120,8 +120,8 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private final BoatArrivalPolicy arrivalPolicy=new BoatArrivalPolicy();
     private final BoatSpeedPolicy.Measurement speedMeasurement=new BoatSpeedPolicy.Measurement();
     private final boolean[] layers;
-    /** Room at the right edge for the two round buttons, the speed and the wind panel. */
-    private static final int RIGHT_CLEARANCE_DP = 124;
+    /** Room at the right edge for the two buttons, the speed and the wind panel. */
+    private static final int RIGHT_CLEARANCE_DP = 124, STATUS_TOP_DP = 2;
     private static final String[] LAYER_KEYS={"points","track","labels","layer_wind","layer_depths","layer_seamarks","layer_heatmap","layer_history"};
     private static final String[] LAYER_NAMES={"Saved points","Trip track","Point labels","Wind","Depth contours","Sea marks","Catch heatmap","Past trips"};
     private float depthOpacity,heatOpacity;
@@ -130,7 +130,8 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private static final int DEPTH_CREDIT = 1, SEA_MARKS_CREDIT = 2;
     // The map panel is recreated on tab changes. Show each credit once per app session.
     private static int shownMarineCredits;
-    private PopupWindow marineCredits;
+    private TextView marineCredits;
+    private final Runnable hideMarineCredits=()->marineCredits.setVisibility(GONE);
     private TextView layerDialogStatus;
     private AlertDialog layerOptionsDialog;
     private static final int INK = Palette.INK, MUTED = Palette.MUTED, NAVY = Palette.PANEL,
@@ -171,32 +172,30 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         searchInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(200)});
         searchBar.addView(searchInput,new LayoutParams(0,-2,1));
         FrameLayout.LayoutParams searchLp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);searchLp.setMargins(dp(14),dp(12),dp(14),0);stage.addView(searchBar,searchLp);
-        // At rest the map keeps two round buttons; the text field opens with the search.
+        // At rest the map keeps two buttons; the text field opens with the search.
         searchBar.setVisibility(GONE);
-        searchButton=floatingButton(R.drawable.ic_search,"Search places",this::search,false);searchButton.setColorFilter(ACCENT);
+        searchButton=OutlinedIcon.button(activity,R.drawable.ic_search,"Search places",this::search);searchButton.setColor(ACCENT);
         FrameLayout.LayoutParams searchButtonLp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.END);searchButtonLp.setMargins(0,dp(12),dp(70),0);stage.addView(searchButton,searchButtonLp);
-        layersButton=floatingButton(R.drawable.ic_layers,"Map layers and tools",()->{closeOverlay();layers();},false);
+        layersButton=OutlinedIcon.button(activity,R.drawable.ic_layers,"Map layers and tools",()->{closeOverlay();layers();});
         FrameLayout.LayoutParams layersLp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.END);layersLp.setMargins(0,dp(12),dp(14),0);stage.addView(layersButton,layersLp);
         searchInput.setOnFocusChangeListener((v,focused)->{if(focused&&!disposed&&!"SEARCH".equals(overlayMode))search();});
         searchInput.setOnClickListener(v->search());
 
         information=new LinearLayout(activity);information.setOrientation(VERTICAL);
-        FrameLayout.LayoutParams informationLp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP|Gravity.START);informationLp.setMargins(dp(14),dp(12),dp(RIGHT_CLEARANCE_DP),0);stage.addView(information,informationLp);
+        FrameLayout.LayoutParams informationLp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP|Gravity.START);informationLp.setMargins(dp(14),dp(STATUS_TOP_DP),dp(RIGHT_CLEARANCE_DP),0);stage.addView(information,informationLp);
         statusChip=new FrameLayout(activity);statusChip.setMinimumHeight(dp(48));statusChip.setOnClickListener(v->signalDetails());
         statusChip.setContentDescription("Flic and GPS connection details");
         LinearLayout signals=row();signals.setPadding(0,0,dp(4),0);
         bluetoothIcon=new OutlinedIcon(activity,R.drawable.ic_bluetooth);bluetoothIcon.setColor(Palette.DISCONNECTED);
         signals.addView(bluetoothIcon,new LayoutParams(dp(22),dp(22)));
         batteryIcon=new BatteryIcon(activity);batteryIcon.setVisibility(GONE);
-        LayoutParams batteryLp=new LayoutParams(dp(19),dp(10));batteryLp.setMarginStart(dp(2));signals.addView(batteryIcon,batteryLp);
-        OutlinedIcon gpsIcon=new OutlinedIcon(activity,R.drawable.ic_map_pin);gpsIcon.setColor(INK);
-        LayoutParams gpsIconLp=new LayoutParams(dp(16),dp(16));gpsIconLp.setMargins(dp(8),0,dp(2),0);signals.addView(gpsIcon,gpsIconLp);
+        LayoutParams batteryLp=new LayoutParams(dp(11),dp(19));batteryLp.setMarginStart(dp(4));signals.addView(batteryIcon,batteryLp);
+        OutlinedIcon gpsIcon=new OutlinedIcon(activity,R.drawable.ic_satellite);gpsIcon.setColor(INK);
+        LayoutParams gpsIconLp=new LayoutParams(dp(22),dp(22));gpsIconLp.setMargins(dp(8),0,dp(2),0);signals.addView(gpsIcon,gpsIconLp);
         gps=new OutlinedText(activity,2.5f);gps.setTextSize(11);gps.setTypeface(Typeface.DEFAULT_BOLD);gps.setSingleLine(true);gps.setEllipsize(android.text.TextUtils.TruncateAt.END);gps.setTextColor(INK);signals.addView(gps);
         statusChip.addView(signals,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_VERTICAL|Gravity.START));information.addView(statusChip,new LayoutParams(-2,-2));
         mapNotice=text("Loading map.",12);mapNotice.setPadding(dp(10),dp(6),dp(10),dp(6));mapNotice.setMaxLines(2);mapNotice.setEllipsize(android.text.TextUtils.TruncateAt.END);
         mapNotice.setBackground(surface(NAVY,12,LINE));mapNotice.setOnClickListener(v->signalDetails());information.addView(mapNotice,new LayoutParams(-1,-2));
-        filterBadge=MapUi.text(activity,"",12,false);filterBadge.setBackground(surface(NAVY,12,LINE));filterBadge.setPadding(dp(8),dp(6),dp(8),dp(6));filterBadge.setOnClickListener(v->filters());filterBadge.setMinHeight(dp(40));filterBadge.setMaxLines(1);filterBadge.setEllipsize(android.text.TextUtils.TruncateAt.END);filterBadge.setVisibility(GONE);
-        information.addView(filterBadge,new LayoutParams(-2,-2));
         // One-line Wind fallback for maps too short for the Wind panel on the right.
         windLine=text("",12);windLine.setBackground(surface(NAVY,12,LINE));windLine.setPadding(dp(10),dp(6),dp(10),dp(6));windLine.setMaxLines(2);windLine.setEllipsize(android.text.TextUtils.TruncateAt.END);
         windLine.setOnClickListener(v->map.windIndicator().performClick());windLine.setVisibility(GONE);information.addView(windLine,new LayoutParams(-1,-2));
@@ -236,19 +235,18 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         guidance=hud.turnPanel;navigation=text("Choose a destination",14);
         LayoutParams guidanceLp=new LayoutParams(-1,-2);guidanceLp.topMargin=dp(4);information.addView(guidance,guidanceLp);
 
-        lower=new LinearLayout(activity);lower.setOrientation(HORIZONTAL);lower.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);lower.setPadding(dp(14),0,dp(14),dp(12));
-        ImageButton add=floatingButton(R.drawable.ic_plus,"Add point",this::addMenu,true);
-        LayoutParams addLp=new LayoutParams(dp(56),dp(56));addLp.setMarginStart(dp(12));lower.addView(add,addLp);
-        stage.addView(lower,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         tools=new LinearLayout(activity);tools.setOrientation(VERTICAL);
-        ImageButton hazardButton = floatingButton(R.drawable.ic_alert_triangle,
-                activity.getString(R.string.map_hazards), this::showHazards, false);
-        hazardButton.setColorFilter(Palette.ALERT);
-        LayoutParams hazardButtonLp = new LayoutParams(dp(48), dp(48));
-        hazardButtonLp.bottomMargin = dp(8);
-        tools.addView(hazardButton, hazardButtonLp);
-        locateButton=floatingButton(R.drawable.ic_current_location,"Locate me",this::locate,false);tools.addView(locateButton,new LayoutParams(dp(48),dp(48)));
-        FrameLayout.LayoutParams toolsLp=new FrameLayout.LayoutParams(dp(48),-2,Gravity.BOTTOM|Gravity.END);toolsLp.setMargins(0,0,dp(18),dp(84));stage.addView(tools,toolsLp);
+        locateButton=OutlinedIcon.button(activity,R.drawable.ic_current_location,"Locate me",this::locate);
+        LayoutParams locateLp=new LayoutParams(dp(48),dp(48));locateLp.bottomMargin=dp(8);tools.addView(locateButton,locateLp);
+        OutlinedIcon add=OutlinedIcon.button(activity,R.drawable.ic_plus,"Add point",this::addMenu);add.setColor(ACCENT);
+        tools.addView(add,new LayoutParams(dp(48),dp(48)));
+        FrameLayout.LayoutParams toolsLp=new FrameLayout.LayoutParams(dp(48),-2,Gravity.BOTTOM|Gravity.END);toolsLp.setMargins(0,0,dp(14),dp(12));stage.addView(tools,toolsLp);
+        scaleBar=new MapScaleBar(activity);
+        FrameLayout.LayoutParams scaleLp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END);scaleLp.setMargins(0,0,dp(14),dp(8));stage.addView(scaleBar,scaleLp);
+        // Above the Google logo, which must stay visible.
+        marineCredits=text("",12);marineCredits.setPadding(dp(12),dp(8),dp(12),dp(8));marineCredits.setBackground(surface(NAVY,12,LINE));
+        marineCredits.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);marineCredits.setVisibility(GONE);
+        FrameLayout.LayoutParams creditsLp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START);creditsLp.setMargins(dp(14),0,dp(14),dp(44));stage.addView(marineCredits,creditsLp);
 
         // Trip details remain available on demand, rather than covering the map at rest.
         card=new LinearLayout(activity);card.setOrientation(VERTICAL);card.setPadding(dp(8),dp(8),dp(8),dp(8));
@@ -274,7 +272,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         });
         backtrackDock=new LinearLayout(activity);backtrackDock.setOrientation(VERTICAL);backtrackDock.setPadding(dp(14),0,dp(14),dp(12));backtrackDock.addView(backtrack.panel,new LayoutParams(-1,-2));backtrackDock.setVisibility(GONE);
         stage.addView(backtrackDock,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
-        lower.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());
         tools.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());
         information.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());
         searchBar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());
@@ -301,7 +298,8 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
             public void onPoint(SavedPoint point){pointMenu(point);}
             public void onHazard(MapHazard hazard) { if (!debugReadOnly()) hazardDialogs.showDetails(hazard); }
             public void onCameraMode(MapCameraPolicy.Mode value,boolean available){updateLocate(value,available);}
-            public void onCameraIdle(){updateOfflineCoverage();}
+            public void onCameraIdle(){updateOfflineCoverage();updateScale();}
+            public void onCameraMove(){updateScale();}
             public void onCluster(List<SavedPoint> group){
                 String[] labels=new String[group.size()];java.text.SimpleDateFormat time=new java.text.SimpleDateFormat("dd MMM - HH:mm",Locale.getDefault());
                 for(int i=0;i<group.size();i++){SavedPoint p=group.get(i);labels[i]=(p.title.isEmpty()?p.type:p.title)+" - "+time.format(new Date(p.timestamp));}
@@ -342,10 +340,15 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         lastSignals = signalText;
         location = FiskentraLocationManager.isFresh(current) ? current : null;
         updateGps(current);
+        updateScale();
         backtrack.update(location);
         refreshData();
         renderPanel();
         updateNavigation();
+    }
+    private void updateScale() {
+        LatLng center = map.center();
+        if (!disposed && center != null) scaleBar.show(center.getLatitude(), map.zoom(), imperial);
     }
     private void locate() {
         if (!fresh()) { map.north(); requestGps(); toast("Waiting for a fresh location"); } else map.locate();
@@ -374,7 +377,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         boolean active = tracks.isActive(), paused = tracks.isPaused(), trackMode = "Track".equals(mode), navMode = "Navigation".equals(mode);
         boolean returning=backtrack!=null&&backtrack.active();
         card.setVisibility(VISIBLE);
-        lower.setVisibility(sheet==null&&!returning?VISIBLE:GONE);backtrackDock.setVisibility(sheet==null&&returning?VISIBLE:GONE);tools.setVisibility(sheet==null?VISIBLE:GONE);
+        backtrackDock.setVisibility(sheet==null&&returning?VISIBLE:GONE);tools.setVisibility(sheet==null?VISIBLE:GONE);
         String distance = MapUi.distance(trackDistance,imperial);
         setTextIfChanged(tripInfo,active?(paused?"Track paused - ":"Track - ")+distance:"");tripInfo.setVisibility(active?VISIBLE:GONE);
         title.setText(navMode ? "Navigation" : trackMode ? (active ? "Recording track" : "Track") : tracks.startedAt() > 0 && !active ? "Last trip" : "Current trip");
@@ -635,7 +638,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         boolean returning=backtrack!=null&&backtrack.active();
         if(returning){
             map.setNavigating(true);guidance.setVisibility(sheet==null?VISIBLE:GONE);hud.status(backtrackTitle);
-            lower.setVisibility(GONE);backtrackDock.setVisibility(sheet==null?VISIBLE:GONE);updateMapInsets();return;
+            backtrackDock.setVisibility(sheet==null?VISIBLE:GONE);updateMapInsets();return;
         }
         boolean ready=guidanceReady();
         updateNavigationState(ready);
@@ -695,17 +698,8 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         if ((newCredits & SEA_MARKS_CREDIT) != 0) {
             credits.add(activity.getString(R.string.map_sea_marks_attribution));
         }
-        TextView notice = text(android.text.TextUtils.join("\n", credits), 12);
-        notice.setPaddingRelative(dp(12), dp(8), dp(12), dp(8));
-        notice.setBackground(surface(NAVY, 12, LINE));
-        notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        if (marineCredits != null) {
-            marineCredits.dismiss();
-        }
-        PopupWindow popup = new PopupWindow(notice, LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, false);
-        popup.setTouchable(false);
-        popup.showAsDropDown(layersButton, 0, dp(4), Gravity.END);
-        marineCredits = popup;
+        marineCredits.setText(android.text.TextUtils.join("\n", credits));
+        marineCredits.setVisibility(VISIBLE);
         shownMarineCredits |= newCredits;
         int timeout = 5000;
         if (android.os.Build.VERSION.SDK_INT >= 29) {
@@ -716,12 +710,8 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
                         android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT);
             }
         }
-        ui.postDelayed(() -> {
-            if (marineCredits == popup) {
-                popup.dismiss();
-                marineCredits = null;
-            }
-        }, timeout);
+        ui.removeCallbacks(hideMarineCredits);
+        ui.postDelayed(hideMarineCredits, timeout);
     }
     private void updateLayerDialogStatus() {
         if (disposed || layerDialogStatus == null) {
@@ -805,10 +795,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         cancelHazardPlacement();
         hazardDialogs.close();
         disposed = true;
-        if (marineCredits != null) {
-            marineCredits.dismiss();
-            marineCredits = null;
-        }
         if (layerOptionsDialog != null) {
             layerOptionsDialog.dismiss();
         }
@@ -853,7 +839,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
                 if(destination!=null&&destination.id>0&&points.find(destination.id)==null){navigate(null);toast(activity.getString(R.string.map_target_deleted));}
                 if(destination!=null&&destination.id>0){SavedPoint latest=points.find(destination.id);if(latest!=null&&latest.hasLocation()){if(latest.latitude!=destination.latitude||latest.longitude!=destination.longitude)navigate(latest);else{destination=latest;map.setDestination(latest);}}}
                 map.setData(lastPosition,mapPoints,trackSnapshot,selected);applyFishingLayers();bindPoint();
-                filterBadge.setText(getResources().getQuantityString(R.plurals.map_visible_count,filteredPoints.size()-mapPoints.size(),mapPoints.size(),filteredPoints.size()-mapPoints.size()));filterBadge.setVisibility(filter.active()||filteredPoints.isEmpty()?VISIBLE:GONE);
                 renderPanel();updateMapInsets();
             });
         });
@@ -902,14 +887,14 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         if(!gpsNotice.isEmpty())notice=notice.isEmpty()?gpsNotice:notice+"\n"+gpsNotice;
         setTextIfChanged(mapNotice,notice);mapNotice.setVisibility(notice.isEmpty()?GONE:VISIBLE);updateOfflineCoverage();
     }
-    private void updateLocate(MapCameraPolicy.Mode value,boolean available){if(locateButton==null)return;locateButton.setImageResource(value==MapCameraPolicy.Mode.FOLLOW_HEADING?R.drawable.ic_navigation:R.drawable.ic_current_location);locateButton.setColorFilter(value==MapCameraPolicy.Mode.FREE?INK:ACCENT);locateButton.setContentDescription(activity.getString(value==MapCameraPolicy.Mode.FREE?R.string.map_camera_free:value==MapCameraPolicy.Mode.FOLLOW_HEADING?R.string.map_camera_heading:available?R.string.map_camera_position:R.string.map_heading_unavailable));}
+    private void updateLocate(MapCameraPolicy.Mode value,boolean available){if(locateButton==null)return;locateButton.setIcon(value==MapCameraPolicy.Mode.FOLLOW_HEADING?R.drawable.ic_navigation:R.drawable.ic_current_location);locateButton.setColor(value==MapCameraPolicy.Mode.FREE?INK:ACCENT);locateButton.setContentDescription(activity.getString(value==MapCameraPolicy.Mode.FREE?R.string.map_camera_free:value==MapCameraPolicy.Mode.FOLLOW_HEADING?R.string.map_camera_heading:available?R.string.map_camera_position:R.string.map_heading_unavailable));}
     private void showOverlay(String kind,View content){
         cancelHazardPlacement();
         if(sheet!=null)removeSheet(true);
         overlayMode=kind;overlayFocus=activity.getCurrentFocus();sheet=new MapSheet(activity,this::closeOverlay);sheet.content(content);
         if("SEARCH".equals(kind))sheet.setExpanded(true);
         FrameLayout.LayoutParams sheetLp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);sheetLp.topMargin=dp(148);stage.addView(sheet,sheetLp);
-        sheet.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());lower.setVisibility(GONE);tools.setVisibility(GONE);backtrackDock.setVisibility(GONE);guidance.setVisibility(GONE);hud.compact(true);
+        sheet.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());tools.setVisibility(GONE);backtrackDock.setVisibility(GONE);guidance.setVisibility(GONE);hud.compact(true);
         if("SEARCH".equals(kind)){
             showSearchField(true);
             searchInput.requestFocus();searchInput.post(()->{if(!disposed&&"SEARCH".equals(overlayMode))activity.getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(searchInput,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);});
@@ -949,14 +934,16 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         int top=Math.max(dp(72),(searchBar.getVisibility()==VISIBLE?searchBar:searchButton).getBottom()+dp(8));
         FrameLayout.LayoutParams infoLp=(FrameLayout.LayoutParams)information.getLayoutParams();
         // The status icons take the corner; the open search field pushes them below itself.
-        int infoTop=searchBar.getVisibility()==VISIBLE?top:dp(12);if(infoLp.topMargin!=infoTop){infoLp.topMargin=infoTop;information.setLayoutParams(infoLp);}
-        int bottom=sheet!=null?sheet.getHeight():backtrack!=null&&backtrack.active()?backtrackDock.getHeight():lower.getHeight();
+        int infoTop=searchBar.getVisibility()==VISIBLE?top:dp(STATUS_TOP_DP);if(infoLp.topMargin!=infoTop){infoLp.topMargin=infoTop;information.setLayoutParams(infoLp);}
+        int bottom=sheet!=null?sheet.getHeight():backtrack!=null&&backtrack.active()?backtrackDock.getHeight():0;
         int gap = dp(8);
         FrameLayout.LayoutParams speedLp=(FrameLayout.LayoutParams)speed.getLayoutParams();if(speedLp.topMargin!=top){speedLp.topMargin=top;speed.setLayoutParams(speedLp);}
         int speedBottom = top + speed.getHeight();
         int windTop = speedBottom + gap;
         FrameLayout.LayoutParams windLp=(FrameLayout.LayoutParams)windHud.getLayoutParams();if(windLp.topMargin!=windTop){windLp.topMargin=windTop;windHud.setLayoutParams(windLp);}
-        int toolsBottom = bottom + dp(12);
+        // The buttons stand a quarter of the map above its bottom edge, unless the wind panel needs that room.
+        int highest = stage.getHeight() - windTop - Math.max(windFullHeight, windHud.getHeight()) - tools.getMeasuredHeight() - 2 * gap;
+        int toolsBottom = Math.max(bottom + dp(12) + scaleBar.getHeight(), Math.min(stage.getHeight() / 4, highest));
         int rightClearance = toolsBottom + tools.getMeasuredHeight() + gap;
         // Previously the whole Wind panel went invisible when it did not fit (short screens, large
         // display/font size). Fall back to a compact panel first so the layer never silently vanishes.
@@ -969,31 +956,50 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         if(windPanelFits!=windFits){windPanelFits=windFits;post(()->{if(!disposed)updateWindLine();});}
         int safeTop=Math.max(windFits?windTop+windHud.getHeight():speedBottom,information.getBottom())+gap;
         if(sheet!=null){FrameLayout.LayoutParams sheetLp=(FrameLayout.LayoutParams)sheet.getLayoutParams();int minimumTop=top+dp(72);if(sheetLp.topMargin!=minimumTop){sheetLp.topMargin=minimumTop;sheet.setLayoutParams(sheetLp);}}
-        int toolsEnd = dp(18);
+        int toolsEnd = dp(14);
         FrameLayout.LayoutParams toolLp = (FrameLayout.LayoutParams) tools.getLayoutParams();
         if (toolLp.bottomMargin != toolsBottom || toolLp.getMarginEnd() != toolsEnd) {
             toolLp.bottomMargin = toolsBottom;
             toolLp.setMarginEnd(toolsEnd);
             tools.setLayoutParams(toolLp);
         }
-        tools.setVisibility(sheet==null?VISIBLE:GONE);map.setControlInsets(safeTop,bottom+dp(8));
+        moveAbove(scaleBar,bottom+dp(8));moveAbove(marineCredits,bottom+dp(44));
+        tools.setVisibility(sheet==null?VISIBLE:GONE);scaleBar.setVisibility(sheet==null?VISIBLE:GONE);map.setControlInsets(safeTop,bottom+dp(8));
+    }
+    private void moveAbove(View view,int bottom){
+        FrameLayout.LayoutParams params=(FrameLayout.LayoutParams)view.getLayoutParams();
+        if(params.bottomMargin!=bottom){params.bottomMargin=bottom;view.setLayoutParams(params);}
     }
     private void mapTools(){
-        new AlertDialog.Builder(activity).setTitle("Map tools").setItems(new String[]{"Point filters","Trip & recording","Trip details","Map workspace","Import GPX","Imported routes",compassLabel(),rangeRingLabel(),"Connections & GPS","Offline maps","Layer options & sources"},(d,w)->{
-            if(w==0)filters();else if(w==1)trips();else if(w==2){mode=tracks.isActive()?"Track":"Trip";renderPanel();if(card.getParent() instanceof ViewGroup)((ViewGroup)card.getParent()).removeView(card);showOverlay("TRIP",card);}
-            else if(w==3)modeMenu();else if(w==4)actions.importGpx();else if(w==5)importedRoutes();else if(w==6)toggleCompass();else if(w==7)rangeRingMenu();else if(w==8)signalDetails();else if(w==9)offline();else layerOptions();
-        }).show();
+        MapToolsMenu menu=new MapToolsMenu(activity);
+        menu.group("Trip");
+        menu.item(R.drawable.ic_route,"Trip & recording","",this::trips);
+        menu.item(R.drawable.ic_notebook,"Trip details","",this::tripDetails);
+        menu.item(R.drawable.ic_map,"Map workspace","",this::modeMenu);
+        menu.group("Points");
+        menu.item(R.drawable.ic_list_check,"Point filters",filter.active()?"On":"",this::filters);
+        menu.item(R.drawable.ic_alert_triangle,activity.getString(R.string.map_hazards),"",this::showHazards);
+        menu.group("GPX routes");
+        menu.item(R.drawable.ic_download,"Import GPX","",actions::importGpx);
+        menu.item(R.drawable.ic_navigation,"Imported routes","",this::importedRoutes);
+        menu.group("Map view");
+        menu.toggle(R.drawable.ic_compass,"Compass",prefs.getBoolean("position_compass",true),this::setCompass);
+        menu.toggle(R.drawable.ic_current_location,"Distance ring",prefs.getBoolean("range_ring",false),this::setRangeRing);
+        menu.item(R.drawable.ic_layers,"Layer options & sources","",this::layerOptions);
+        menu.group("Connections");
+        menu.item(R.drawable.ic_bluetooth,"Connections & GPS","",this::signalDetails);
+        menu.show();
     }
-    private String compassLabel(){return prefs.getBoolean("position_compass",true)?"Compass: on":"Compass: off";}
-    private void toggleCompass(){
-        boolean on=!prefs.getBoolean("position_compass",true);prefs.edit().putBoolean("position_compass",on).apply();map.setPositionCompass(on);
-        Toast.makeText(activity,on?"Compass on":"Compass off",Toast.LENGTH_SHORT).show();
+    private void tripDetails(){
+        mode=tracks.isActive()?"Track":"Trip";renderPanel();
+        if(card.getParent() instanceof ViewGroup)((ViewGroup)card.getParent()).removeView(card);
+        showOverlay("TRIP",card);
     }
-    private String rangeRingLabel(){return prefs.getBoolean("range_ring",false)?"Distance ring: on":"Distance ring: off";}
+    private void setCompass(boolean on){prefs.edit().putBoolean("position_compass",on).apply();map.setPositionCompass(on);}
     /** Scale ring around the live position; its distance follows the zoom. */
-    private void rangeRingMenu(){
-        boolean on=!prefs.getBoolean("range_ring",false);prefs.edit().putBoolean("range_ring",on).apply();map.setRangeRing(on,imperial);
-        Toast.makeText(activity,!on?"Distance ring off":lastPosition==null?"Distance ring on · appears when GPS finds your position":"Distance ring on · zoom to change the distance",Toast.LENGTH_SHORT).show();
+    private void setRangeRing(boolean on){
+        prefs.edit().putBoolean("range_ring",on).apply();map.setRangeRing(on,imperial);
+        if(on&&lastPosition==null)Toast.makeText(activity,"The ring appears when GPS finds your position",Toast.LENGTH_SHORT).show();
     }
     /** Reloads the imported GPX reference lines; pass a route to frame it once it is drawn. */
     public void refreshImportedRoutes(long frameRouteId){
@@ -1036,11 +1042,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         };
         ListView list=new ListView(activity);list.setAdapter(adapter);list.setOnItemClickListener((p,v,index,id)->pointMenu(listing.get(index)));body.addView(list,new LayoutParams(-1,dp(240)));showOverlay("FILTERS",body);
     }
-    private void offline(){
-        new AlertDialog.Builder(activity).setTitle("Offline maps")
-                .setMessage("Google Maps area downloads are unavailable in Fiskentra. Saved points, GPS tracks and boat distance/bearing guidance are stored and work locally; the Google basemap may be unavailable without internet.")
-                .setPositiveButton("Close",null).show();
-    }
     private void updateOfflineCoverage(){map.clearCoverage();}
 
     private LinearLayout form() { LinearLayout layout = new LinearLayout(activity); layout.setOrientation(VERTICAL); layout.setPadding(dp(20), dp(8), dp(20), dp(8)); return layout; }
@@ -1056,11 +1057,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private LinearLayout metric(TextView value, TextView label) { LinearLayout col = new LinearLayout(activity); col.setOrientation(VERTICAL); col.setGravity(Gravity.CENTER); value.setGravity(Gravity.CENTER); value.setTypeface(Typeface.DEFAULT_BOLD); value.setSingleLine(true); value.setAutoSizeTextTypeUniformWithConfiguration(14,23,1,android.util.TypedValue.COMPLEX_UNIT_SP); label.setTextColor(MUTED); label.setGravity(Gravity.CENTER); col.addView(value, new LayoutParams(-1, dp(32))); col.addView(label); return col; }
     private Button button(String label, Runnable action) { Button button = new Button(activity); button.setText(label); button.setTextSize(13); button.setTextColor(INK); button.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Palette.RIPPLE), surface(NAVY,12,LINE), null)); button.setAllCaps(false); button.setMinHeight(0); button.setMinimumHeight(0); button.setMinWidth(0); button.setMinimumWidth(0); button.setPadding(dp(6), 0, dp(6), 0); button.setOnClickListener(v -> action.run()); return button; }
     private void setTextIfChanged(TextView view,CharSequence value){if(!android.text.TextUtils.equals(view.getText(),value))view.setText(value);}
-    private ImageButton floatingButton(int resource,String label,Runnable action,boolean primary){
-        ImageButton button=new ImageButton(activity);button.setImageResource(resource);button.setColorFilter(primary?Palette.ON_ACCENT:INK);button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        button.setPadding(dp(primary?16:12),dp(primary?16:12),dp(primary?16:12),dp(primary?16:12));button.setContentDescription(label);button.setElevation(dp(4));
-        button.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Palette.RIPPLE),surface(primary?ACCENT:NAVY,100,primary?ACCENT:LINE),null));button.setOnClickListener(v->action.run());return button;
-    }
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     private void toast(String message) { Toast.makeText(activity, message, Toast.LENGTH_LONG).show(); }
 }

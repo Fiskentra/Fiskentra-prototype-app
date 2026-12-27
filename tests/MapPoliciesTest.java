@@ -5,6 +5,17 @@ public final class MapPoliciesTest {
     private static int checks;
     private static void check(boolean value,String message){checks++;if(!value)throw new AssertionError(message);}
     public static void main(String[] args){
+        check(MapCameraPolicy.locateZoom(6)==15&&MapCameraPolicy.locateZoom(13.9)==15,"locating from far away comes closer");
+        check(MapCameraPolicy.locateZoom(14)==14&&MapCameraPolicy.locateZoom(18)==18,"locating keeps a close zoom");
+        for(boolean imperial:new boolean[]{false,true})for(double lat:new double[]{0,57,-80})for(double zoom=1;zoom<=21;zoom+=.1){
+            MapScalePolicy.Scale scale=MapScalePolicy.scale(lat,zoom,96,imperial);String[] label=scale.label.split(" ");
+            double unit=label[1].equals("km")?1000:label[1].equals("m")?1:label[1].equals("mi")?1609.344:.3048;
+            double width=Double.parseDouble(label[0])*unit/(156543.03392*Math.cos(Math.toRadians(lat))/Math.pow(2,zoom));
+            check(Math.abs(width-scale.widthDp)<.01*width&&width<=96.01&&width>=96/2.51-13,"scale bar matches its label "+scale.label+" at zoom "+zoom+" width "+width);
+        }
+        check(MapScalePolicy.scale(0,10,96,false).label.equals("10 km"),"metric scale label");
+        check(MapScalePolicy.scale(0,10,96,true).label.equals("5 mi"),"imperial scale label");
+        check(MapScalePolicy.scale(Double.NaN,10,96,false)==null,"no scale without a position");
         MapCameraPolicy camera=new MapCameraPolicy();check(camera.mode()==MapCameraPolicy.Mode.FREE,"free initial");camera.locate(false);check(camera.mode()==MapCameraPolicy.Mode.FOLLOW_POSITION,"locate position");camera.locate(false);check(camera.mode()==MapCameraPolicy.Mode.FOLLOW_POSITION,"unknown direction cannot rotate");camera.locate(true);check(camera.mode()==MapCameraPolicy.Mode.FOLLOW_HEADING,"second locate heading");camera.gesture();camera.orientation(5,90,0,true);check(camera.mode()==MapCameraPolicy.Mode.FREE,"GPS after gesture stays free");camera.north();check(camera.mode()==MapCameraPolicy.Mode.FREE,"north keeps free");camera.locate(true);camera.locate(true);camera.north();check(camera.mode()==MapCameraPolicy.Mode.FOLLOW_POSITION,"north leaves heading");camera.restore("bad legacy state");check(camera.mode()==MapCameraPolicy.Mode.FREE,"unknown state safe");
         camera=new MapCameraPolicy();check(camera.orientation(0,200,359,true)==359,"sensor used at rest");check(Math.abs(MapCameraPolicy.delta(359,1)-2)<.001,"north wrap shortest arc");check(camera.orientation(0,200,1,true)==359,"deadband at north");check(camera.orientation(0,200,20,true)<20,"angle smoothed across north");camera=new MapCameraPolicy();check(Double.isNaN(camera.orientation(0,180,20,false)),"poor sensor no random bearing");check(camera.orientation(2,90,0,true)==90,"course at walking threshold");double kept=camera.orientation(1.4,90,270,true);check(kept==90,"hysteresis keeps stable course");check(camera.orientation(1,90,270,true)!=90,"slow speed uses sensor");
         camera=new MapCameraPolicy();camera.orientation(0,Double.NaN,90,true,1000,1000);camera.locate(camera.orientationAvailable());camera.locate(camera.orientationAvailable());check(camera.mode()==MapCameraPolicy.Mode.FOLLOW_HEADING,"fresh sensor enables heading follow");

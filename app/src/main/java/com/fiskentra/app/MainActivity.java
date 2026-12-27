@@ -1533,7 +1533,6 @@ public final class MainActivity extends ComponentActivity implements
 
         LinearLayout future = card();
         future.addView(text("FIELD SERVICES", 11, ACCENT, Typeface.BOLD));
-        future.addView(settingLine("Offline maps", "Map tools"));
         future.addView(settingLine("GPS / Bluetooth permissions", locationManager.hasPermission()
                 && flicManager.hasPermissions() ? "Ready" : "Review"));
         future.addView(settingLine("Forecast providers", "Open-Meteo"));
