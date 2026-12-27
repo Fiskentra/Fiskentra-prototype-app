@@ -246,7 +246,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         tools.addView(add,new LayoutParams(dp(48),dp(48)));
         FrameLayout.LayoutParams toolsLp=new FrameLayout.LayoutParams(dp(48),-2,Gravity.BOTTOM|Gravity.END);toolsLp.setMargins(0,0,dp(14),dp(12));stage.addView(tools,toolsLp);
         scaleBar=new MapScaleBar(activity);
-        FrameLayout.LayoutParams scaleLp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END);scaleLp.setMargins(0,0,dp(14),dp(8));stage.addView(scaleBar,scaleLp);
+        FrameLayout.LayoutParams scaleLp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);scaleLp.setMargins(dp(14),0,dp(14),dp(8));stage.addView(scaleBar,scaleLp);
         // Above the Google logo, which must stay visible.
         marineCredits=text("",12);marineCredits.setPadding(dp(12),dp(8),dp(12),dp(8));marineCredits.setBackground(surface(NAVY,12,LINE));
         marineCredits.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);marineCredits.setVisibility(GONE);
@@ -278,6 +278,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         stage.addView(backtrackDock,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         tools.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());
         information.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());
+        scaleBar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot)updateMapInsets();});
         searchBar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());
         backtrackDock.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());
 
@@ -976,8 +977,9 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
             toolLp.setMarginEnd(toolsEnd);
             tools.setLayoutParams(toolLp);
         }
-        moveAbove(scaleBar,bottom+dp(8));moveAbove(marineCredits,bottom+dp(44));
-        tools.setVisibility(sheet==null?VISIBLE:GONE);scaleBar.setVisibility(sheet==null?VISIBLE:GONE);map.setControlInsets(safeTop,bottom+dp(8));
+        // The Google logo and the credits stand above the scale, which takes the whole width.
+        int scaleTop=bottom+dp(8)+(sheet==null?scaleBar.getHeight():0);moveAbove(scaleBar,bottom+dp(8));moveAbove(marineCredits,scaleTop+dp(36));
+        tools.setVisibility(sheet==null?VISIBLE:GONE);scaleBar.setVisibility(sheet==null?VISIBLE:GONE);map.setControlInsets(safeTop,scaleTop);
     }
     private void moveAbove(View view,int bottom){
         FrameLayout.LayoutParams params=(FrameLayout.LayoutParams)view.getLayoutParams();

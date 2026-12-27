@@ -1,10 +1,16 @@
 package com.fiskentra.app.flic;
 
 import android.Manifest;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothGatt;
+import android.bluetooth.BluetoothGattCallback;
 import android.bluetooth.BluetoothManager;
+import android.bluetooth.BluetoothProfile;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 
 import java.util.HashSet;
@@ -15,6 +21,8 @@ import java.util.concurrent.CopyOnWriteArraySet;
 
 import com.fiskentra.app.model.FlicConnectionPolicy;
 import com.fiskentra.app.model.FlicPressPolicy;
+
+import timber.log.Timber;
 
 import io.flic.flic2libandroid.BatteryLevel;
 import io.flic.flic2libandroid.Flic2Button;
@@ -50,6 +58,9 @@ public final class FiskentraFlic2Manager {
     private volatile boolean pairing;
     /** Uptime when the library started to wait for a button; shown as "connecting" for a short time. */
     private volatile long waitingSince = -1;
+    /** Direct calls to buttons by address; used on the main thread only. */
+    private final java.util.Map<String, BluetoothGatt> calls = new java.util.HashMap<>();
+    private final Handler main = new Handler(Looper.getMainLooper());
     private final java.util.Map<String, Long> readyOffsets = new java.util.HashMap<>();
     public void setTestListener(Listener listener) { testListener = listener; }
 
@@ -161,12 +172,62 @@ public final class FiskentraFlic2Manager {
                 button.disconnectOrAbortPendingConnection();
                 button.connect();
                 waitingSince = SystemClock.elapsedRealtime();
+                // After the library has started its own attempt, which may take 300 ms.
+                main.postDelayed(() -> call(button), 600);
             } catch (SecurityException error) {
                 notifyStatus("Nearby devices permission needed");
                 return;
             }
         }
         notifyStatus("Reconnecting to paired Flic 2…");
+    }
+
+    /**
+     * The attempt of the library listens rarely to save power and can take minutes. A direct call listens
+     * all the time. Both share one Bluetooth link, so the library gets its connection as soon as the call
+     * is answered. A button that lost the phone by distance calls for a day; one that the phone
+     * disconnected (app update, Bluetooth off) sleeps until it is pressed.
+     */
+    private void call(Flic2Button button) {
+        String address = button.getBdAddr();
+        if (calls.containsKey(address) || button.getConnectionState() != Flic2Button.CONNECTION_STATE_CONNECTING
+                || !hasPermissions() || !bluetoothOn()) return;
+        try {
+            BluetoothDevice device = context.getSystemService(BluetoothManager.class).getAdapter().getRemoteDevice(address);
+            BluetoothGatt gatt = device.connectGatt(context, false, new BluetoothGattCallback() {
+                @Override public void onConnectionStateChange(BluetoothGatt call, int status, int state) {
+                    main.post(() -> {
+                        if (state != BluetoothProfile.STATE_CONNECTED) endCall(address, call);
+                        else main.postDelayed(() -> takeOver(button, call), 2_000);
+                    });
+                }
+            }, BluetoothDevice.TRANSPORT_LE);
+            if (gatt == null) return;
+            calls.put(address, gatt);
+            main.postDelayed(() -> endCall(address, gatt), FlicConnectionPolicy.ATTEMPT_MS);
+        } catch (SecurityException | IllegalArgumentException error) {
+            Timber.w("Direct Flic call was not possible");
+        }
+    }
+
+    /** The link is up. If the library did not notice, a new attempt of it finds the open link at once. */
+    private void takeOver(Flic2Button button, BluetoothGatt call) {
+        if (calls.get(button.getBdAddr()) != call
+                || button.getConnectionState() != Flic2Button.CONNECTION_STATE_CONNECTING) return;
+        try {
+            button.disconnectOrAbortPendingConnection();
+            button.connect();
+        } catch (SecurityException error) {
+            notifyStatus("Nearby devices permission needed");
+        }
+    }
+
+    /** Leaves the link to the library; it closes only when nobody else uses it. */
+    private void endCall(String address, BluetoothGatt call) {
+        if (calls.get(address) != call) return;
+        calls.remove(address);
+        try { call.close(); }
+        catch (SecurityException ignored) { /* The permission was taken away; Android closes the link itself. */ }
     }
 
     public void pairNewButton() {
@@ -239,6 +300,7 @@ public final class FiskentraFlic2Manager {
             readyOffsets.put(button.getBdAddr(), System.currentTimeMillis() - timestamp);
             notifyButtonChanged(displayName(button), button.getBdAddr(), true);
             notifyStatus("Flic 2 ready · single, double or hold");
+            main.post(() -> { BluetoothGatt call = calls.get(button.getBdAddr()); if (call != null) endCall(button.getBdAddr(), call); });
         }
 
         @Override public void onDisconnect(Flic2Button button) {

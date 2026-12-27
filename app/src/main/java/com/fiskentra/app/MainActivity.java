@@ -186,6 +186,14 @@ public final class MainActivity extends ComponentActivity implements
                 : connectionAlerts.update(fresh, flicConnected, flicManager.pairedButtonCount() > 0);
         if (fieldPanel != null) { fieldPanel.setFlicState(flicManager.connectionState()); fieldPanel.setFlicBattery(flicManager.batteryPercent()); fieldPanel.update(lastLocation, signals); }
     }
+    private final Runnable flicAsleep = this::flicDidNotAnswer;
+    private void flicDidNotAnswer() {
+        if (resumedForTests && "map".equals(screen) && flicManager.bluetoothOn()
+                && flicManager.connectionState() == com.fiskentra.app.model.FlicConnectionPolicy.State.DISCONNECTED) {
+            updateField();
+            Toast.makeText(this, R.string.flic_asleep, Toast.LENGTH_LONG).show();
+        }
+    }
     /** The red Bluetooth icon of the map: removes whatever stands between the app and the button. */
     @android.annotation.SuppressLint("MissingPermission") // hasPermissions() is checked first.
     private void reconnectFlicButton() {
@@ -200,7 +208,9 @@ public final class MainActivity extends ComponentActivity implements
         } else {
             flicManager.reconnect();
             updateField();
-            Toast.makeText(this, R.string.flic_reconnecting, Toast.LENGTH_LONG).show();
+            Toast.makeText(this, R.string.flic_reconnecting, Toast.LENGTH_SHORT).show();
+            fieldHandler.removeCallbacks(flicAsleep);
+            fieldHandler.postDelayed(flicAsleep, com.fiskentra.app.model.FlicConnectionPolicy.ATTEMPT_MS + 500);
         }
     }
     private View fieldMapScreen() {

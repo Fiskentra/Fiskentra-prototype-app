@@ -31,11 +31,12 @@
     <string name="flic_state_connected">Flic button connected</string>
     <string name="flic_state_connecting">Flic button connecting</string>
     <string name="flic_state_disconnected">Flic button not connected. Tap to reconnect</string>
-    <string name="flic_reconnecting">Reconnecting. Press your Flic button once</string>
+    <string name="flic_reconnecting">Connecting to your Flic button…</string>
+    <string name="flic_asleep">The Flic button did not answer. It may be asleep: press it once to wake it</string>
     <string name="flic_none_title">No Flic button yet</string>
     <string name="flic_none_message">Pair a Flic 2 button on the Devices page first.</string>
     <string name="flic_none_open">Open Devices</string>
-    <string name="map_scale">Map scale: %1$s</string>
+    <string name="map_scale">Map scale: one section is %1$s</string>
     <string name="map_tools">Map tools</string>
     <string name="map_done">Done</string>
     <string name="map_depth_attribution">EMODnet Bathymetry</string>
