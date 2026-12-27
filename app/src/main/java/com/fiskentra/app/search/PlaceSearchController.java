@@ -21,6 +21,8 @@ public final class PlaceSearchController implements AutoCloseable {
     }
     public interface Listener { void changed(State state); }
     public interface Clock { long millis(); }
+    /** Every provider call may cost money, so wait until the user stops typing. */
+    private static final long TYPING_PAUSE_MS = 600;
     private final PlaceSearchProvider provider;
     private final Executor delivery;
     private final ScheduledExecutorService timer;
@@ -42,7 +44,7 @@ public final class PlaceSearchController implements AutoCloseable {
         if (query.query.codePointCount(0, query.query.length()) < 2) { publish(token, new State(Status.IDLE, Collections.emptyList(), null), listener); return; }
         if (clock.millis() < retryAt) { publish(token, new State(Status.ERROR, Collections.emptyList(), new PlaceSearchProvider.Failure(PlaceSearchProvider.Error.RATE_LIMIT, retryAt - clock.millis())), listener); return; }
         publish(token, new State(Status.WAITING, Collections.emptyList(), null), listener);
-        pending = timer.schedule(() -> begin(token, query, listener), 300, TimeUnit.MILLISECONDS);
+        pending = timer.schedule(() -> begin(token, query, listener), TYPING_PAUSE_MS, TimeUnit.MILLISECONDS);
     }
     private synchronized void begin(long token, PlaceSearchProvider.Request query, Listener listener) {
         if (closed || token != generation) return;

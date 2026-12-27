@@ -27,7 +27,7 @@ import com.fiskentra.app.R;
 import com.fiskentra.app.data.UserPreferences;
 import com.fiskentra.app.model.FieldNavigation;
 import com.fiskentra.app.model.SavedPoint;
-import com.fiskentra.app.search.MapTilerGeocoding;
+import com.fiskentra.app.search.GooglePlaceSearch;
 import com.fiskentra.app.search.LocalPointSearch;
 import com.fiskentra.app.search.PlaceResult;
 import com.fiskentra.app.search.PlaceSearchController;
@@ -91,7 +91,7 @@ public final class BoatPlaceSearchPanel extends LinearLayout implements AutoClos
         this.centerLat = centerLat; this.centerLon = centerLon; this.bounds = PlaceResult.validBounds(bounds) ? bounds.clone() : null;
         history = context.getSharedPreferences("map_search_history", Context.MODE_PRIVATE);
         Handler main = new Handler(Looper.getMainLooper());
-        controller = new PlaceSearchController(new MapTilerGeocoding(BuildConfig.GEOCODING_URL, BuildConfig.MAPTILER_API_KEY), main::post);
+        controller = new PlaceSearchController(new GooglePlaceSearch(BuildConfig.GOOGLE_MAPS_API_KEY, context.getPackageName(), signingSha1(context)), main::post);
         setOrientation(VERTICAL); setPadding(dp(14), dp(10), dp(14), dp(14)); setBackground(surface(NAVY));
         externalQuery = externalInput != null;
         input = externalQuery ? externalInput : new EditText(context);
@@ -121,6 +121,23 @@ public final class BoatPlaceSearchPanel extends LinearLayout implements AutoClos
         input.addTextChangedListener(queryWatcher);
         input.setOnEditorActionListener((v, action, event) -> { if (action == EditorInfo.IME_ACTION_SEARCH) { hideKeyboard(); refresh(); return true; } return false; });
         scope.setOnCheckedChangeListener((button, checked) -> refresh()); source(true);
+    }
+    /** Lets the Google key be limited to this app: SHA-1 of the signing certificate, or empty. */
+    @android.annotation.SuppressLint("PackageManagerGetSignatures")
+    @SuppressWarnings("deprecation")
+    private static String signingSha1(Context context) {
+        try {
+            android.content.pm.PackageManager packages = context.getPackageManager();
+            android.content.pm.Signature[] signatures;
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                signatures = packages.getPackageInfo(context.getPackageName(), android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES).signingInfo.getApkContentsSigners();
+            } else {
+                signatures = packages.getPackageInfo(context.getPackageName(), android.content.pm.PackageManager.GET_SIGNATURES).signatures;
+            }
+            StringBuilder hex = new StringBuilder();
+            for (byte part : java.security.MessageDigest.getInstance("SHA-1").digest(signatures[0].toByteArray())) hex.append(String.format(java.util.Locale.ROOT, "%02X", part));
+            return hex.toString();
+        } catch (Exception unavailable) { return ""; }
     }
     private void source(boolean usePlaces) {
         online = usePlaces; selected = null; controller.cancel();
