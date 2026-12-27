@@ -28,6 +28,13 @@
     <string name="wind_source">Open-Meteo</string>
     <string name="wind_waiting">Waiting</string>
     <string name="wind_full_details">%1$s\n\nSource: Open-Meteo. The indicator is north-up; its arrow points downwind. Wind is sampled at the selected point, otherwise your fresh GPS location or the map centre.\n\nThe lines on the map move with the wind: pale up to 2 m/s, turquoise to 5, green to 8, yellow to 11, orange to 15, red above.</string>
+    <string name="flic_state_connected">Flic button connected</string>
+    <string name="flic_state_connecting">Flic button connecting</string>
+    <string name="flic_state_disconnected">Flic button not connected. Tap to reconnect</string>
+    <string name="flic_reconnecting">Reconnecting. Press your Flic button once</string>
+    <string name="flic_none_title">No Flic button yet</string>
+    <string name="flic_none_message">Pair a Flic 2 button on the Devices page first.</string>
+    <string name="flic_none_open">Open Devices</string>
     <string name="map_scale">Map scale: %1$s</string>
     <string name="map_tools">Map tools</string>
     <string name="map_done">Done</string>

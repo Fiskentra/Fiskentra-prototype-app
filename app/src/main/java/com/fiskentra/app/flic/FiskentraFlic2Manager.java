@@ -113,7 +113,7 @@ public final class FiskentraFlic2Manager {
                 waiting && since >= 0 ? SystemClock.elapsedRealtime() - since : -1);
     }
 
-    private boolean bluetoothOn() {
+    public boolean bluetoothOn() {
         BluetoothManager bluetooth = context.getSystemService(BluetoothManager.class);
         return bluetooth != null && bluetooth.getAdapter() != null && bluetooth.getAdapter().isEnabled();
     }
@@ -135,6 +135,32 @@ public final class FiskentraFlic2Manager {
                 button.connect();
                 notifyButtonChanged(displayName(button), button.getBdAddr(),
                         button.getConnectionState() == Flic2Button.CONNECTION_STATE_CONNECTED_READY);
+            } catch (SecurityException error) {
+                notifyStatus("Nearby devices permission needed");
+                return;
+            }
+        }
+        notifyStatus("Reconnecting to paired Flic 2…");
+    }
+
+    /**
+     * Starts a new attempt for every button that does not answer. The library ignores connect() while an
+     * old attempt is still waiting, so that one is dropped first. A button in use is left alone.
+     */
+    public void reconnect() {
+        if (!hasPermissions()) {
+            notifyStatus("Nearby devices permission needed");
+            return;
+        }
+        for (Flic2Button button : manager.getButtons()) {
+            int state = button.getConnectionState();
+            if (state == Flic2Button.CONNECTION_STATE_CONNECTED_READY
+                    || state == Flic2Button.CONNECTION_STATE_CONNECTED_STARTING) continue;
+            attach(button);
+            try {
+                button.disconnectOrAbortPendingConnection();
+                button.connect();
+                waitingSince = SystemClock.elapsedRealtime();
             } catch (SecurityException error) {
                 notifyStatus("Nearby devices permission needed");
                 return;

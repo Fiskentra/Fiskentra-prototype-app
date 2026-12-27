@@ -39,6 +39,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         default void sync(SavedPoint point) { saved(point); }
         void details(SavedPoint point);void editDetails(SavedPoint point);void delete(SavedPoint point);void setLocation(SavedPoint point);
         void requestLocation();
+        default void reconnectFlic() {}
         void toggleTrip(); void history(); void offline(); void export(); void navigationChanged(); void forecast();
         default void hazardsChanged() {}
         default void importGpx() {}
@@ -105,6 +106,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private final OutlinedIcon searchButton, layersButton;
     private FlicConnectionPolicy.State flicState=FlicConnectionPolicy.State.DISCONNECTED;
     private final BatteryIcon batteryIcon;
+    private final LinearLayout flicSignal;
     private String mode;
     private final BoatNavigationHud hud;
     private final SensorManager sensors;
@@ -176,7 +178,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         searchBar.setVisibility(GONE);
         searchButton=OutlinedIcon.button(activity,R.drawable.ic_search,"Search places",this::search);searchButton.setColor(ACCENT);
         FrameLayout.LayoutParams searchButtonLp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.END);searchButtonLp.setMargins(0,dp(12),dp(70),0);stage.addView(searchButton,searchButtonLp);
-        layersButton=OutlinedIcon.button(activity,R.drawable.ic_layers,"Map layers and tools",()->{closeOverlay();layers();});layersButton.setColor(ACCENT);
+        layersButton=OutlinedIcon.button(activity,R.drawable.ic_layers,"Map layers and tools",()->{closeOverlay();layers();});
         FrameLayout.LayoutParams layersLp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.END);layersLp.setMargins(0,dp(12),dp(14),0);stage.addView(layersButton,layersLp);
         searchInput.setOnFocusChangeListener((v,focused)->{if(focused&&!disposed&&!"SEARCH".equals(overlayMode))search();});
         searchInput.setOnClickListener(v->search());
@@ -187,11 +189,13 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         statusChip.setContentDescription("Flic and GPS connection details");
         LinearLayout signals=row();signals.setPadding(0,0,dp(4),0);
         bluetoothIcon=new OutlinedIcon(activity,R.drawable.ic_bluetooth);bluetoothIcon.setColor(Palette.DISCONNECTED);
-        signals.addView(bluetoothIcon,new LayoutParams(dp(22),dp(22)));
+        // The icon and the battery are one touch target: both are about the Flic button.
+        flicSignal=row();flicSignal.setMinimumWidth(dp(40));flicSignal.setMinimumHeight(dp(48));flicSignal.setOnClickListener(v->flicPressed());
+        flicSignal.addView(bluetoothIcon,new LayoutParams(dp(22),dp(22)));signals.addView(flicSignal,new LayoutParams(-2,dp(48)));
         batteryIcon=new BatteryIcon(activity);batteryIcon.setVisibility(GONE);
-        LayoutParams batteryLp=new LayoutParams(dp(11),dp(19));batteryLp.setMarginStart(dp(4));signals.addView(batteryIcon,batteryLp);
+        LayoutParams batteryLp=new LayoutParams(dp(11),dp(19));batteryLp.setMarginStart(dp(4));flicSignal.addView(batteryIcon,batteryLp);describeFlic();
         OutlinedIcon gpsIcon=new OutlinedIcon(activity,R.drawable.ic_satellite);gpsIcon.setColor(INK);
-        LayoutParams gpsIconLp=new LayoutParams(dp(22),dp(22));gpsIconLp.setMargins(dp(8),0,dp(2),0);signals.addView(gpsIcon,gpsIconLp);
+        LayoutParams gpsIconLp=new LayoutParams(dp(22),dp(22));gpsIconLp.setMargins(dp(4),0,dp(2),0);signals.addView(gpsIcon,gpsIconLp);
         gps=new OutlinedText(activity,2.5f);gps.setTextSize(11);gps.setTypeface(Typeface.DEFAULT_BOLD);gps.setSingleLine(true);gps.setEllipsize(android.text.TextUtils.TruncateAt.END);gps.setTextColor(INK);signals.addView(gps);
         statusChip.addView(signals,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_VERTICAL|Gravity.START));information.addView(statusChip,new LayoutParams(-2,-2));
         mapNotice=text("Loading map.",12);mapNotice.setPadding(dp(10),dp(6),dp(10),dp(6));mapNotice.setMaxLines(2);mapNotice.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -333,6 +337,15 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         flicState = value;
         bluetoothIcon.setColor(value == FlicConnectionPolicy.State.CONNECTED ? Palette.CONNECTED
                 : value == FlicConnectionPolicy.State.CONNECTING ? Palette.CONNECTING : Palette.DISCONNECTED);
+        describeFlic();
+    }
+    private void describeFlic() {
+        String description = activity.getString(flicState == FlicConnectionPolicy.State.CONNECTED ? R.string.flic_state_connected
+                : flicState == FlicConnectionPolicy.State.CONNECTING ? R.string.flic_state_connecting : R.string.flic_state_disconnected);
+        if (!description.contentEquals(flicSignal.getContentDescription() == null ? "" : flicSignal.getContentDescription())) flicSignal.setContentDescription(description);
+    }
+    private void flicPressed() {
+        if (flicState == FlicConnectionPolicy.State.DISCONNECTED) actions.reconnectFlic(); else signalDetails();
     }
     public void update(Location current, String signalText) {
         if(disposed)return;lastPosition=current;
