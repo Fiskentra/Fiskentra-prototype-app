@@ -1,12 +1,16 @@
 package com.fiskentra.app.flic;
 
 import android.Manifest;
+import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothGatt;
 import android.bluetooth.BluetoothGattCallback;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Handler;
@@ -67,7 +71,41 @@ public final class FiskentraFlic2Manager {
     public FiskentraFlic2Manager(Context context) {
         this.context = context.getApplicationContext();
         this.manager = Flic2Manager.getInstance();
+        IntentFilter filter = new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
+        // Before the receiver of the library, which closes the link at once.
+        filter.setPriority(IntentFilter.SYSTEM_HIGH_PRIORITY - 1);
+        this.context.registerReceiver(bluetoothSwitch, filter);
+        Timber.i("Flic stay-awake command available: %b", FlicStayAwake.available());
         attachAndConnectPairedButtons();
+    }
+
+    private final BroadcastReceiver bluetoothSwitch = new BroadcastReceiver() {
+        @Override public void onReceive(Context receiverContext, Intent intent) {
+            int state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR);
+            if (state == BluetoothAdapter.STATE_TURNING_OFF) keepButtonsAwake();
+            // The library starts its slow attempt itself; the direct call finds the button sooner.
+            else if (state == BluetoothAdapter.STATE_ON) main.postDelayed(() -> callAll(), 1_000);
+        }
+    };
+
+    private void keepButtonsAwake() {
+        boolean sent = false;
+        for (Flic2Button button : manager.getButtons()) sent |= FlicStayAwake.send(button);
+        Timber.i("Bluetooth goes off, stay-awake command sent: %b", sent);
+        // The library writes on its own thread and closes the link as soon as this method ends.
+        if (sent) SystemClock.sleep(80);
+    }
+
+    private void callAll() {
+        if (!hasPermissions() || !bluetoothOn()) return;
+        boolean calling = false;
+        for (Flic2Button button : manager.getButtons()) {
+            if (button.getConnectionState() != Flic2Button.CONNECTION_STATE_CONNECTING) continue;
+            waitingSince = SystemClock.elapsedRealtime();
+            call(button, waitingSince + FlicConnectionPolicy.ATTEMPT_MS);
+            calling = true;
+        }
+        if (calling) notifyStatus("Reconnecting to paired Flic 2…");
     }
 
     public void addListener(Listener listener) {
@@ -173,7 +211,8 @@ public final class FiskentraFlic2Manager {
                 button.connect();
                 waitingSince = SystemClock.elapsedRealtime();
                 // After the library has started its own attempt, which may take 300 ms.
-                main.postDelayed(() -> call(button), 600);
+                long until = waitingSince + FlicConnectionPolicy.ATTEMPT_MS;
+                main.postDelayed(() -> call(button, until), 600);
             } catch (SecurityException error) {
                 notifyStatus("Nearby devices permission needed");
                 return;
@@ -185,26 +224,32 @@ public final class FiskentraFlic2Manager {
     /**
      * The attempt of the library listens rarely to save power and can take minutes. A direct call listens
      * all the time. Both share one Bluetooth link, so the library gets its connection as soon as the call
-     * is answered. A button that lost the phone by distance calls for a day; one that the phone
-     * disconnected (app update, Bluetooth off) sleeps until it is pressed.
+     * is answered. A button that lost the phone by distance calls for a day, and one that got the
+     * stay-awake command calls too; one that the phone disconnected otherwise (app update) sleeps until
+     * it is pressed. Phones give up a call early, some after 10 seconds, so it is repeated.
      */
-    private void call(Flic2Button button) {
+    private void call(Flic2Button button, long until) {
         String address = button.getBdAddr();
-        if (calls.containsKey(address) || button.getConnectionState() != Flic2Button.CONNECTION_STATE_CONNECTING
+        long left = until - SystemClock.elapsedRealtime();
+        if (left <= 0 || calls.containsKey(address) || button.getConnectionState() != Flic2Button.CONNECTION_STATE_CONNECTING
                 || !hasPermissions() || !bluetoothOn()) return;
         try {
             BluetoothDevice device = context.getSystemService(BluetoothManager.class).getAdapter().getRemoteDevice(address);
             BluetoothGatt gatt = device.connectGatt(context, false, new BluetoothGattCallback() {
                 @Override public void onConnectionStateChange(BluetoothGatt call, int status, int state) {
                     main.post(() -> {
-                        if (state != BluetoothProfile.STATE_CONNECTED) endCall(address, call);
+                        if (state != BluetoothProfile.STATE_CONNECTED) {
+                            if (calls.get(address) != call) return;
+                            endCall(address, call);
+                            main.postDelayed(() -> call(button, until), 300);
+                        }
                         else main.postDelayed(() -> takeOver(button, call), 2_000);
                     });
                 }
             }, BluetoothDevice.TRANSPORT_LE);
             if (gatt == null) return;
             calls.put(address, gatt);
-            main.postDelayed(() -> endCall(address, gatt), FlicConnectionPolicy.ATTEMPT_MS);
+            main.postDelayed(() -> endCall(address, gatt), left);
         } catch (SecurityException | IllegalArgumentException error) {
             Timber.w("Direct Flic call was not possible");
         }
