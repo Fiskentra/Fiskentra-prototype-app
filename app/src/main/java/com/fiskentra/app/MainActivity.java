@@ -93,6 +93,7 @@ public final class MainActivity extends ComponentActivity implements
     private static final int REQUEST_HAZARD_PERMISSIONS = 1004;
     private static final int REQUEST_WEATHER_LOCATION = 1005;
     private static final int REQUEST_IMPORT_GPX = 1006;
+    private static final int REQUEST_ENABLE_BLUETOOTH = 1007;
     private static final int BG = Palette.BACKGROUND;
     private static final int SURFACE = Palette.PANEL;
     private static final int SURFACE_2 = Palette.SURFACE;
@@ -185,6 +186,33 @@ public final class MainActivity extends ComponentActivity implements
                 : connectionAlerts.update(fresh, flicConnected, flicManager.pairedButtonCount() > 0);
         if (fieldPanel != null) { fieldPanel.setFlicState(flicManager.connectionState()); fieldPanel.setFlicBattery(flicManager.batteryPercent()); fieldPanel.update(lastLocation, signals); }
     }
+    private final Runnable flicAsleep = this::flicDidNotAnswer;
+    private void flicDidNotAnswer() {
+        if (resumedForTests && "map".equals(screen) && flicManager.bluetoothOn()
+                && flicManager.connectionState() == com.fiskentra.app.model.FlicConnectionPolicy.State.DISCONNECTED) {
+            updateField();
+            Toast.makeText(this, R.string.flic_asleep, Toast.LENGTH_LONG).show();
+        }
+    }
+    /** The red Bluetooth icon of the map: removes whatever stands between the app and the button. */
+    @android.annotation.SuppressLint("MissingPermission") // hasPermissions() is checked first.
+    private void reconnectFlicButton() {
+        if (flicManager.pairedButtonCount() == 0) {
+            new AlertDialog.Builder(this).setTitle(R.string.flic_none_title).setMessage(R.string.flic_none_message)
+                    .setNegativeButton(R.string.map_cancel, null)
+                    .setPositiveButton(R.string.flic_none_open, (dialog, which) -> render("device")).show();
+        } else if (!flicManager.hasPermissions()) {
+            requestNeededPermissions(); // The answer starts the connection.
+        } else if (!flicManager.bluetoothOn()) {
+            startActivityForResult(new Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE), REQUEST_ENABLE_BLUETOOTH);
+        } else {
+            flicManager.reconnect();
+            updateField();
+            Toast.makeText(this, R.string.flic_reconnecting, Toast.LENGTH_SHORT).show();
+            fieldHandler.removeCallbacks(flicAsleep);
+            fieldHandler.postDelayed(flicAsleep, com.fiskentra.app.model.FlicConnectionPolicy.ATTEMPT_MS + 500);
+        }
+    }
     private View fieldMapScreen() {
         SharedPreferences fieldPrefs = getSharedPreferences("field_map", MODE_PRIVATE);
         if (!fieldPrefs.getBoolean("blue_map_design", false)) {
@@ -208,6 +236,7 @@ public final class MainActivity extends ComponentActivity implements
             @Override public void delete(SavedPoint point) { deletePoint(point); }
             @Override public void setLocation(SavedPoint point) { setPointLocation(point); }
             @Override public void requestLocation() { requestNeededPermissions(); locationManager.start(); }
+            @Override public void reconnectFlic() { reconnectFlicButton(); }
             @Override public void toggleTrip() {
                 if (trackStore.isActive()) finishActiveTrip();
                 else if (!locationManager.hasPermission()) requestNeededPermissions();
@@ -941,6 +970,10 @@ public final class MainActivity extends ComponentActivity implements
 
     @Override public void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_ENABLE_BLUETOOTH) {
+            if (resultCode == RESULT_OK) reconnectFlicButton();
+            return;
+        }
         if (requestCode == REQUEST_CREATE_GPX) {
             String document = pendingGpxDocument;
             pendingGpxDocument = null;
@@ -1533,7 +1566,6 @@ public final class MainActivity extends ComponentActivity implements
 
         LinearLayout future = card();
         future.addView(text("FIELD SERVICES", 11, ACCENT, Typeface.BOLD));
-        future.addView(settingLine("Offline maps", "Map tools"));
         future.addView(settingLine("GPS / Bluetooth permissions", locationManager.hasPermission()
                 && flicManager.hasPermissions() ? "Ready" : "Review"));
         future.addView(settingLine("Forecast providers", "Open-Meteo"));

@@ -19,6 +19,7 @@ import com.fiskentra.app.model.MapFilterPolicy;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import com.fiskentra.app.model.MapCameraPolicy;
+import com.fiskentra.app.model.MapScalePolicy;
 import com.fiskentra.app.model.LocationQualityPolicy;
 import com.fiskentra.app.location.FiskentraLocationManager;
 import com.google.android.gms.maps.CameraUpdateFactory;
@@ -69,6 +70,7 @@ public final class MapTilerMapView extends FrameLayout {
         default void onCluster(List<SavedPoint> points) { onPoint(points.get(0)); }
         default void onCameraMode(MapCameraPolicy.Mode mode, boolean orientationAvailable) {}
         default void onCameraIdle() {}
+        default void onCameraMove() {}
         /** The direction at the top of the map, in degrees from north. */
         default void onMapStatusChanged() {}
         default void onLayersChanged() {}
@@ -119,6 +121,8 @@ public final class MapTilerMapView extends FrameLayout {
     private double orientation=Double.NaN, animatedBearing=Double.NaN;
     private long headingSampleMillis;
     private long animatedFix;
+    /** Zoom that the camera still has to reach after locating; a new GPS fix may interrupt the animation. */
+    private double followZoom=Double.NaN;
     private boolean navigating;
     private boolean positionLive=true;
     public void setPositionLive(boolean value){positionLive=value;}
@@ -244,11 +248,11 @@ public final class MapTilerMapView extends FrameLayout {
             applyControlInsets();
             drawImportedRoutes();
             loadBaseStyle();
-            map.setOnCameraMoveListener(() -> { moveWind(); overlay.invalidate(); });
+            map.setOnCameraMoveListener(() -> { moveWind(); overlay.invalidate(); if(listener!=null)listener.onCameraMove(); });
             map.setOnCameraIdleListener(() -> { renderer.refreshCamera();moveWind();overlay.invalidate(); persistCamera(); if(marineLayers!=null)marineLayers.refreshView();refreshWind(); if(listener!=null)listener.onCameraIdle(); });
             map.setOnCameraMoveStartedListener(reason -> {
                 strokeOverlay.cancelStroke();
-                if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) { follow = false; camera.gesture(); notifyMode(); selectionCamera=null;selectionRestore=null;pendingSelectedId=Long.MIN_VALUE;selectionGeneration++;overviewBounds=null;insetGeneration++;overviewGeneration++; positioned = true; }
+                if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) { follow = false; followZoom=Double.NaN; camera.gesture(); notifyMode(); selectionCamera=null;selectionRestore=null;pendingSelectedId=Long.MIN_VALUE;selectionGeneration++;overviewBounds=null;insetGeneration++;overviewGeneration++; positioned = true; }
             });
             map.setOnMapLongClickListener(coordinate -> {
                 if (listener != null) listener.onPlace(coordinate.latitude, coordinate.longitude);
@@ -402,16 +406,13 @@ public final class MapTilerMapView extends FrameLayout {
     private boolean rangeRingOn,rangeRingImperial;
     /** Scale ring around the live position: its radius follows the zoom and is labelled with the distance. */
     public void setRangeRing(boolean on,boolean imperial){rangeRingOn=on;rangeRingImperial=imperial;overlay.invalidate();}
-    /** Rounds down to 1, 2 or 5 times a power of ten. */
-    static double niceDistance(double value){if(!(value>0)||!Double.isFinite(value))return 0;double p=Math.pow(10,Math.floor(Math.log10(value)));double f=value/p;return (f>=5?5:f>=2?2:1)*p;}
-    private static String ringNumber(double v){if(Math.abs(v-Math.rint(v))<1e-9)return String.valueOf(Math.round(v));return new java.math.BigDecimal(v).setScale(2,java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();}
     /** Outer ring radius in metres, then outer and inner (half) labels, both in the outer ring's unit. */
     static Object[] rangeRingStep(double wantedMeters,boolean imperial){
-        if(imperial){double feet=wantedMeters/0.3048;if(feet<2640){double ft=Math.max(10,niceDistance(feet));return new Object[]{ft*0.3048,ringNumber(ft)+" ft",ringNumber(ft/2)+" ft"};}
-            double mi=niceDistance(wantedMeters/1609.344);return new Object[]{mi*1609.344,ringNumber(mi)+" mi",ringNumber(mi/2)+" mi"};}
-        double m=Math.max(10,niceDistance(wantedMeters));
-        if(m<1000)return new Object[]{m,ringNumber(m)+" m",ringNumber(m/2)+" m"};
-        return new Object[]{m,ringNumber(m/1000)+" km",m/2<1000?ringNumber(m/2)+" m":ringNumber(m/2000)+" km"};
+        if(imperial){double feet=wantedMeters/0.3048;if(feet<2640){double ft=Math.max(10,MapScalePolicy.niceDistance(feet));return new Object[]{ft*0.3048,MapScalePolicy.number(ft)+" ft",MapScalePolicy.number(ft/2)+" ft"};}
+            double mi=MapScalePolicy.niceDistance(wantedMeters/1609.344);return new Object[]{mi*1609.344,MapScalePolicy.number(mi)+" mi",MapScalePolicy.number(mi/2)+" mi"};}
+        double m=Math.max(10,MapScalePolicy.niceDistance(wantedMeters));
+        if(m<1000)return new Object[]{m,MapScalePolicy.number(m)+" m",MapScalePolicy.number(m/2)+" m"};
+        return new Object[]{m,MapScalePolicy.number(m/1000)+" km",m/2<1000?MapScalePolicy.number(m/2)+" m":MapScalePolicy.number(m/2000)+" km"};
     }
     public void setImportedRoutes(List<List<double[]>> segments){importedSegments=segments==null?Collections.emptyList():segments;drawImportedRoutes();}
     private void drawImportedRoutes(){
@@ -603,6 +604,10 @@ public final class MapTilerMapView extends FrameLayout {
         overviewBounds=null;insetGeneration++;
         pendingSelectedId=Long.MIN_VALUE;
         selectionRestore=null;selectionGeneration++;
+        double zoom=map.getCameraPosition().zoom,wanted=MapCameraPolicy.locateZoom(zoom);
+        // Coming closer is the whole step; only the next tap turns the map.
+        if(wanted!=zoom)camera.gesture();
+        followZoom=wanted;
         updateOrientation();camera.locate(camera.orientationAvailable());animatedFix=0;animatedBearing=Double.NaN;positioned=true;selectionCamera=null;notifyMode();updateCamera();
     }
     public void north() { overviewBounds=null;insetGeneration++;camera.north();notifyMode();if(map!=null){map.stopAnimation();map.animateCamera(CameraUpdateFactory.newCameraPosition(new CameraPosition.Builder(map.getCameraPosition()).bearing(0).build()),350,null);} }
@@ -630,7 +635,11 @@ public final class MapTilerMapView extends FrameLayout {
             double bearing=camera.mode()==MapCameraPolicy.Mode.FOLLOW_HEADING&&Double.isFinite(orientation)?orientation:0;
             if(animatedFix==location.getElapsedRealtimeNanos()&&Double.isFinite(animatedBearing)&&Math.abs(MapCameraPolicy.delta(animatedBearing,bearing))<5)return;
             animatedFix=location.getElapsedRealtimeNanos();animatedBearing=bearing;map.stopAnimation();
-            map.animateCamera(CameraUpdateFactory.newCameraPosition(new CameraPosition.Builder(map.getCameraPosition()).target(new LatLng(location.getLatitude(),location.getLongitude())).bearing((float)bearing).build()),450,null);
+            map.animateCamera(CameraUpdateFactory.newCameraPosition(new CameraPosition.Builder(map.getCameraPosition()).target(new LatLng(location.getLatitude(),location.getLongitude())).bearing((float)bearing)
+                    .zoom(Double.isFinite(followZoom)?(float)followZoom:map.getCameraPosition().zoom).build()),450,new GoogleMap.CancelableCallback(){
+                public void onFinish(){followZoom=Double.NaN;}
+                public void onCancel(){}
+            });
         } else if(!positioned){
             SavedPoint p=null;for(SavedPoint candidate:points)if(Double.isFinite(candidate.latitude)&&Double.isFinite(candidate.longitude)){p=candidate;break;}
             if(fresh||p!=null){map.moveCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(fresh?location.getLatitude():p.latitude,fresh?location.getLongitude():p.longitude),13));positioned=true;}
