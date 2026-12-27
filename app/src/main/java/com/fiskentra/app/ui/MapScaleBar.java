@@ -10,7 +10,7 @@ import com.fiskentra.app.model.MapScalePolicy;
 
 /** The length of the line on the ground; it follows the zoom of the map. */
 final class MapScaleBar extends View {
-    static final int MAX_WIDTH_DP = 96;
+    static final int MAX_WIDTH_DP = 176;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float density;
     private MapScalePolicy.Scale scale;

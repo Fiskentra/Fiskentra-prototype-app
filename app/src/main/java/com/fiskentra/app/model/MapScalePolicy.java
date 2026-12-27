@@ -22,6 +22,13 @@ public final class MapScalePolicy {
         return (factor >= 5 ? 5 : factor >= 2 ? 2 : 1) * power;
     }
 
+    /** Closer steps than niceDistance, so that the bar never gets shorter than two thirds of its room. */
+    private static double closeStep(double value) {
+        double power = Math.pow(10, Math.floor(Math.log10(value))), step = 1;
+        for (double next : new double[]{1.5, 2, 3, 4, 6, 8}) if (value / power >= next) step = next;
+        return step * power;
+    }
+
     public static String number(double value) {
         if (Math.abs(value - Math.rint(value)) < 1e-9) return String.valueOf(Math.round(value));
         return new BigDecimal(value).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
@@ -33,7 +40,7 @@ public final class MapScalePolicy {
         double widest = metersPerDp * maxWidthDp;
         if (!(widest > 0) || !Double.isFinite(widest)) return null;
         double unit = imperial ? widest < MILE ? FOOT : MILE : widest < 1000 ? 1 : 1000;
-        double round = niceDistance(widest / unit);
+        double round = closeStep(widest / unit);
         String name = unit == FOOT ? " ft" : unit == MILE ? " mi" : unit == 1 ? " m" : " km";
         return new Scale(round * unit / metersPerDp, number(round) + name);
     }

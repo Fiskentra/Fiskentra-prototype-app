@@ -176,7 +176,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         searchBar.setVisibility(GONE);
         searchButton=OutlinedIcon.button(activity,R.drawable.ic_search,"Search places",this::search);searchButton.setColor(ACCENT);
         FrameLayout.LayoutParams searchButtonLp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.END);searchButtonLp.setMargins(0,dp(12),dp(70),0);stage.addView(searchButton,searchButtonLp);
-        layersButton=OutlinedIcon.button(activity,R.drawable.ic_layers,"Map layers and tools",()->{closeOverlay();layers();});
+        layersButton=OutlinedIcon.button(activity,R.drawable.ic_layers,"Map layers and tools",()->{closeOverlay();layers();});layersButton.setColor(ACCENT);
         FrameLayout.LayoutParams layersLp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.END);layersLp.setMargins(0,dp(12),dp(14),0);stage.addView(layersButton,layersLp);
         searchInput.setOnFocusChangeListener((v,focused)->{if(focused&&!disposed&&!"SEARCH".equals(overlayMode))search();});
         searchInput.setOnClickListener(v->search());
