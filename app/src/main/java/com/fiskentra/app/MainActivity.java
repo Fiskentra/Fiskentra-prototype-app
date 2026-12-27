@@ -121,7 +121,7 @@ public final class MainActivity extends ComponentActivity implements
     private FrameLayout content;
     private OnBackPressedCallback appBackCallback;
     private DesignScreens design;
-    private LinearLayout nav;
+    private com.fiskentra.app.ui.NavigationDrawer nav;
     private PointStore pointStore;
     private FishingDayStore fishingDayStore;
     private TrackStore trackStore;
@@ -361,19 +361,11 @@ public final class MainActivity extends ComponentActivity implements
         calendarMonthMillis = firstDayOfMonth(selectedLogDateMillis);
         design = new DesignScreens(this, new DesignHost());
 
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout page = new FrameLayout(this);
         page.setBackgroundColor(BG);
         content = new FrameLayout(this);
-        page.addView(content, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        nav = new LinearLayout(this);
-        nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setGravity(Gravity.CENTER);
-        nav.setPadding(0, 0, 0, 0);
-        nav.setBackground(roundRect(BG, BORDER, 1, 0));
-        page.addView(nav, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+        nav = new com.fiskentra.app.ui.NavigationDrawer(this, content);
+        page.addView(nav, new FrameLayout.LayoutParams(-1, -1));
         setContentView(page);
 
         page.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -519,6 +511,7 @@ public final class MainActivity extends ComponentActivity implements
         }
     }
     private void handleBackNavigation() {
+        if (nav.isOpen()) { nav.close(); return; }
         if ("map".equals(screen) && fieldPanel != null && fieldPanel.handleBack()) return;
         switch(screen){
             case "home":if (Build.VERSION.SDK_INT >= 31 && isTaskRoot()) moveTaskToBack(true); else finish();break;
@@ -660,14 +653,13 @@ public final class MainActivity extends ComponentActivity implements
     }
 
     private void renderNav() {
-        nav.removeAllViews();
-        if ("onboarding".equals(screen) || "flicSetup".equals(screen) || "profileSetup".equals(screen) || "flicRequired".equals(screen)
-                || ("profile".equals(screen) && !authManager.isSignedIn())) {
-            nav.setVisibility(View.GONE);
-            return;
-        }
-        nav.setVisibility(View.VISIBLE);
-        nav.addView(design.navigation(screen), new LinearLayout.LayoutParams(-1, -1));
+        boolean hidden = "onboarding".equals(screen) || "flicSetup".equals(screen) || "profileSetup".equals(screen) || "flicRequired".equals(screen)
+                || ("profile".equals(screen) && !authManager.isSignedIn());
+        // The map gets the room of the menu; on the other pages the menu stays in sight.
+        nav.show(hidden ? com.fiskentra.app.ui.NavigationDrawer.Mode.HIDDEN
+                        : "map".equals(screen) ? com.fiskentra.app.ui.NavigationDrawer.Mode.DRAWER
+                        : com.fiskentra.app.ui.NavigationDrawer.Mode.FIXED,
+                hidden ? null : design.navigation(screen));
     }
 
     private void updateFlicTestMode() {
@@ -754,41 +746,6 @@ public final class MainActivity extends ComponentActivity implements
         public void auth(boolean signup,boolean recover,EditText name,EditText email,EditText password,EditText confirm){submitAuthForm(signup,recover,name,email,password,confirm);}
         public View legacy(String target){if(target.equals("reset"))return passwordResetCard();if(target.equals("beta"))return betaScreen();return settingsScreen();}
     }
-
-    private void addNav(int icon, String label, String target) {
-        LinearLayout item = new LinearLayout(this);
-        item.setOrientation(LinearLayout.VERTICAL);
-        item.setGravity(Gravity.CENTER);
-        item.setPadding(dp(4), 0, dp(4), 0);
-        boolean selected = ("map".equals(target) && ("map".equals(screen) || "home".equals(screen)
-                || "forecastDetail".equals(screen)
-                || "tripSetup".equals(screen) || "tripActive".equals(screen)
-                || "tripSummary".equals(screen) || "mapTools".equals(screen)))
-                || screen.equals(target)
-                || ("device".equals(target) && ("profile".equals(screen)
-                || "settings".equals(screen) || "beta".equals(screen)));
-        ImageView i = new ImageView(this);
-        i.setImageResource(icon);
-        i.setColorFilter(selected ? ACCENT : MUTED);
-        i.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        i.setContentDescription(label);
-        TextView l = text(label, 9, selected ? ACCENT : MUTED, Typeface.BOLD);
-        l.setGravity(Gravity.CENTER);
-        item.addView(i, new LinearLayout.LayoutParams(dp(25), dp(25)));
-        item.addView(spacer(3));
-        item.addView(l);
-        item.setOnClickListener(v -> {
-            if ("map".equals(target) && !"map".equals(screen)) {
-                showingWeatherPage = userPreferences.defaultWeatherPage();
-            }
-            render(target);
-        });
-        nav.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-    }
-
-
-
-
 
     private void toggleTrackRecording() {
         boolean starting = !trackStore.isActive();

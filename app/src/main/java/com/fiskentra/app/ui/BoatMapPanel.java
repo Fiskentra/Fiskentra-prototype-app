@@ -332,13 +332,18 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         if (percent == flicBattery) return;
         flicBattery = percent;
         batteryIcon.setPercent(percent);
-        batteryIcon.setVisibility(percent < 0 ? GONE : VISIBLE);
+        showBattery();
+    }
+    /** Without a connection the last known charge would look like a live value. */
+    private void showBattery() {
+        batteryIcon.setVisibility(flicBattery >= 0 && flicState == FlicConnectionPolicy.State.CONNECTED ? VISIBLE : GONE);
     }
     /** Green while the button is connected, blue while it is being connected, red otherwise. */
     public void setFlicState(FlicConnectionPolicy.State value) {
         flicState = value;
         bluetoothIcon.setColor(value == FlicConnectionPolicy.State.CONNECTED ? Palette.CONNECTED
                 : value == FlicConnectionPolicy.State.CONNECTING ? Palette.CONNECTING : Palette.DISCONNECTED);
+        showBattery();
         describeFlic();
     }
     private void describeFlic() {
