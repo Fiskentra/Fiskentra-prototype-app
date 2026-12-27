@@ -811,6 +811,12 @@ public final class MapTilerMapView extends FrameLayout {
         private LatLng[] accuracyVertices;
         private final Paint ringPaint=new Paint(Paint.ANTI_ALIAS_FLAG),ringText=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final DashPathEffect ringDash=new DashPathEffect(new float[]{dp(10),dp(7)},0);
+        /** The distance labels are below the position while the direction label is near the top. */
+        private boolean ringLabelsBelow;
+        private void placeRingLabels(double turn){
+            double fromTop=Double.isFinite(turn)?Math.abs(Math.IEEEremainder(turn,360)):180;
+            ringLabelsBelow=fromTop<(ringLabelsBelow?65:50);
+        }
         private void drawRangeRing(Canvas canvas,PointF center){
             double[] east=LocationQualityPolicy.offset(location.getLatitude(),location.getLongitude(),100,90);
             PointF edge=project(east[0],east[1]);double pixelsPer100=Math.hypot(edge.x-center.x,edge.y-center.y);
@@ -822,8 +828,9 @@ public final class MapTilerMapView extends FrameLayout {
                 ringPaint.setColor(Palette.ACCENT);ringPaint.setStrokeWidth(dp(2.5f));canvas.drawCircle(center.x,center.y,r,ringPaint);}
             ringPaint.setPathEffect(null);
             ringText.setTextSize(dp(13));ringText.setFakeBoldText(true);ringText.setColor(Color.WHITE);ringText.setTextAlign(Paint.Align.CENTER);
-            ringLabel(canvas,center.x,center.y-radius,(String)step[1]);
-            if(radius/2f>dp(58))ringLabel(canvas,center.x,center.y-radius/2f,(String)step[2]);
+            float side=ringLabelsBelow?1:-1;
+            ringLabel(canvas,center.x,center.y+side*radius,(String)step[1]);
+            if(radius/2f>dp(58))ringLabel(canvas,center.x,center.y+side*radius/2f,(String)step[2]);
         }
         private void ringLabel(Canvas canvas,float x,float y,String label){
             float w=ringText.measureText(label)/2f+dp(8);
@@ -890,7 +897,10 @@ public final class MapTilerMapView extends FrameLayout {
             if (location != null) {
                 PointF current = project(location.getLatitude(), location.getLongitude());
                 boolean fresh=positionLive&&FiskentraLocationManager.isFresh(location);
-                if(rangeRingOn)drawRangeRing(canvas,current);
+                if(rangeRingOn){
+                    placeRingLabels(positionCompassOn&&fresh&&camera.orientationAvailable()?orientation-map.getCameraPosition().bearing:Double.NaN);
+                    drawRangeRing(canvas,current);
+                }
                 if(accuracyVertices!=null){
                     accuracyPath.reset();for(int i=0;i<accuracyVertices.length;i++){PointF p=toScreen(accuracyVertices[i]);if(i==0)accuracyPath.moveTo(p.x,p.y);else accuracyPath.lineTo(p.x,p.y);}accuracyPath.close();
                     paint.setColor(fresh?0x33c6f135:0x33778899);canvas.drawPath(accuracyPath,paint);paint.setStyle(Paint.Style.STROKE);paint.setColor(fresh?Palette.ACCENT:0xff8899aa);paint.setStrokeWidth(dp(1.5f));canvas.drawPath(accuracyPath,paint);paint.setStyle(Paint.Style.FILL);
