@@ -1,9 +1,11 @@
 package com.fiskentra.app.flic;
 
 import android.Manifest;
+import android.bluetooth.BluetoothManager;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.SystemClock;
 
 import java.util.HashSet;
 import java.util.List;
@@ -11,6 +13,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 
+import com.fiskentra.app.model.FlicConnectionPolicy;
 import com.fiskentra.app.model.FlicPressPolicy;
 
 import io.flic.flic2libandroid.BatteryLevel;
@@ -44,6 +47,9 @@ public final class FiskentraFlic2Manager {
     private String lastButtonAddress = "";
     private boolean lastButtonConnected;
     private volatile Listener testListener;
+    private volatile boolean pairing;
+    /** Uptime when the library started to wait for a button; shown as "connecting" for a short time. */
+    private volatile long waitingSince = -1;
     private final java.util.Map<String, Long> readyOffsets = new java.util.HashMap<>();
     public void setTestListener(Listener listener) { testListener = listener; }
 
@@ -94,6 +100,24 @@ public final class FiskentraFlic2Manager {
         return connected >= 0 ? connected : known;
     }
 
+    public FlicConnectionPolicy.State connectionState() {
+        boolean ready = false, starting = pairing, waiting = false;
+        for (Flic2Button button : manager.getButtons()) {
+            int state = button.getConnectionState();
+            ready |= state == Flic2Button.CONNECTION_STATE_CONNECTED_READY;
+            starting |= state == Flic2Button.CONNECTION_STATE_CONNECTED_STARTING;
+            waiting |= state == Flic2Button.CONNECTION_STATE_CONNECTING;
+        }
+        long since = waitingSince;
+        return FlicConnectionPolicy.resolve(hasPermissions() && bluetoothOn(), ready, starting,
+                waiting && since >= 0 ? SystemClock.elapsedRealtime() - since : -1);
+    }
+
+    private boolean bluetoothOn() {
+        BluetoothManager bluetooth = context.getSystemService(BluetoothManager.class);
+        return bluetooth != null && bluetooth.getAdapter() != null && bluetooth.getAdapter().isEnabled();
+    }
+
     public void attachAndConnectPairedButtons() {
         if (!hasPermissions()) {
             notifyStatus("Nearby devices permission needed");
@@ -107,6 +131,7 @@ public final class FiskentraFlic2Manager {
         for (Flic2Button button : buttons) {
             attach(button);
             try {
+                if (button.getConnectionState() == Flic2Button.CONNECTION_STATE_DISCONNECTED) waitingSince = SystemClock.elapsedRealtime();
                 button.connect();
                 notifyButtonChanged(displayName(button), button.getBdAddr(),
                         button.getConnectionState() == Flic2Button.CONNECTION_STATE_CONNECTED_READY);
@@ -124,6 +149,7 @@ public final class FiskentraFlic2Manager {
             return;
         }
         notifyStatus("Hold the Flic 2 for 6 seconds until it glows, then keep it nearby");
+        pairing = true;
         try {
             manager.startScan(new Flic2ScanCallback() {
                 @Override public void onDiscoveredAlreadyPairedButton(Flic2Button button) {
@@ -144,6 +170,7 @@ public final class FiskentraFlic2Manager {
                 }
 
                 @Override public void onComplete(int result, int subCode, Flic2Button button) {
+                    pairing = false;
                     if (result == Flic2ScanCallback.RESULT_SUCCESS && button != null) {
                         attach(button);
                         notifyButtonChanged(displayName(button), button.getBdAddr(), true);
@@ -154,6 +181,7 @@ public final class FiskentraFlic2Manager {
                 }
             });
         } catch (SecurityException error) {
+            pairing = false;
             notifyStatus("Nearby devices permission needed");
         }
     }
@@ -188,6 +216,7 @@ public final class FiskentraFlic2Manager {
         }
 
         @Override public void onDisconnect(Flic2Button button) {
+            waitingSince = SystemClock.elapsedRealtime();
             notifyButtonChanged(displayName(button), button.getBdAddr(), false);
             notifyStatus("Flic 2 disconnected · reconnecting when available");
         }

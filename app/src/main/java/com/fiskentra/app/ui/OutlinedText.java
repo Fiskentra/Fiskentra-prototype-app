@@ -8,9 +8,15 @@ import android.text.TextPaint;
 import android.widget.TextView;
 
 /** Light text with a dark outline: readable straight on the map, on satellite and light maps alike. */
-@SuppressLint("AppCompatCustomView")
+@SuppressLint({"AppCompatCustomView", "ViewConstructor"})
 final class OutlinedText extends TextView {
-    OutlinedText(Context context) { super(context); }
+    private final float outline;
+
+    /** @param outlineDp full width of the outline stroke; half of it shows around the letters. */
+    OutlinedText(Context context, float outlineDp) {
+        super(context);
+        outline = outlineDp * getResources().getDisplayMetrics().density;
+    }
 
     @Override protected void onDraw(Canvas canvas) {
         Layout layout = getLayout();
@@ -20,8 +26,8 @@ final class OutlinedText extends TextView {
             canvas.translate(getTotalPaddingLeft(), getTotalPaddingTop());
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeJoin(Paint.Join.ROUND);
-            paint.setStrokeWidth(4 * getResources().getDisplayMetrics().density);
-            paint.setColor(0xdd101210);
+            paint.setStrokeWidth(outline);
+            paint.setColor(Palette.OUTLINE);
             layout.draw(canvas);
             paint.setStyle(Paint.Style.FILL);
             canvas.restore();

@@ -13,6 +13,10 @@ public final class Palette {
     /** For data that must differ from the accent: rain, water, trips in the calendar. */
     public static final int SKY = 0xff5db4ff;
     public static final int NORTH = 0xffff574e, SOUTH = 0xff4da3ff;
+    /** State of the Flic button. */
+    public static final int CONNECTED = 0xff3ddc68, CONNECTING = 0xff4da3ff, DISCONNECTED = 0xffff574e;
+    /** Around text and icons drawn straight on the map. */
+    public static final int OUTLINE = 0xdd101210;
 
     private Palette() { }
 }
