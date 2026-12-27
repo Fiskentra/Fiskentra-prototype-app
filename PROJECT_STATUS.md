@@ -1,6 +1,6 @@
 # Fiskentra Project Status
 
-The current Android version is **0.30.41 / versionCode 86**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
+The current Android version is **0.30.42 / versionCode 87**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
 
 - 0.30.1 — reworked forecast page (bite outlook, charts, more weather data).
 - 0.30.2 — journal keeps entries when one stored entry is damaged; trip days marked in the calendar.
@@ -42,6 +42,7 @@ The current Android version is **0.30.41 / versionCode 86**. Every update merged
 - 0.30.39 — A tap on the red Bluetooth icon reconnects the Flic button; it also asks for Bluetooth or its permission when they are missing. The map layers button is white again.
 - 0.30.40 — The scale is a ruler over the whole width of the map. A tap on the red Bluetooth icon calls the Flic button directly, so a button that lost the phone by distance (it calls for 24 hours) connects without a press. A button that the phone disconnected, for example by an app update, sleeps and still needs one press.
 - 0.30.41 — When Bluetooth is switched off on the phone, the app first tells the Flic button to keep calling, and calls it directly when Bluetooth is on again. The command is in the published Flic protocol but not in the public part of the library (`FlicStayAwake`); check it after every update of the library. Checked with a real button and Bluetooth off for 7 seconds; a longer time is not checked.
+- 0.30.42 — Boat guidance is a larger, half-transparent panel over the whole width at the bottom of the map; the scale and the Google logo stand above it. Its turn angle follows the arrow on the map (the course while moving), not the phone. Locate zooms in to level 16.
 
 Earlier candidate **0.29.2 / versionCode 47**. Personal danger zones can be drawn with one finger. The app alerts within 100 m of the nearest boundary. See the [Android 0.29.2 notes](README.md#android-0292-versioncode-47) for drawing and alert behavior. The Wind layer now stays visible on short or zoomed displays (compact panel, then a one-line row), no longer requires Android's validated-network flag and shows the failure reason. APK file `artifacts/Fiskentra-0.29.2-wind-fix-debug.apk`.
 

@@ -17,7 +17,7 @@ public final class MapCameraPolicy {
         mode=mode==Mode.FOLLOW_POSITION && headingAvailable ? Mode.FOLLOW_HEADING : Mode.FOLLOW_POSITION;
     }
     /** Locating from far away also comes closer; a zoom that already shows the surroundings stays. */
-    public static double locateZoom(double zoom) { return zoom<14?15:zoom; }
+    public static double locateZoom(double zoom) { return zoom<15.5?16:zoom; }
     public void north() { if(mode==Mode.FOLLOW_HEADING)mode=Mode.FOLLOW_POSITION; }
     public double orientation(double speed, double bearing, double sensor, boolean sensorReliable) {
         if(!Double.isFinite(speed)||speed<1.2)course=false;

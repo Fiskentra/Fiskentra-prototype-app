@@ -391,6 +391,8 @@ public final class MapTilerMapView extends FrameLayout {
     }
     public MapCameraPolicy.Mode cameraMode(){return camera.mode();}
     public boolean orientationAvailable(){return camera.orientationAvailable();}
+    /** Where the arrow points: the course while moving, else the direction of the phone; NaN when unknown. */
+    public double orientation(){return camera.orientationAvailable()?orientation:Double.NaN;}
     private void notifyMode(){if(listener!=null)listener.onCameraMode(camera.mode(),camera.orientationAvailable());}
     public void setPreview(SavedPoint value){preview=value;overlay.prepareMarkers();overlay.invalidate();}
     public void setNavigating(boolean value){if(navigating==value)return;navigating=value;applyControlInsets();}
