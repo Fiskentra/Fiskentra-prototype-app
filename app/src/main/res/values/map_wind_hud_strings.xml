@@ -36,6 +36,8 @@
     <string name="flic_none_title">No Flic button yet</string>
     <string name="flic_none_message">Pair a Flic 2 button on the Devices page first.</string>
     <string name="flic_none_open">Open Devices</string>
+    <string name="menu_show">Show the menu</string>
+    <string name="menu_hide">Hide the menu</string>
     <string name="map_scale">Map scale: one section is %1$s</string>
     <string name="map_tools">Map tools</string>
     <string name="map_done">Done</string>

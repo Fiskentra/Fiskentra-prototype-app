@@ -3,7 +3,7 @@ package com.fiskentra.app.ui;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -14,7 +14,7 @@ import android.widget.TextView;
 
 import com.fiskentra.app.R;
 
-/** Compact boat guidance controls; secondary actions live in the map menu. */
+/** Boat guidance over the whole width at the bottom of the map; a tap opens its actions. */
 final class BoatNavigationHud {
     interface Actions {
         void destination();
@@ -27,23 +27,26 @@ final class BoatNavigationHud {
     private final TextView statusTitle, statusDetail;
     private boolean compact;
     private String secondaryStatus = "";
-    private static final int NAVY = Palette.PANEL, INK = Palette.INK,
-            MUTED = Palette.MUTED, ACCENT = Palette.ACCENT, LINE = Palette.LINE;
+    private static final int INK = Palette.INK, ACCENT = Palette.ACCENT;
+    /** The panel colour, clear enough to see the map and dark enough for white text on a bright map. */
+    private static final int BACKGROUND = 0xa6000000 | Palette.PANEL & 0xffffff;
 
     BoatNavigationHud(Context context, Actions actions) {
         this.context = context;
 
-        turnPanel = capsule();
-        turnPanel.addView(icon(R.drawable.ic_navigation, ACCENT), iconSpace(18, 8));
+        turnPanel = panel();
+        turnPanel.addView(icon(R.drawable.ic_navigation, ACCENT), iconSpace(34, 14));
         LinearLayout copy = new LinearLayout(context);
         copy.setOrientation(LinearLayout.VERTICAL);
         copy.setGravity(Gravity.CENTER_VERTICAL);
-        statusTitle = text(14, true, INK);
-        statusDetail = text(11, false, MUTED);
-        statusTitle.setMaxLines(1);
-        statusDetail.setMaxLines(1);
+        statusTitle = text(23, true, INK);
+        statusDetail = text(16, false, INK);
+        statusTitle.setMaxLines(2);
+        statusDetail.setMaxLines(2);
         copy.addView(statusTitle, new LinearLayout.LayoutParams(-1, -2));
-        copy.addView(statusDetail, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams detail = new LinearLayout.LayoutParams(-1, -2);
+        detail.topMargin = dp(4);
+        copy.addView(statusDetail, detail);
         turnPanel.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
         turnPanel.setOnClickListener(v -> actions.options());
 
@@ -65,18 +68,13 @@ final class BoatNavigationHud {
         statusDetail.setVisibility(value || secondaryStatus.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
-    private LinearLayout capsule() {
+    private LinearLayout panel() {
         LinearLayout panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.HORIZONTAL);
         panel.setGravity(Gravity.CENTER_VERTICAL);
-        panel.setMinimumHeight(dp(48));
-        panel.setMinimumWidth(dp(48));
-        panel.setPadding(dp(12), dp(8), dp(10), dp(8));
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(NAVY);
-        background.setCornerRadius(dp(24));
-        background.setStroke(dp(1), LINE);
-        panel.setBackground(new RippleDrawable(ColorStateList.valueOf(Palette.RIPPLE), background, null));
+        panel.setMinimumHeight(dp(76));
+        panel.setPadding(dp(18), dp(12), dp(18), dp(12));
+        panel.setBackground(new RippleDrawable(ColorStateList.valueOf(Palette.RIPPLE), new ColorDrawable(BACKGROUND), null));
         panel.setFocusable(true);
         panel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         return panel;

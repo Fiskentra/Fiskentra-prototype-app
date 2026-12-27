@@ -237,7 +237,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
             public void stop(){if(backtrack!=null&&backtrack.active())backtrack.stop();else navigate(null);}
         });
         guidance=hud.turnPanel;navigation=text("Choose a destination",14);
-        LayoutParams guidanceLp=new LayoutParams(-1,-2);guidanceLp.topMargin=dp(4);information.addView(guidance,guidanceLp);
 
         tools=new LinearLayout(activity);tools.setOrientation(VERTICAL);
         locateButton=OutlinedIcon.button(activity,R.drawable.ic_current_location,"Locate me",this::locate);
@@ -276,6 +275,8 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         });
         backtrackDock=new LinearLayout(activity);backtrackDock.setOrientation(VERTICAL);backtrackDock.setPadding(dp(14),0,dp(14),dp(12));backtrackDock.addView(backtrack.panel,new LayoutParams(-1,-2));backtrackDock.setVisibility(GONE);
         stage.addView(backtrackDock,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        stage.addView(guidance,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));guidance.setVisibility(GONE);
+        guidance.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot)updateMapInsets();});
         tools.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());
         information.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());
         scaleBar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot)updateMapInsets();});
@@ -331,13 +332,18 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         if (percent == flicBattery) return;
         flicBattery = percent;
         batteryIcon.setPercent(percent);
-        batteryIcon.setVisibility(percent < 0 ? GONE : VISIBLE);
+        showBattery();
+    }
+    /** Without a connection the last known charge would look like a live value. */
+    private void showBattery() {
+        batteryIcon.setVisibility(flicBattery >= 0 && flicState == FlicConnectionPolicy.State.CONNECTED ? VISIBLE : GONE);
     }
     /** Green while the button is connected, blue while it is being connected, red otherwise. */
     public void setFlicState(FlicConnectionPolicy.State value) {
         flicState = value;
         bluetoothIcon.setColor(value == FlicConnectionPolicy.State.CONNECTED ? Palette.CONNECTED
                 : value == FlicConnectionPolicy.State.CONNECTING ? Palette.CONNECTING : Palette.DISCONNECTED);
+        showBattery();
         describeFlic();
     }
     private void describeFlic() {
@@ -651,7 +657,8 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private void updateNavigation() {
         boolean returning=backtrack!=null&&backtrack.active();
         if(returning){
-            map.setNavigating(true);guidance.setVisibility(sheet==null?VISIBLE:GONE);hud.status(backtrackTitle);
+            // The card of the return has the same title and its own buttons.
+            map.setNavigating(true);guidance.setVisibility(GONE);hud.status(backtrackTitle);
             backtrackDock.setVisibility(sheet==null?VISIBLE:GONE);updateMapInsets();return;
         }
         boolean ready=guidanceReady();
@@ -669,7 +676,9 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         double bearing=(FieldNavigation.bearing(location.getLatitude(),location.getLongitude(),destination.latitude,destination.longitude)+360)%360;
         nearDestination=arrivalPolicy.update(meters,location.hasAccuracy()?location.getAccuracy():Double.NaN);
         if(nearDestination&&!arrived){toast("Destination reached");arrived=true;}
-        String direction=!nearDestination&&Double.isFinite(heading)?" - turn "+Math.round(FieldNavigation.turn(bearing,heading))+"\u00b0":"";
+        // The same direction as the arrow on the map, so that both agree while the boat moves.
+        double facing=map.orientation();
+        String direction=!nearDestination&&Double.isFinite(facing)?" - turn "+Math.round(FieldNavigation.turn(bearing,facing))+"\u00b0":"";
         setTextIfChanged(navigation,(nearDestination?"Destination reached":BoatArrivalPolicy.distanceLabel(meters,imperial)+" to destination")+"\n"+name+direction);
     }
     private void layers() {
@@ -949,7 +958,8 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         FrameLayout.LayoutParams infoLp=(FrameLayout.LayoutParams)information.getLayoutParams();
         // The status icons take the corner; the open search field pushes them below itself.
         int infoTop=searchBar.getVisibility()==VISIBLE?top:dp(STATUS_TOP_DP);if(infoLp.topMargin!=infoTop){infoLp.topMargin=infoTop;information.setLayoutParams(infoLp);}
-        int bottom=sheet!=null?sheet.getHeight():backtrack!=null&&backtrack.active()?backtrackDock.getHeight():0;
+        int dock=backtrack!=null&&backtrack.active()?backtrackDock.getHeight():0;
+        int bottom=sheet!=null?sheet.getHeight():guidance.getVisibility()==VISIBLE?guidance.getHeight():dock;
         int gap = dp(8);
         FrameLayout.LayoutParams speedLp=(FrameLayout.LayoutParams)speed.getLayoutParams();if(speedLp.topMargin!=top){speedLp.topMargin=top;speed.setLayoutParams(speedLp);}
         int speedBottom = top + speed.getHeight();

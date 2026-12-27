@@ -5,8 +5,8 @@ public final class MapPoliciesTest {
     private static int checks;
     private static void check(boolean value,String message){checks++;if(!value)throw new AssertionError(message);}
     public static void main(String[] args){
-        check(MapCameraPolicy.locateZoom(6)==15&&MapCameraPolicy.locateZoom(13.9)==15,"locating from far away comes closer");
-        check(MapCameraPolicy.locateZoom(14)==14&&MapCameraPolicy.locateZoom(18)==18,"locating keeps a close zoom");
+        check(MapCameraPolicy.locateZoom(6)==16&&MapCameraPolicy.locateZoom(15)==16,"locating from far away comes closer");
+        check(MapCameraPolicy.locateZoom(15.5)==15.5&&MapCameraPolicy.locateZoom(18)==18,"locating keeps a close zoom");
         for(boolean imperial:new boolean[]{false,true})for(double lat:new double[]{0,57,-80})for(double zoom=1;zoom<=21;zoom+=.1){
             MapScalePolicy.Ruler ruler=MapScalePolicy.ruler(lat,zoom,64,imperial);String[] label=ruler.label(1).split(" ");
             double unit=label[1].equals("km")?1000:label[1].equals("m")?1:label[1].equals("mi")?1609.344:.3048;
