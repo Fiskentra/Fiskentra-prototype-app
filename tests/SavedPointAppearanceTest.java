@@ -17,8 +17,15 @@ public final class SavedPointAppearanceTest {
         check(metadata.symbol.equals("!") && metadata.title.equals("Renamed"), "Metadata editing preserves symbol");
         SavedPoint edited = metadata.withAppearance("Camp", "*", 0xff68c4ff, 12);
         check(edited.catchDetails == catchPoint.catchDetails && edited.note.equals("New note"), "Appearance preserves catch and notes");
-        check(point.withAppearance("", null, 0, 200).size == 28, "Maximum size bounded");
-        check(point.withAppearance("", null, 0, -1).size == 12, "Minimum size bounded");
+        check(point.withAppearance("", null, 0, 200).size == 48, "Maximum size bounded");
+        check(point.withAppearance("", null, 0, -1).size == 8, "Minimum size bounded");
+        for (int percent = 0; percent <= 100; percent += SavedPoint.SIZE_STEP) {
+            int size = SavedPoint.sizeFromPercent(percent);
+            check(point.withAppearance("", null, 0, size).size == size, "Size is stored as chosen");
+            check(SavedPoint.percentFromSize(size) == percent, "Size reads back as chosen");
+        }
+        check(SavedPoint.sizeFromPercent(25) == 18, "The usual size is 25");
+        check(SavedPoint.percentFromSize(12) == 10 && SavedPoint.percentFromSize(26) == 45, "Earlier small and large sizes");
         System.out.println("PASS: " + count + " saved point appearance checks");
     }
 }
