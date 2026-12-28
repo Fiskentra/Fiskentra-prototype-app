@@ -56,6 +56,11 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private final EditText searchInput;
     private MapSheet sheet;
     private PointSheet pointSheet;
+    private QuickAddPanel quickAdd;
+    private LinearLayout savedBar;
+    private TextView savedText;
+    private Button savedUndo;
+    private final Runnable hideSaved = this::hideSaved;
     private String overlayMode="NONE";
     private View overlayFocus;
     private OutlinedIcon locateButton;
@@ -253,6 +258,12 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         marineCredits.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);marineCredits.setVisibility(GONE);
         FrameLayout.LayoutParams creditsLp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START);creditsLp.setMargins(dp(14),0,dp(14),dp(44));stage.addView(marineCredits,creditsLp);
 
+        savedBar=row();savedBar.setBackground(surface(NAVY,14,LINE));savedBar.setElevation(dp(6));savedBar.setPadding(dp(16),dp(4),dp(6),dp(4));savedBar.setMinimumHeight(dp(56));
+        savedText=text("",15);savedText.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);savedBar.addView(savedText,new LayoutParams(0,-2,1));
+        savedUndo=button(activity.getString(R.string.map_quick_undo),this::hideSaved);savedUndo.setTextColor(ACCENT);savedUndo.setTextSize(16);savedUndo.setMinHeight(dp(48));savedUndo.setMinWidth(dp(88));savedBar.addView(savedUndo,new LayoutParams(-2,-2));
+        savedBar.setVisibility(GONE);
+        FrameLayout.LayoutParams savedLp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);savedLp.setMargins(dp(14),0,dp(14),dp(48));stage.addView(savedBar,savedLp);
+
         // Trip details remain available on demand, rather than covering the map at rest.
         card=new LinearLayout(activity);card.setOrientation(VERTICAL);card.setPadding(dp(8),dp(8),dp(8),dp(8));
         LinearLayout cardHeader=row();title=text("Current trip",19);title.setTypeface(Typeface.DEFAULT_BOLD);cardHeader.addView(title,new LayoutParams(0,-2,1));
@@ -361,7 +372,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         imperial=new UserPreferences(activity).usesImperialUnits();map.setRangeRing(prefs.getBoolean("range_ring",false),imperial);
         lastSignals = signalText;
         location = FiskentraLocationManager.isFresh(current) ? current : null;
-        updateGps(current);
+        updateGps(current);bindQuickAdd();
         updateScale();
         backtrack.update(location);
         refreshData();
@@ -456,10 +467,64 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
                 android.os.SystemClock.elapsedRealtimeNanos(), location.hasAccuracy() ? location.getAccuracy() : Double.NaN);
     }
     private String guidanceWaitMessage() { return fresh() ? "Waiting for accurate GPS" : "Waiting for fresh GPS"; }
+    /** One tap on a large button saves the point here; every other way is one button further. */
     private void addMenu() {
+        if (debugReadOnly()) return;
+        quickAdd = new QuickAddPanel(activity, new QuickAddPanel.Actions() {
+            public void save(String type) { saveHere(type); }
+            public void other() { closeOverlay(); otherPoint(); }
+        });
+        quickAdd.row(look("Waypoint"), "Waypoint", look("Catch"), "Catch", previewImages);
+        quickAdd.row(look("Camp"), "Camp", new SavedPoint(-1, 0, 0, 0, "Hazard", ""), activity.getString(R.string.map_quick_danger), previewImages);
+        quickAdd.finish();
+        showOverlay("ADD", quickAdd);
+        bindQuickAdd();
+    }
+    /** The look a new point of this type gets. */
+    private SavedPoint look(String type) {
+        return new SavedPoint(-1, 0, 0, 0, type, "", null, null, "", prefs.getString(type + "_symbol", ""), prefs.getInt(type + "_color", 0), prefs.getInt(type + "_size", 18));
+    }
+    private void bindQuickAdd() {
+        if (quickAdd != null) quickAdd.bind(fresh(), location != null && location.hasAccuracy() ? location.getAccuracy() : -1, imperial);
+    }
+    private void saveHere(String type) {
+        if (!fresh()) { bindQuickAdd(); actions.requestLocation(); toast("Waiting for a fresh location"); return; }
+        Location here = location;
+        closeOverlay();
+        if ("Hazard".equals(type)) {
+            // A danger marker warns on the next approach; a plain point of this type would not.
+            com.fiskentra.app.model.MapHazard hazard = hazardDialogs.addHere(here.getLatitude(), here.getLongitude());
+            if (hazard != null) showSaved(activity.getString(R.string.map_quick_danger_saved, com.fiskentra.app.model.MapHazard.WARNING_DISTANCE_METERS), () -> hazardDialogs.remove(hazard));
+            return;
+        }
+        SavedPoint point;
+        try { point = points.addAt(here, type); }
+        catch (RuntimeException failure) { toast(activity.getString(R.string.map_save_failed)); return; }
+        actions.saved(point);
+        update(lastPosition, lastSignals);
+        showSaved(activity.getString(R.string.map_quick_saved, type), () -> {
+            if (selected != null && selected.id == point.id) closeOverlay();
+            actions.delete(point);
+        });
+    }
+    private void showSaved(String message, Runnable undo) {
+        ui.removeCallbacks(hideSaved);
+        savedText.setText(message);
+        savedUndo.setOnClickListener(v -> { hideSaved(); undo.run(); });
+        savedBar.setVisibility(VISIBLE); updateMapInsets();
+        int timeout = 8000;
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            android.view.accessibility.AccessibilityManager accessibility = activity.getSystemService(android.view.accessibility.AccessibilityManager.class);
+            if (accessibility != null) timeout = accessibility.getRecommendedTimeoutMillis(timeout,
+                    android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT | android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS);
+        }
+        ui.postDelayed(hideSaved, timeout);
+    }
+    private void hideSaved() { ui.removeCallbacks(hideSaved); savedBar.setVisibility(GONE); }
+    private void otherPoint() {
         if(debugReadOnly())return;
         cancelHazardPlacement();
-        new AlertDialog.Builder(activity).setTitle("Add point").setItems(new String[]{"At my GPS position", "At map center", "Tap anywhere on map", "Enter coordinates",
+        new AlertDialog.Builder(activity).setTitle(R.string.map_quick_other).setItems(new String[]{"At my GPS position", "At map center", "Tap anywhere on map", "Enter coordinates",
                 activity.getString(R.string.map_hazard_add_point), activity.getString(R.string.map_hazard_add_zone)}, (d, which) -> {
             if (which == 0) { if (fresh()) edit(null, location.getLatitude(), location.getLongitude()); else { actions.requestLocation(); toast("Waiting for a fresh location"); } }
             if (which == 1) { LatLng center = map.center(); if (center != null) place(center.getLatitude(), center.getLongitude()); }
@@ -931,7 +996,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private void showOverlay(String kind,View content){
         cancelHazardPlacement();
         if(sheet!=null)removeSheet(true);
-        overlayMode=kind;overlayFocus=activity.getCurrentFocus();sheet=new MapSheet(activity,this::closeOverlay);sheet.content(content);
+        hideSaved();overlayMode=kind;overlayFocus=activity.getCurrentFocus();sheet=new MapSheet(activity,this::closeOverlay);sheet.content(content);
         if("SEARCH".equals(kind))sheet.setExpanded(true);
         FrameLayout.LayoutParams sheetLp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);sheetLp.topMargin=dp(148);stage.addView(sheet,sheetLp);
         sheet.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());tools.setVisibility(GONE);backtrackDock.setVisibility(GONE);guidance.setVisibility(GONE);hud.compact(true);
@@ -943,7 +1008,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     }
     private void removeSheet(boolean restore){
         boolean wasSearch="SEARCH".equals(overlayMode);
-        if(sheet!=null){stage.removeView(sheet);sheet=null;}pointSheet=null;overlayMode="NONE";hud.compact(false);
+        if(sheet!=null){stage.removeView(sheet);sheet=null;}pointSheet=null;quickAdd=null;overlayMode="NONE";hud.compact(false);
         if(wasSearch){searchInput.clearFocus();searchInput.setText("");searchInput.setHint("Search places");hideSearchKeyboard();requestFocus();showSearchField(false);}
         if(restore){selected=null;map.closeSelection();map.setPreview(null);}
         if(!wasSearch&&overlayFocus!=null&&overlayFocus!=searchInput)overlayFocus.requestFocus();overlayFocus=null;
@@ -1005,7 +1070,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
             tools.setLayoutParams(toolLp);
         }
         // The Google logo and the credits stand above the scale, which takes the whole width.
-        int scaleTop=bottom+dp(8)+(sheet==null?scaleBar.getHeight():0);moveAbove(scaleBar,bottom+dp(8));moveAbove(marineCredits,scaleTop+dp(36));
+        int scaleTop=bottom+dp(8)+(sheet==null?scaleBar.getHeight():0);moveAbove(scaleBar,bottom+dp(8));moveAbove(marineCredits,scaleTop+dp(36));moveAbove(savedBar,scaleTop+dp(36));
         tools.setVisibility(sheet==null?VISIBLE:GONE);scaleBar.setVisibility(sheet==null?VISIBLE:GONE);map.setControlInsets(safeTop,scaleTop);
     }
     private void moveAbove(View view,int bottom){

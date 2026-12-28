@@ -91,6 +91,9 @@ public final class HazardAlerts {
                 == PackageManager.PERMISSION_GRANTED;
     }
 
+    /** No alert for a danger the user has just marked where they are. */
+    public void savedNearby(String hazardId) { monitor.savedNearby(hazardId); }
+
     public void onLocation(Location fix) {
         List<MapHazard> hazards = store.snapshot();
         if (hazards.isEmpty() || !hasPreciseLocation() || !canNotify()) return;

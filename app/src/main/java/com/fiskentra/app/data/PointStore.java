@@ -68,6 +68,13 @@ public final class PointStore {
         return ledger.insert(candidate(UUID.randomUUID().toString(), now, currentTripId(), type, note)
                 .withLocation(lat, lon, now, Double.NaN, "manual"));
     }
+    /** Saves the live position with its own time and accuracy. */
+    public SavedPoint addAt(Location fix, String type) {
+        long now = System.currentTimeMillis();
+        return ledger.insert(candidate(UUID.randomUUID().toString(), now, currentTripId(), type, "")
+                .withLocation(fix.getLatitude(), fix.getLongitude(), fix.getTime(),
+                        fix.hasAccuracy() ? fix.getAccuracy() : Double.NaN, fix.getProvider()));
+    }
     /** Missing fixes are durable immediately; later GPS callbacks never silently move an event. */
     public SavedPoint capture(String eventId, long occurredAtUtc, long tripId, String type,
             String note, Location fix) {

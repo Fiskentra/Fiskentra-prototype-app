@@ -66,6 +66,33 @@ final class MapHazardDialogs {
         addName(false, name -> store.add(name, latitude, longitude, 0), () -> {});
     }
 
+    /** Saves a danger at the live position without a form; null when it could not be stored. */
+    MapHazard addHere(double latitude, double longitude) {
+        String time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date());
+        MapHazard hazard;
+        try {
+            hazard = store.add(activity.getString(R.string.map_quick_danger) + " " + time, latitude, longitude, 0);
+        } catch (IllegalArgumentException | IllegalStateException failure) {
+            Toast.makeText(activity, R.string.map_save_failed, Toast.LENGTH_LONG).show();
+            return null;
+        }
+        com.fiskentra.app.location.HazardAlerts.get(activity).savedNearby(hazard.id);
+        refresh();
+        changed.run();
+        return hazard;
+    }
+
+    void remove(MapHazard hazard) {
+        try {
+            if (!store.delete(hazard.id)) return;
+        } catch (IllegalStateException failure) {
+            Toast.makeText(activity, R.string.map_hazard_delete_failed, Toast.LENGTH_LONG).show();
+            return;
+        }
+        refresh();
+        changed.run();
+    }
+
     void addPolygon(List<MapHazard.Vertex> vertices, Runnable saved) {
         List<MapHazard.Vertex> boundary = new ArrayList<>(vertices);
         addName(true, name -> store.addPolygon(name, boundary), saved);
@@ -133,16 +160,7 @@ final class MapHazardDialogs {
         show(new AlertDialog.Builder(activity).setTitle(R.string.map_hazard_delete)
                 .setMessage(activity.getString(R.string.map_hazard_confirm_delete, hazard.name))
                 .setNegativeButton(R.string.map_cancel, null)
-                .setPositiveButton(R.string.map_hazard_delete_action, (dialog, which) -> {
-                    try {
-                        if (!store.delete(hazard.id)) return;
-                    } catch (IllegalStateException failure) {
-                        Toast.makeText(activity, R.string.map_hazard_delete_failed, Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    refresh();
-                    changed.run();
-                }).create());
+                .setPositiveButton(R.string.map_hazard_delete_action, (dialog, which) -> remove(hazard)).create());
     }
 
     private void show(AlertDialog dialog) {
