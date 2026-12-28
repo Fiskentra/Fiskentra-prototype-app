@@ -130,20 +130,14 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private final boolean[] layers;
     /** Room at the right edge for the two buttons, the speed and the wind panel. */
     private static final int RIGHT_CLEARANCE_DP = 124, STATUS_TOP_DP = 2;
-    private static final String[] LAYER_KEYS={"points","track","labels","layer_wind","layer_depths","layer_seamarks","layer_heatmap","layer_history"};
-    private static final String[] LAYER_NAMES={"Saved points","Trip track","Point labels","Wind","Depth contours","Sea marks","Catch heatmap","Past trips"};
-    private static final String[] LAYER_LABELS={"Points","Track","Labels","Wind","Depth","Sea marks","Heatmap","Past trips"};
-    private static final int[] LAYER_ICONS={R.drawable.ic_map_pin,R.drawable.ic_route,R.drawable.ic_eye,R.drawable.ic_wind,R.drawable.ic_waves,R.drawable.ic_navigation,R.drawable.ic_fish,R.drawable.ic_clock};
+    private static final String[] LAYER_KEYS={"points","track","labels","layer_wind","layer_depths","layer_seamarks","layer_history"};
+    private static final String[] LAYER_NAMES={"Saved points","Trip track","Point labels","Wind","Depth contours","Sea marks","Past trips"};
     private Toast mapTypeToast;
-    private float depthOpacity,heatOpacity;
-    private String heatSpecies;
-    private Set<String> historyIds;
     private static final int DEPTH_CREDIT = 1, SEA_MARKS_CREDIT = 2;
     // The map panel is recreated on tab changes. Show each credit once per app session.
     private static int shownMarineCredits;
     private TextView marineCredits;
     private final Runnable hideMarineCredits=()->marineCredits.setVisibility(GONE);
-    private TextView layerDialogStatus;
     private AlertDialog layerOptionsDialog;
     private static final int INK = Palette.INK, MUTED = Palette.MUTED, NAVY = Palette.PANEL,
             ACCENT = Palette.ACCENT, LINE = Palette.LINE;
@@ -155,8 +149,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         // Previously selected walking/driving destinations resume with offline boat guidance.
         prefs.edit().putString("route_profile", "direct").apply();
         layers = new boolean[LAYER_KEYS.length];for(int i=0;i<layers.length;i++)layers[i]=prefs.getBoolean(LAYER_KEYS[i],i<=3); // Wind (index 3) is on by default
-        depthOpacity=Math.max(.2f,Math.min(1f,prefs.getFloat("depth_opacity",.60f)));heatOpacity=Math.max(.2f,Math.min(1f,prefs.getFloat("heat_opacity",.70f)));
-        heatSpecies=prefs.getString("heat_species","");historyIds=new HashSet<>(prefs.getStringSet("history_ids",Collections.emptySet()));
         mode = prefs.getString("panel_mode", "Trip");
         imperial=new UserPreferences(activity).usesImperialUnits();compact=prefs.getBoolean("compact_hud",true);
         filter=new MapFilterPolicy(prefs.getString("filter_scope","all"),prefs.getString("filter_trip",""),prefs.getLong("filter_from",0),prefs.getLong("filter_to",Long.MAX_VALUE),prefs.getStringSet("filter_types",new HashSet<>(Arrays.asList(MapFilterPolicy.TYPES))),prefs.getBoolean("filter_favorite",false));
@@ -305,7 +297,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
 
         map.setLayers(layers[0],layers[1],layers[2]);
         map.setListener(new MapTilerMapView.Listener(){
-            public void onLayersChanged(){updateLayerDialogStatus();post(()->{if(!disposed)updateWindLine();});}
+            public void onLayersChanged(){post(()->{if(!disposed)updateWindLine();});}
             public void onMapStatusChanged(){post(()->{if(!disposed)updateGps(lastPosition);});}
             public void onPlace(double latitude, double longitude) {
                 if (placeHazardZone != null) {
@@ -784,12 +776,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         applyFishingLayers();
     }
     private void applyFishingLayers(){
-        List<SavedPoint> catches=mapPoints;
-        if(!heatSpecies.isEmpty()){
-            ArrayList<SavedPoint> chosen=new ArrayList<>();
-            for(SavedPoint point:mapPoints){String species=point.catchDetails==null?"":point.catchDetails.species;if(heatSpecies.equals(species))chosen.add(point);}catches=chosen;
-        }
-        map.setFishingLayers(layers[3],layers[4],layers[5],layers[6],layers[7],catches,historyTrips,historyIds,depthOpacity,heatOpacity,imperial);
+        map.setFishingLayers(layers[3],layers[4],layers[5],layers[6],historyTrips,imperial);
     }
     private void showMarineCredits() {
         if (disposed || !isShown() || !hasWindowFocus()) {
@@ -822,54 +809,15 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         ui.removeCallbacks(hideMarineCredits);
         ui.postDelayed(hideMarineCredits, timeout);
     }
-    private void updateLayerDialogStatus() {
-        if (disposed || layerDialogStatus == null) {
-            return;
-        }
-        String status = map.fishingLayerStatus();
-        setTextIfChanged(layerDialogStatus, status.isEmpty()
-                ? activity.getString(R.string.map_additional_layers_off) : status);
-    }
+    /** What the map shows; every check box acts at once. */
     private void layerOptions(){
-        if(disposed)return;if(layerOptionsDialog!=null){layerOptionsDialog.dismiss();layerOptionsDialog=null;}
-        LinearLayout body=new LinearLayout(activity);body.setOrientation(VERTICAL);body.setPadding(dp(20),dp(4),dp(20),dp(12));
-        layerDialogStatus=MapUi.text(activity,"",13,false);body.addView(layerDialogStatus);updateLayerDialogStatus();
-        addOpacityControl(body,"Depth opacity",depthOpacity,value->{depthOpacity=value;prefs.edit().putFloat("depth_opacity",value).apply();applyFishingLayers();});
-        addOpacityControl(body,"Catch heatmap opacity",heatOpacity,value->{heatOpacity=value;prefs.edit().putFloat("heat_opacity",value).apply();applyFishingLayers();});
-        Button species=MapUi.button(activity,R.string.map_filter_types,()->{layerOptionsDialog.dismiss();chooseHeatSpecies();},false);species.setText(activity.getString(R.string.map_ui_catch_species,heatSpecies.isEmpty()?activity.getString(R.string.map_ui_all_species):heatSpecies));body.addView(species);
-        Button history=MapUi.button(activity,R.string.map_return_saved,()->{layerOptionsDialog.dismiss();chooseHistoryTrips();},false);history.setText(activity.getString(R.string.map_ui_past_trips,historyIds.isEmpty()?activity.getString(R.string.map_ui_all_recent):historyIds.contains("__none__")?activity.getString(R.string.map_ui_none):getResources().getQuantityString(R.plurals.map_ui_selected_trips,historyIds.size(),historyIds.size())));body.addView(history);
-        Button pointFilters=MapUi.button(activity,R.string.map_filter_title,()->{layerOptionsDialog.dismiss();filters();},false);pointFilters.setText(R.string.map_ui_point_filters);body.addView(pointFilters);
-        TextView legendTitle=MapUi.text(activity,"Depth colour legend · metres relative to Lowest Astronomical Tide (LAT). The colour scale is non-linear.",13,true);legendTitle.setPadding(0,dp(14),0,dp(8));body.addView(legendTitle);
-        ImageView legend=new ImageView(activity);legend.setImageResource(R.drawable.depth_legend);legend.setScaleType(ImageView.ScaleType.FIT_CENTER);legend.setBackgroundColor(Color.WHITE);legend.setContentDescription("EMODnet depth scale: red at zero to ten metres, yellow near fifty, green near one hundred fifty to four hundred fifty, cyan near one thousand, blue at two to three thousand five hundred, dark at six thousand metres");LayoutParams legendLp=new LayoutParams(dp(198),dp(275));legendLp.gravity=Gravity.CENTER_HORIZONTAL;body.addView(legend,legendLp);
-        TextView details=MapUi.text(activity,"Wind applies at the selected point, otherwise your fresh GPS location or the map centre. The arrow points downwind.\n\nThe moving lines show where the wind of the last hour blows around the visible map: pale up to 2 m/s, turquoise to 5, green to 8, yellow to 11, orange to 15 and red above. Between the points of the weather model the wind is estimated.\n\nThe heatmap shows your recorded catches and follows point filters; it does not predict fish. Past trips show up to 12 completed routes, each in a different colour.\n\nDepth contours cover marine areas; inland and near-shore coverage may be missing. Depths and sea marks are reference information and do not check boat-route clearance.",13,false);details.setPadding(0,dp(12),0,dp(12));body.addView(details);
-        TextView sources=MapUi.text(activity,"",12,false);sources.setText(android.text.Html.fromHtml("Weather data by <a href=\"https://open-meteo.com/\">Open-Meteo.com</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a><br><br>Depths: <a href=\"https://emodnet.ec.europa.eu/en/bathymetry\">EMODnet Bathymetry</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a><br><br>Sea marks: © <a href=\"https://www.openseamap.org/\">OpenSeaMap</a> and © <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a> · underlying data ODbL; rendered tiles <a href=\"https://creativecommons.org/licenses/by-sa/2.0/\">CC BY-SA 2.0</a>",android.text.Html.FROM_HTML_MODE_LEGACY));sources.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());sources.setLinkTextColor(ACCENT);body.addView(sources);
-        ScrollView scroll=new ScrollView(activity);scroll.addView(body);
-        layerOptionsDialog=new AlertDialog.Builder(activity).setTitle("Layer options & sources").setView(scroll).setPositiveButton("Done",null).setNeutralButton("Retry online layers",(d,w)->map.retryFishingLayers()).create();
-        layerOptionsDialog.setOnDismissListener(d->{layerDialogStatus=null;layerOptionsDialog=null;});layerOptionsDialog.show();
-    }
-    private void addOpacityControl(LinearLayout body,String title,float initial,java.util.function.Consumer<Float> changed){
-        TextView label=MapUi.text(activity,title+" · "+Math.round(initial*100)+"%",14,true);label.setPadding(0,dp(14),0,0);body.addView(label);
-        SeekBar slider=new SeekBar(activity);slider.setMax(80);slider.setProgress(Math.round(initial*100)-20);slider.setContentDescription(title);slider.setMinimumHeight(dp(48));body.addView(slider);
-        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar view,int progress,boolean user){label.setText(activity.getString(R.string.map_ui_opacity,title,progress+20));if(user)changed.accept((progress+20)/100f);}public void onStartTrackingTouch(SeekBar view){}public void onStopTrackingTouch(SeekBar view){}});
-    }
-    private void chooseHeatSpecies(){
-        TreeSet<String> found=new TreeSet<>();for(SavedPoint point:allPoints)if("Catch".equals(point.type)&&point.catchDetails!=null&&!point.catchDetails.species.isEmpty())found.add(point.catchDetails.species);
-        ArrayList<String> values=new ArrayList<>();values.add("");values.addAll(found);String[] labels=new String[values.size()];labels[0]="All species";for(int i=1;i<labels.length;i++)labels[i]=values.get(i);
-        new AlertDialog.Builder(activity).setTitle("Catch heatmap species").setSingleChoiceItems(labels,Math.max(0,values.indexOf(heatSpecies)),(d,w)->{heatSpecies=values.get(w);prefs.edit().putString("heat_species",heatSpecies).apply();applyFishingLayers();d.dismiss();}).setNegativeButton("Done",null).setOnDismissListener(d->{if(!disposed)layerOptions();}).show();
-    }
-    private void chooseHistoryTrips(){
-        ArrayList<FishingDay> available=new ArrayList<>();for(FishingDay day:historyTrips)if(!day.isActive()&&com.fiskentra.app.model.PastTripGeometry.hasLine(day.route))available.add(day);
-        available.sort((a,b)->Long.compare(b.startedAt,a.startedAt));
-        if(available.isEmpty()){new AlertDialog.Builder(activity).setTitle("Past trips").setMessage("No completed trips with recorded tracks yet. Completed recorded trips will appear here.").setPositiveButton("Done",null).setOnDismissListener(d->{if(!disposed)layerOptions();}).show();return;}
-        String[] labels=new String[available.size()+1];boolean[] checked=new boolean[labels.length];labels[0]="All recent trips (up to 12)";checked[0]=historyIds.isEmpty();
-        java.text.DateFormat date=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,java.text.DateFormat.SHORT);
-        for(int i=0;i<available.size();i++){FishingDay day=available.get(i);labels[i+1]=date.format(new Date(day.startedAt));checked[i+1]=historyIds.isEmpty()||historyIds.contains(Long.toString(day.id));}
-        new AlertDialog.Builder(activity).setTitle("Choose past trips").setMultiChoiceItems(labels,checked,(dialog,index,on)->{
-            AlertDialog chooser=(AlertDialog)dialog;
-            if(index==0){historyIds.clear();if(!on)historyIds.add("__none__");for(int i=1;i<checked.length;i++){checked[i]=on;chooser.getListView().setItemChecked(i,on);}}
-            else {if(historyIds.isEmpty())for(FishingDay day:available)historyIds.add(Long.toString(day.id));historyIds.remove("__none__");String id=Long.toString(available.get(index-1).id);if(on)historyIds.add(id);else historyIds.remove(id);if(historyIds.isEmpty())historyIds.add("__none__");checked[0]=false;chooser.getListView().setItemChecked(0,false);}
-            prefs.edit().putStringSet("history_ids",new HashSet<>(historyIds)).apply();applyFishingLayers();
-        }).setPositiveButton("Done",null).setOnDismissListener(d->{if(!disposed)layerOptions();}).show();
+        if(disposed)return;if(layerOptionsDialog!=null)layerOptionsDialog.dismiss();
+        int count=layers.length;
+        String[] names=Arrays.copyOf(LAYER_NAMES,count+2);names[count]="Compass";names[count+1]="Distance ring";
+        boolean[] shown=Arrays.copyOf(layers,count+2);shown[count]=prefs.getBoolean("position_compass",true);shown[count+1]=prefs.getBoolean("range_ring",false);
+        layerOptionsDialog=new AlertDialog.Builder(activity).setTitle("Layer options").setMultiChoiceItems(names,shown,(d,index,on)->{
+            if(index<count)setLayer(index,on);else if(index==count)setCompass(on);else setRangeRing(on);
+        }).setPositiveButton("Done",null).show();
     }
     /** One tap must not end a recording on the water. */
     private void confirmStop() {
@@ -1095,17 +1043,12 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     }
     private void openMenu(){
         MapMenuPanel menu=new MapMenuPanel(activity);
-        menu.group(activity.getString(R.string.map_menu_show));
-        for(int i=0;i<LAYER_NAMES.length;i++){int index=i;menu.tile(LAYER_ICONS[i],LAYER_LABELS[i],LAYER_NAMES[i],layers[i],on->setLayer(index,on));}
-        menu.tile(R.drawable.ic_compass,"Compass","Compass",prefs.getBoolean("position_compass",true),this::setCompass);
-        menu.tile(R.drawable.ic_current_location,"Ring","Distance ring",prefs.getBoolean("range_ring",false),this::setRangeRing);
-        menu.group(activity.getString(R.string.map_menu_tools));
+        menuItem(menu,R.drawable.ic_layers,"Layer options","",this::layerOptions);
         menuItem(menu,R.drawable.ic_route,"Trip & recording","",this::trips);
         menuItem(menu,R.drawable.ic_cloud_sun,"Weather & forecast","",actions::forecast);
         menuItem(menu,R.drawable.ic_list_check,"Point filters",filter.active()?"On":"",this::filters);
         menuItem(menu,R.drawable.ic_alert_triangle,activity.getString(R.string.map_hazards),"",this::showHazards);
         menuItem(menu,R.drawable.ic_download,"GPX routes","",this::importedRoutes);
-        menuItem(menu,R.drawable.ic_layers,"Layer options & sources","",this::layerOptions);
         menuItem(menu,R.drawable.ic_bluetooth,"Connections & GPS","",this::signalDetails);
         showOverlay("MENU",menu);
     }

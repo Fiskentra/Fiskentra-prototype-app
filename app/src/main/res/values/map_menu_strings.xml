@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="map_menu_open">Map layers and tools</string>
-    <string name="map_menu_show">Show on map</string>
-    <string name="map_menu_tools">Tools</string>
+    <string name="map_menu_title">Map tools</string>
     <string name="map_type_switch">Map type: %1$s. Tap for %2$s</string>
     <string name="map_type_shown">%1$s map</string>
 </resources>

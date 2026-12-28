@@ -20,7 +20,7 @@ Run `scripts/Build-Android.ps1` for debug assembly plus debug/release Lint, and 
 
 Product decisions and the closed-beta scope are recorded in [Free and Premium](PRODUCT_TIERS.md) and the [0.28 to closed beta plan](BETA_ROADMAP.md), dated 30 October 2026. The beta is free; a paid Premium launch has separate requirements. These documents do not mark the planned features or field acceptance as completed.
 
-Map layers now include wind at a selected/current location, EMODnet marine depths and contours, OpenSeaMap sea marks, a local catch heatmap and completed trip overlays. Layer choices, opacity, catch species and selected trips persist. See [RELEASE_NOTES_0.28.md](RELEASE_NOTES_0.28.md) for behavior, verification and coverage limits. APK: `artifacts/Fiskentra-0.28-map-layers-debug.apk` (versionCode 41).
+Map layers now include wind at a selected/current location, EMODnet marine depths and contours, OpenSeaMap sea marks and completed trip overlays. Layer choices persist. See [RELEASE_NOTES_0.28.md](RELEASE_NOTES_0.28.md) for behavior, verification and coverage limits. APK: `artifacts/Fiskentra-0.28-map-layers-debug.apk` (versionCode 41).
 
 Compact Google map with top search, continuous compass, measured GPS speed (`km/h` / `mil/h`), settings-only unit selection and approximate boat arrival within 50 m. See [RELEASE_NOTES_0.27.md](RELEASE_NOTES_0.27.md) for the changes, validation and field-test limits.
 

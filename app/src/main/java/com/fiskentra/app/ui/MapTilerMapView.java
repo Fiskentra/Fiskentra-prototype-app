@@ -104,11 +104,8 @@ public final class MapTilerMapView extends FrameLayout {
     private final MapWindLayer windLayer;
     private final WindFlowView windView;
     private final MapWindFlow windFlow;
-    private boolean windVisible, depthsVisible, seamarksVisible, heatmapVisible, historyVisible, layerImperial;
-    private float depthOpacity=.60f, heatOpacity=.70f;
-    private List<SavedPoint> heatPoints=Collections.emptyList();
+    private boolean windVisible, depthsVisible, seamarksVisible, historyVisible, layerImperial;
     private List<FishingDay> historyTrips=Collections.emptyList();
-    private Set<String> historyIds=Collections.emptySet();
     private List<double[]> backtrack=Collections.emptyList();
     private SavedPoint preview;
     private CameraPosition selectionCamera;
@@ -471,19 +468,19 @@ public final class MapTilerMapView extends FrameLayout {
         if(map!=null&&selectionCamera!=null){selectionRestore=selectionCamera;selectionRestoreMode=selectionMode;selectionCamera=null;map.stopAnimation();queueSelectionCamera();}
     }
     private void renderData(){if(!destroyed&&renderer!=null){renderer.visibility(showPoints,showTrack,showLabels);renderer.data(points,track,selected,backtrack);refreshFishingLayers();}}
-    public void setFishingLayers(boolean wind,boolean depths,boolean seamarks,boolean heatmap,boolean history,
-            List<SavedPoint> catches,List<FishingDay> trips,Set<String> ids,float depthsAlpha,float heatAlpha,boolean imperial){
+    public void setFishingLayers(boolean wind,boolean depths,boolean seamarks,boolean history,
+            List<FishingDay> trips,boolean imperial){
         if(destroyed)return;
-        windVisible=wind;depthsVisible=depths;seamarksVisible=seamarks;heatmapVisible=heatmap;historyVisible=history;
-        heatPoints=catches==null?Collections.emptyList():catches;historyTrips=trips==null?Collections.emptyList():trips;
-        historyIds=ids==null?Collections.emptySet():new HashSet<>(ids);depthOpacity=depthsAlpha;heatOpacity=heatAlpha;layerImperial=imperial;
+        windVisible=wind;depthsVisible=depths;seamarksVisible=seamarks;historyVisible=history;
+        historyTrips=trips==null?Collections.emptyList():trips;
+        layerImperial=imperial;
         refreshFishingLayers();
     }
     private void refreshFishingLayers(){
         refreshWind();
         if(destroyed||map==null)return;
-        if(marineLayers!=null){marineLayers.setVisible(depthsVisible,seamarksVisible);marineLayers.setOpacity(depthOpacity);}
-        if(fishingLayers!=null)fishingLayers.update(heatmapVisible,historyVisible,heatPoints,historyTrips,historyIds,heatOpacity);
+        if(marineLayers!=null)marineLayers.setVisible(depthsVisible,seamarksVisible);
+        if(fishingLayers!=null)fishingLayers.update(historyVisible,historyTrips);
         notifyLayers();
     }
     public View windIndicator(){return windLayer.indicator();}
@@ -504,14 +501,7 @@ public final class MapTilerMapView extends FrameLayout {
         windLayer.update(windVisible&&resumed,target==null?Double.NaN:target.latitude,target==null?Double.NaN:target.longitude,layerImperial);
     }
     private void notifyLayers(){if(!destroyed&&listener!=null)listener.onLayersChanged();}
-    public String fishingLayerStatus(){
-        ArrayList<String> messages=new ArrayList<>();
-        if(windVisible){messages.add(windLayer==null?"Wind: waiting for map":windLayer.status());if(!windFlow.status().isEmpty())messages.add(windFlow.status());}
-        if(depthsVisible||seamarksVisible)messages.add(marineLayers==null?"Marine layers: waiting for map":marineLayers.status());
-        if(heatmapVisible||historyVisible)messages.add(fishingLayers==null?"Local layers: waiting for map":fishingLayers.status());
-        return android.text.TextUtils.join("\n",messages);
-    }
-    public void retryFishingLayers(){if(marineLayers!=null)marineLayers.retry();if(windLayer!=null)windLayer.retry();windFlow.retry();}
+    private void retryFishingLayers(){if(marineLayers!=null)marineLayers.retry();if(windLayer!=null)windLayer.retry();windFlow.retry();}
     public void beginDebugCamera(){
         if(!BuildConfig.DEBUG||debugCamera||destroyed)return;
         debugSavedCamera=map==null?null:map.getCameraPosition();debugSavedMode=camera.mode();
@@ -554,7 +544,7 @@ public final class MapTilerMapView extends FrameLayout {
     }
     public org.maplibre.android.geometry.LatLng center() { if(map==null)return null;LatLng p=map.getCameraPosition().target;return new org.maplibre.android.geometry.LatLng(p.latitude,p.longitude); }
     public boolean usingNeutralStyle() { return neutralStyle; }
-    public void retryBaseStyle() { if (!destroyed && map != null) loadBaseStyle(); }
+    public void retryBaseStyle() { if (!destroyed && map != null) { loadBaseStyle(); retryFishingLayers(); } }
     private int googleMapType() {
         switch (baseStyle) {
             case STYLE_HYBRID:
