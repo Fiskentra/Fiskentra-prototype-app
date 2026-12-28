@@ -888,7 +888,7 @@ public final class MapTilerMapView extends FrameLayout {
             taken.add(new RectF(at.x-half,top,at.x+half,bottom));
             labelText.setStyle(Paint.Style.FILL);labelText.setColor(Palette.PANEL);
             canvas.drawRoundRect(at.x-half-dp(2),top-dp(2),at.x+half+dp(2),bottom+dp(2),dp(17.2f),dp(17.2f),labelText);
-            labelText.setColor(Palette.DESTINATION_DISTANCE);canvas.drawRoundRect(at.x-half,top,at.x+half,bottom,dp(15.2f),dp(15.2f),labelText);
+            labelText.setColor(Palette.ACCENT);canvas.drawRoundRect(at.x-half,top,at.x+half,bottom,dp(15.2f),dp(15.2f),labelText);
             labelText.setColor(Palette.PANEL);canvas.drawText(label,at.x,(top+bottom-labelText.ascent()-labelText.descent())/2f,labelText);
         }
         private boolean distancesAccurate;
