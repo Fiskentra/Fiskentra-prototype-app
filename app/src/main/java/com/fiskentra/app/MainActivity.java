@@ -336,6 +336,8 @@ public final class MainActivity extends ComponentActivity implements
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         getWindow().getDecorView().setSystemUiVisibility(0);
+        // The screen stays on while the app is in front; the power button and leaving the app work as usual.
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         pointStore = new PointStore(this);
         fishingDayStore = new FishingDayStore(this);
@@ -408,10 +410,6 @@ public final class MainActivity extends ComponentActivity implements
     }
     private void applyDebugUiOptions(Intent intent) {
         if(!BuildConfig.DEBUG||intent==null)return;
-        if(intent.hasExtra("qa_keep_awake")){
-            if(intent.getBooleanExtra("qa_keep_awake",false))getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        }
         String target=intent.getStringExtra("qa_route");
         if(target!=null&&java.util.Arrays.asList("home","map","mapTools","offlineMaps","saved","log","device","tripSetup","forecastDetail","species").contains(target))render(target);
         if(intent.hasExtra("qa_map_dataset")){debugMapDataset=intent.getStringExtra("qa_map_dataset");if(fieldPanel!=null)fieldPanel.setDebugDataset(debugMapDataset);}

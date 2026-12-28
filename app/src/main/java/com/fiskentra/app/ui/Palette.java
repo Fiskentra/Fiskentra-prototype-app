@@ -6,9 +6,15 @@ public final class Palette {
     public static final int INK = 0xfff5f8ee, MUTED = 0xffaab3a0;
     /** Lime is light, so text and icons on it use ON_ACCENT. */
     public static final int ACCENT = 0xffc6f135, ON_ACCENT = 0xff141a05;
+    /** The point the guidance leads to and its circle; the line to it and its distance label are ACCENT. */
+    public static final int DESTINATION = 0xffff3ea5;
+    /** Distances under the points on the map. */
+    public static final int DISTANCE = 0xffff9f1c;
     /** Fill of a selected item that keeps its light text; give it an ACCENT border. */
     public static final int SELECTED = 0xff2c3812;
     public static final int RIPPLE = 0x44c6f135;
+    /** The plus of the add button, on lime. */
+    public static final int ADD = 0xffd3121b;
     public static final int AMBER = 0xffffb53e, ALERT = 0xffff8a7d;
     /** For data that must differ from the accent: rain, water, trips in the calendar. */
     public static final int SKY = 0xff5db4ff;

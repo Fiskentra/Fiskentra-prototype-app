@@ -1,6 +1,6 @@
 # Fiskentra Project Status
 
-The current Android version is **0.30.51 / versionCode 96**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
+The current Android version is **0.30.60 / versionCode 105**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
 
 - 0.30.1 — reworked forecast page (bite outlook, charts, more weather data).
 - 0.30.2 — journal keeps entries when one stored entry is damaged; trip days marked in the calendar.
@@ -52,6 +52,15 @@ The current Android version is **0.30.51 / versionCode 96**. Every update merged
 - 0.30.49 — The catch heatmap is removed. The layers, the compass and the distance ring are check boxes again, in Layer options, the first entry under the gear; that window holds nothing else. Past trips always shows the latest 12, depth shading is fixed at 60%.
 - 0.30.50 — The straight-line distance from the boat stands under every saved point and danger on the map (to the edge of a danger zone), and in a large lime label at the destination of the guidance, with the same number as the panel. Clusters have none, and without a usable GPS position the distances are hidden. Layer options turns them off (Distance to points). The names of points are larger and stand above the point instead of beside it.
 - 0.30.51 — Distances to points are also shown with a rough GPS position (over 50 m, as indoors), marked with ≈; the guidance panel then shows the distance and the GPS accuracy instead of waiting. Only without a fresh position are they hidden. A long press on the map and a place found by search show the distance before anything is saved.
+- 0.30.52 — The circle around the destination of the guidance and the line to it are bright pink; the distance label there stays lime.
+- 0.30.53 — The destination point itself is filled with the same pink, with a white edge; its icon stays.
+- 0.30.54 — The dashed line to the destination is lime again; the point and its circle stay pink.
+- 0.30.55 — The line to the destination is thicker, distances under points are orange and the distance label at the destination is green.
+- 0.30.56 — The distances on the map are 50% larger and the line to the destination is 10% thicker.
+- 0.30.57 — The line to the destination is another 10% thicker and the distance label at the destination 20% smaller.
+- 0.30.58 — Merged points show the distance to their nearest point. It is hidden while the circle is under the compass, and where labels would overlap the nearer group keeps its own.
+- 0.30.59 — All map buttons and the speed are lime; the add button is a red plus on a lime circle. A filled centre in the location button shows that the map follows the position.
+- 0.30.60 — The screen stays on while the app is in front, and the distance label at the destination is lime again.
 
 Earlier candidate **0.29.2 / versionCode 47**. Personal danger zones can be drawn with one finger. The app alerts within 100 m of the nearest boundary. See the [Android 0.29.2 notes](README.md#android-0292-versioncode-47) for drawing and alert behavior. The Wind layer now stays visible on short or zoomed displays (compact panel, then a one-line row), no longer requires Android's validated-network flag and shows the failure reason. APK file `artifacts/Fiskentra-0.29.2-wind-fix-debug.apk`.
 

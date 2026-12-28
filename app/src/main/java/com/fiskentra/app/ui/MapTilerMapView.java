@@ -798,7 +798,7 @@ public final class MapTilerMapView extends FrameLayout {
         private final Path accuracyPath=new Path();
         private final Path coveragePath=new Path();
         private final PositionCompass positionCompass=new PositionCompass(getResources().getDisplayMetrics().density);
-        private final DashPathEffect guidanceDash=new DashPathEffect(new float[]{dp(7),dp(6)},0);
+        private final DashPathEffect guidanceDash=new DashPathEffect(new float[]{dp(11),dp(7)},0);
         private final SavedPoint[] emphasizedPoints=new SavedPoint[3];
         private final Hit[] emphasizedHits=new Hit[3];
         private LatLng[] accuracyVertices;
@@ -837,7 +837,37 @@ public final class MapTilerMapView extends FrameLayout {
             boolean measured=pointDistancesOn&&positionLive&&FiskentraLocationManager.isFresh(location);
             distancesAccurate=measured&&LocationQualityPolicy.guidance(location.getElapsedRealtimeNanos(),
                     android.os.SystemClock.elapsedRealtimeNanos(),location.hasAccuracy()?location.getAccuracy():Double.NaN);
-            labelText.setTextAlign(Paint.Align.CENTER);labelText.setFakeBoldText(true);
+            labelText.setTextAlign(Paint.Align.CENTER);labelText.setFakeBoldText(true);taken.clear();
+            drawSingleLabels(canvas,measured);
+            if(measured&&renderer!=null)drawClusterDistances(canvas);
+        }
+        /** Under a cluster: the distance to its nearest point. Where labels would overlap, the nearer cluster keeps its own. */
+        private void drawClusterDistances(Canvas canvas){
+            List<ClusterLabel> labels=new ArrayList<>();float radius=GoogleMapFeatureRenderer.CLUSTER_RADIUS;
+            PointF boat=project(location.getLatitude(),location.getLongitude());
+            renderer.eachCluster((position,members)->{
+                PointF at=toScreen(position);double nearest=Double.MAX_VALUE;
+                for(SavedPoint point:members)nearest=Math.min(nearest,metersTo(point));
+                taken.add(new RectF(at.x-dp(radius),at.y-dp(radius),at.x+dp(radius),at.y+dp(radius)));
+                // Under the compass or the arrow the circle is hidden, and so close the number says little.
+                if(Math.hypot(at.x-boat.x,at.y-boat.y)>dp(positionCompassOn?PositionCompass.RING:radius))labels.add(new ClusterLabel(at,nearest));
+            });
+            labels.sort((a,b)->Double.compare(a.meters,b.meters));
+            labelText.setTextSize(dp(21));
+            for(ClusterLabel label:labels){
+                String text=com.fiskentra.app.model.BoatArrivalPolicy.pointLabel(label.meters,distancesImperial,distancesAccurate);
+                RectF place=labelPlace(text,label.at.x,label.at.y+dp(radius+22));boolean free=true;
+                for(RectF other:taken)if(RectF.intersects(place,other)){free=false;break;}
+                if(free)distanceUnder(canvas,label.at,radius,label.meters);
+            }
+        }
+        private RectF labelPlace(String text,float x,float baseline){
+            float half=labelText.measureText(text)/2f,size=labelText.getTextSize();
+            return new RectF(x-half,baseline-size*.75f,x+half,baseline+size*.1f);
+        }
+        /** Places of the labels and circles drawn so far, for the clusters, which come last. */
+        private final List<RectF> taken=new ArrayList<>();
+        private void drawSingleLabels(Canvas canvas,boolean measured){
             if(measured)for(MapHazard hazard:hazards){
                 // As in the warning: to the edge of a zone; inside it there is nothing to measure.
                 double meters=hazard.distanceMeters(location.getLatitude(),location.getLongitude());
@@ -854,10 +884,11 @@ public final class MapTilerMapView extends FrameLayout {
             if(!measured)return;
             String label=com.fiskentra.app.model.BoatArrivalPolicy.pointLabel(metersTo(destination),distancesImperial,distancesAccurate);
             PointF at=project(destination.latitude,destination.longitude);
-            labelText.setTextSize(dp(17));float half=labelText.measureText(label)/2f+dp(10),top=at.y+dp(33),bottom=top+dp(28);
+            labelText.setTextSize(dp(20.4f));float half=labelText.measureText(label)/2f+dp(10.4f),top=at.y+dp(33),bottom=top+dp(30.4f);
+            taken.add(new RectF(at.x-half,top,at.x+half,bottom));
             labelText.setStyle(Paint.Style.FILL);labelText.setColor(Palette.PANEL);
-            canvas.drawRoundRect(at.x-half-dp(2),top-dp(2),at.x+half+dp(2),bottom+dp(2),dp(16),dp(16),labelText);
-            labelText.setColor(Palette.ACCENT);canvas.drawRoundRect(at.x-half,top,at.x+half,bottom,dp(14),dp(14),labelText);
+            canvas.drawRoundRect(at.x-half-dp(2),top-dp(2),at.x+half+dp(2),bottom+dp(2),dp(17.2f),dp(17.2f),labelText);
+            labelText.setColor(Palette.ACCENT);canvas.drawRoundRect(at.x-half,top,at.x+half,bottom,dp(15.2f),dp(15.2f),labelText);
             labelText.setColor(Palette.PANEL);canvas.drawText(label,at.x,(top+bottom-labelText.ascent()-labelText.descent())/2f,labelText);
         }
         private boolean distancesAccurate;
@@ -866,20 +897,22 @@ public final class MapTilerMapView extends FrameLayout {
         }
         private void pointLabels(Canvas canvas,SavedPoint point,float radius,boolean measured){
             PointF at=project(point.latitude,point.longitude);String name=showLabels?point.title:"";
+            taken.add(new RectF(at.x-dp(radius),at.y-dp(radius),at.x+dp(radius),at.y+dp(radius)));
             if(!name.isEmpty()){
                 if(name.length()>26)name=name.substring(0,25)+"\u2026";
-                labelText.setTextSize(dp(16));outlined(canvas,name,at.x,at.y-dp(radius+7));
+                labelText.setTextSize(dp(16));outlined(canvas,name,at.x,at.y-dp(radius+7),Color.WHITE);
             }
             if(measured)distanceUnder(canvas,at,radius,metersTo(point));
         }
         private void distanceUnder(Canvas canvas,PointF at,float radius,double meters){
-            labelText.setTextSize(dp(14));
-            outlined(canvas,com.fiskentra.app.model.BoatArrivalPolicy.pointLabel(meters,distancesImperial,distancesAccurate),at.x,at.y+dp(radius+16));
+            labelText.setTextSize(dp(21));
+            outlined(canvas,com.fiskentra.app.model.BoatArrivalPolicy.pointLabel(meters,distancesImperial,distancesAccurate),at.x,at.y+dp(radius+22),Palette.DISTANCE);
         }
-        private void outlined(Canvas canvas,String label,float x,float y){
+        private void outlined(Canvas canvas,String label,float x,float y,int color){
+            taken.add(labelPlace(label,x,y));
             labelText.setStyle(Paint.Style.STROKE);labelText.setStrokeJoin(Paint.Join.ROUND);labelText.setStrokeWidth(dp(3));labelText.setColor(Palette.PANEL);
             canvas.drawText(label,x,y,labelText);
-            labelText.setStyle(Paint.Style.FILL);labelText.setColor(Color.WHITE);canvas.drawText(label,x,y,labelText);
+            labelText.setStyle(Paint.Style.FILL);labelText.setColor(color);canvas.drawText(label,x,y,labelText);
         }
         private final Paint labelText=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
         private double accuracyLat=Double.NaN,accuracyLon=Double.NaN,accuracyMeters=Double.NaN;
@@ -921,7 +954,7 @@ public final class MapTilerMapView extends FrameLayout {
             }
             if (destination != null) {
                 PointF target = project(destination.latitude, destination.longitude);
-                paint.setColor(Palette.ACCENT); paint.setStrokeWidth(dp(3));
+                paint.setColor(Palette.ACCENT); paint.setStrokeWidth(dp(6.65f));
                 if (location != null && positionLive && directGuidance
                         && LocationQualityPolicy.guidance(location.getElapsedRealtimeNanos(), android.os.SystemClock.elapsedRealtimeNanos(),
                         location.hasAccuracy() ? location.getAccuracy() : Double.NaN)) {
@@ -929,12 +962,12 @@ public final class MapTilerMapView extends FrameLayout {
                     paint.setPathEffect(guidanceDash);
                     canvas.drawLine(start.x, start.y, target.x, target.y, paint); paint.setPathEffect(null);
                 }
-                paint.setStyle(Paint.Style.STROKE); canvas.drawCircle(target.x, target.y, dp(28), paint); paint.setStyle(Paint.Style.FILL);
+                paint.setColor(Palette.DESTINATION); paint.setStrokeWidth(dp(3)); paint.setStyle(Paint.Style.STROKE); canvas.drawCircle(target.x, target.y, dp(28), paint); paint.setStyle(Paint.Style.FILL);
             }
             for(int i=0;i<emphasizedPoints.length;i++){SavedPoint p=emphasizedPoints[i];if(p!=null&&p.hasLocation()){
                 PointF origin=project(p.latitude,p.longitude);float radius=dp(Math.max(13,p.size*.72f));
-                int fill=p.color==0?colorFor(p.type):p.color;int ink=markerInk(fill);
-                if(emphasizedHits[i]!=null)emphasizedHits[i].screen.set(origin);paint.setColor(Palette.ACCENT);canvas.drawCircle(origin.x,origin.y,radius+dp(3),paint);paint.setColor(fill);canvas.drawCircle(origin.x,origin.y,radius,paint);
+                boolean target=p==destination;int fill=target?Palette.DESTINATION:p.color==0?colorFor(p.type):p.color;
+                if(emphasizedHits[i]!=null)emphasizedHits[i].screen.set(origin);paint.setColor(target?Color.WHITE:Palette.ACCENT);canvas.drawCircle(origin.x,origin.y,radius+dp(3),paint);paint.setColor(fill);canvas.drawCircle(origin.x,origin.y,radius,paint);
                 Bitmap glyph=preparedMarkers.get(p.id);if(glyph!=null&&!glyph.isRecycled()){float half=dp(12)*p.size/18f;markerBounds.set(origin.x-half,origin.y-half,origin.x+half,origin.y+half);paint.setFilterBitmap(true);canvas.drawBitmap(glyph,null,markerBounds,paint);}
             }}
             drawPointLabels(canvas);
@@ -964,6 +997,10 @@ public final class MapTilerMapView extends FrameLayout {
     }
     static int markerInk(int color) { double luminance=.2126*linear(Color.red(color)/255d)+.7152*linear(Color.green(color)/255d)+.0722*linear(Color.blue(color)/255d);return luminance>.18?Color.BLACK:Color.WHITE; }
     private static double linear(double value) { return value<=.04045?value/12.92:Math.pow((value+.055)/1.055,2.4); }
+    private static final class ClusterLabel {
+        final PointF at; final double meters;
+        ClusterLabel(PointF at, double meters) { this.at = at; this.meters = meters; }
+    }
     private static final class Hit {
         final SavedPoint point; final PointF screen;
         final List<SavedPoint> members = new ArrayList<>();
