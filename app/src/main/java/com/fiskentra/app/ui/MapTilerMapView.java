@@ -921,7 +921,7 @@ public final class MapTilerMapView extends FrameLayout {
             }
             if (destination != null) {
                 PointF target = project(destination.latitude, destination.longitude);
-                paint.setColor(Palette.DESTINATION); paint.setStrokeWidth(dp(3));
+                paint.setColor(Palette.ACCENT); paint.setStrokeWidth(dp(3));
                 if (location != null && positionLive && directGuidance
                         && LocationQualityPolicy.guidance(location.getElapsedRealtimeNanos(), android.os.SystemClock.elapsedRealtimeNanos(),
                         location.hasAccuracy() ? location.getAccuracy() : Double.NaN)) {
@@ -929,7 +929,7 @@ public final class MapTilerMapView extends FrameLayout {
                     paint.setPathEffect(guidanceDash);
                     canvas.drawLine(start.x, start.y, target.x, target.y, paint); paint.setPathEffect(null);
                 }
-                paint.setStyle(Paint.Style.STROKE); canvas.drawCircle(target.x, target.y, dp(28), paint); paint.setStyle(Paint.Style.FILL);
+                paint.setColor(Palette.DESTINATION); paint.setStyle(Paint.Style.STROKE); canvas.drawCircle(target.x, target.y, dp(28), paint); paint.setStyle(Paint.Style.FILL);
             }
             for(int i=0;i<emphasizedPoints.length;i++){SavedPoint p=emphasizedPoints[i];if(p!=null&&p.hasLocation()){
                 PointF origin=project(p.latitude,p.longitude);float radius=dp(Math.max(13,p.size*.72f));
