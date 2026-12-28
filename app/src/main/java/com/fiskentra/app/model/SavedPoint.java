@@ -1,6 +1,7 @@
 package com.fiskentra.app.model;
 
 public final class SavedPoint {
+    public static final int MIN_SIZE = 8, MAX_SIZE = 48, SIZE_STEP = 5;
     public final long id;
     public final double latitude;
     public final double longitude;
@@ -101,7 +102,7 @@ public final class SavedPoint {
         this.catchDetails = catchDetails;
         this.symbol = symbol == null ? "" : symbol;
         this.color = color;
-        this.size = Math.max(12, Math.min(28, size));
+        this.size = Math.max(MIN_SIZE, Math.min(MAX_SIZE, size));
         this.eventId = eventId == null ? "legacy:" + id : eventId;
         this.tripId = tripId;
         this.favorite = favorite;
@@ -140,6 +141,15 @@ public final class SavedPoint {
 
     public SavedPoint withMetadata(String valueTitle, String valueType, String valueNote) {
         return copy(valueType, valueNote, weather, catchDetails, valueTitle, symbol, color, size, tripId, favorite, revision);
+    }
+
+    /** The size as the user chooses it, 0 to 100. Every step has its own stored size, so it reads back unchanged. */
+    public static int sizeFromPercent(int percent) {
+        return MIN_SIZE + Math.round(Math.max(0, Math.min(100, percent)) * (MAX_SIZE - MIN_SIZE) / 100f);
+    }
+    public static int percentFromSize(int size) {
+        float percent = (Math.max(MIN_SIZE, Math.min(MAX_SIZE, size)) - MIN_SIZE) * 100f / (MAX_SIZE - MIN_SIZE);
+        return Math.round(percent / SIZE_STEP) * SIZE_STEP;
     }
 
     public SavedPoint withAppearance(String title, String symbol, int color, int size) {

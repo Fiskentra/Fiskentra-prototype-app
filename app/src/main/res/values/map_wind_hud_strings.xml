@@ -41,6 +41,34 @@
     <string name="map_scale">Map scale: one section is %1$s</string>
     <string name="map_depth_attribution">EMODnet Bathymetry</string>
     <string name="map_sea_marks_attribution">© OpenSeaMap · © OpenStreetMap</string>
+    <string name="map_point_color">Color</string>
+    <string name="map_point_size">Size %1$d</string>
+    <string-array name="map_point_colors">
+        <item>Color of the type</item>
+        <item>Gold</item>
+        <item>Yellow</item>
+        <item>Orange</item>
+        <item>Dark orange</item>
+        <item>Light red</item>
+        <item>Red</item>
+        <item>Pink</item>
+        <item>Light purple</item>
+        <item>Purple</item>
+        <item>Blue</item>
+        <item>Light blue</item>
+        <item>Turquoise</item>
+        <item>Light green</item>
+        <item>Green</item>
+        <item>Lime</item>
+        <item>Brown</item>
+        <item>White</item>
+        <item>Beige</item>
+        <item>Olive</item>
+        <item>Dark blue</item>
+        <item>Gray</item>
+        <item>Dark gray</item>
+        <item>Black</item>
+    </string-array>
     <string name="map_ui_default_appearance">Use this appearance for new points of this type (including Flic)</string>
     <string name="map_ui_point_without_location">%1$s · %2$s</string>
 </resources>

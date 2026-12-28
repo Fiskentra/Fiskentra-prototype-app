@@ -167,14 +167,14 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
 
     static final int CLUSTER_RADIUS = 19;
     /** Radius of a point's circle in dp. */
-    static float pointRadius(SavedPoint point) { return Math.max(10, point.size * .72f); }
+    static float pointRadius(SavedPoint point) { return point.size * .72f; }
 
     private Sprite sprite(List<SavedPoint> members, String key) {
         Sprite cached = sprites.get(key); if (cached != null) return cached;
         boolean cluster = members.size() > 1; SavedPoint point = members.get(0);
         float radius = (cluster ? CLUSTER_RADIUS : pointRadius(point)) * density;
         int diameter = (int) Math.ceil(2 * radius + 4 * density);
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG | Paint.FILTER_BITMAP_FLAG);
         paint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
         paint.setTextSize(15 * density);
         Bitmap bitmap = Bitmap.createBitmap(diameter, diameter, Bitmap.Config.ARGB_8888);
