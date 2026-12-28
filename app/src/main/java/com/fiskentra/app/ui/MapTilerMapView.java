@@ -854,10 +854,10 @@ public final class MapTilerMapView extends FrameLayout {
             if(!measured)return;
             String label=com.fiskentra.app.model.BoatArrivalPolicy.pointLabel(metersTo(destination),distancesImperial,distancesAccurate);
             PointF at=project(destination.latitude,destination.longitude);
-            labelText.setTextSize(dp(17));float half=labelText.measureText(label)/2f+dp(10),top=at.y+dp(33),bottom=top+dp(28);
+            labelText.setTextSize(dp(25.5f));float half=labelText.measureText(label)/2f+dp(13),top=at.y+dp(33),bottom=top+dp(38);
             labelText.setStyle(Paint.Style.FILL);labelText.setColor(Palette.PANEL);
-            canvas.drawRoundRect(at.x-half-dp(2),top-dp(2),at.x+half+dp(2),bottom+dp(2),dp(16),dp(16),labelText);
-            labelText.setColor(Palette.DESTINATION_DISTANCE);canvas.drawRoundRect(at.x-half,top,at.x+half,bottom,dp(14),dp(14),labelText);
+            canvas.drawRoundRect(at.x-half-dp(2),top-dp(2),at.x+half+dp(2),bottom+dp(2),dp(21),dp(21),labelText);
+            labelText.setColor(Palette.DESTINATION_DISTANCE);canvas.drawRoundRect(at.x-half,top,at.x+half,bottom,dp(19),dp(19),labelText);
             labelText.setColor(Palette.PANEL);canvas.drawText(label,at.x,(top+bottom-labelText.ascent()-labelText.descent())/2f,labelText);
         }
         private boolean distancesAccurate;
@@ -873,8 +873,8 @@ public final class MapTilerMapView extends FrameLayout {
             if(measured)distanceUnder(canvas,at,radius,metersTo(point));
         }
         private void distanceUnder(Canvas canvas,PointF at,float radius,double meters){
-            labelText.setTextSize(dp(14));
-            outlined(canvas,com.fiskentra.app.model.BoatArrivalPolicy.pointLabel(meters,distancesImperial,distancesAccurate),at.x,at.y+dp(radius+16),Palette.DISTANCE);
+            labelText.setTextSize(dp(21));
+            outlined(canvas,com.fiskentra.app.model.BoatArrivalPolicy.pointLabel(meters,distancesImperial,distancesAccurate),at.x,at.y+dp(radius+22),Palette.DISTANCE);
         }
         private void outlined(Canvas canvas,String label,float x,float y,int color){
             labelText.setStyle(Paint.Style.STROKE);labelText.setStrokeJoin(Paint.Join.ROUND);labelText.setStrokeWidth(dp(3));labelText.setColor(Palette.PANEL);
@@ -921,7 +921,7 @@ public final class MapTilerMapView extends FrameLayout {
             }
             if (destination != null) {
                 PointF target = project(destination.latitude, destination.longitude);
-                paint.setColor(Palette.ACCENT); paint.setStrokeWidth(dp(5.5f));
+                paint.setColor(Palette.ACCENT); paint.setStrokeWidth(dp(6.05f));
                 if (location != null && positionLive && directGuidance
                         && LocationQualityPolicy.guidance(location.getElapsedRealtimeNanos(), android.os.SystemClock.elapsedRealtimeNanos(),
                         location.hasAccuracy() ? location.getAccuracy() : Double.NaN)) {
