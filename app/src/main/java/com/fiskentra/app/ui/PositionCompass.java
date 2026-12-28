@@ -9,7 +9,7 @@ import com.fiskentra.app.model.MapCameraPolicy;
  * The ring and its N and S follow the map. The arrow, the dashed line and the label follow the course or the phone.
  */
 final class PositionCompass {
-    private static final float RING = 44, LETTER = 31, LINE_FROM = 19, LINE_TO = 76, LABEL = 87;
+    static final float RING = 44, LETTER = 31, LINE_FROM = 19, LINE_TO = 76, LABEL = 87;
     private static final int CASING = 0xcc101210;
     private final float density;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);

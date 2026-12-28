@@ -94,7 +94,8 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
             return;
         }
         Projection projection = map.getProjection();
-        LatLngBounds visible = projection.getVisibleRegion().latLngBounds;
+        // Points just outside belong to a cluster at the edge too, so its nearest point is the real one.
+        LatLngBounds visible = wider(projection.getVisibleRegion().latLngBounds);
         float radius = 42 * density;
         Map<Long, List<Group>> buckets = new HashMap<>();
         List<Group> groups = new ArrayList<>();
@@ -153,18 +154,25 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
         }
     }
 
+    private static LatLngBounds wider(LatLngBounds shown) {
+        double south = shown.southwest.latitude, north = shown.northeast.latitude, west = shown.southwest.longitude;
+        double height = (north - south) / 4, span = (shown.northeast.longitude - west + 360) % 360, width = span / 4;
+        if (span + 2 * width >= 360) return shown;
+        return new LatLngBounds(new LatLng(south - height, west - width), new LatLng(north + height, west + span + width));
+    }
     private static long cell(int x, int y) { return ((long) x << 32) ^ (y & 0xffffffffL); }
     private static String appearance(SavedPoint point) {
         return MapMarkerImages.id(point) + ':' + point.color + ':' + point.size;
     }
 
+    static final int CLUSTER_RADIUS = 19;
     /** Radius of a point's circle in dp. */
     static float pointRadius(SavedPoint point) { return Math.max(10, point.size * .72f); }
 
     private Sprite sprite(List<SavedPoint> members, String key) {
         Sprite cached = sprites.get(key); if (cached != null) return cached;
         boolean cluster = members.size() > 1; SavedPoint point = members.get(0);
-        float radius = (cluster ? 19 : pointRadius(point)) * density;
+        float radius = (cluster ? CLUSTER_RADIUS : pointRadius(point)) * density;
         int diameter = (int) Math.ceil(2 * radius + 4 * density);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         paint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
@@ -221,6 +229,12 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
                 .width(width * density).startCap(new RoundCap()).endCap(new RoundCap()).geodesic(true).visible(visible).zIndex(2)));
     }
 
+    /** The clusters on the map now, with the place of their circle. */
+    void eachCluster(java.util.function.BiConsumer<LatLng, List<SavedPoint>> action) {
+        if (closed || !pointsVisible) return;
+        for (Displayed item : displayed.values())
+            if (item.members.size() > 1 && item.marker.isVisible()) action.accept(item.marker.getPosition(), item.members);
+    }
     /** Points that stand alone on the map now; a cluster has no single place or name. */
     void eachSinglePoint(java.util.function.Consumer<SavedPoint> action) {
         if (closed || !pointsVisible) return;
