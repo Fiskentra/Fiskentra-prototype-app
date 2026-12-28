@@ -933,8 +933,8 @@ public final class MapTilerMapView extends FrameLayout {
             }
             for(int i=0;i<emphasizedPoints.length;i++){SavedPoint p=emphasizedPoints[i];if(p!=null&&p.hasLocation()){
                 PointF origin=project(p.latitude,p.longitude);float radius=dp(Math.max(13,p.size*.72f));
-                int fill=p.color==0?colorFor(p.type):p.color;int ink=markerInk(fill);
-                if(emphasizedHits[i]!=null)emphasizedHits[i].screen.set(origin);paint.setColor(p==destination?Palette.DESTINATION:Palette.ACCENT);canvas.drawCircle(origin.x,origin.y,radius+dp(3),paint);paint.setColor(fill);canvas.drawCircle(origin.x,origin.y,radius,paint);
+                boolean target=p==destination;int fill=target?Palette.DESTINATION:p.color==0?colorFor(p.type):p.color;
+                if(emphasizedHits[i]!=null)emphasizedHits[i].screen.set(origin);paint.setColor(target?Color.WHITE:Palette.ACCENT);canvas.drawCircle(origin.x,origin.y,radius+dp(3),paint);paint.setColor(fill);canvas.drawCircle(origin.x,origin.y,radius,paint);
                 Bitmap glyph=preparedMarkers.get(p.id);if(glyph!=null&&!glyph.isRecycled()){float half=dp(12)*p.size/18f;markerBounds.set(origin.x-half,origin.y-half,origin.x+half,origin.y+half);paint.setFilterBitmap(true);canvas.drawBitmap(glyph,null,markerBounds,paint);}
             }}
             drawPointLabels(canvas);
