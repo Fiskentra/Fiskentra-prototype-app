@@ -130,7 +130,9 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private final boolean[] layers;
     /** Room at the right edge for the two buttons, the speed and the wind panel. */
     private static final int RIGHT_CLEARANCE_DP = 124, STATUS_TOP_DP = 2;
-    private static final String[] LAYER_KEYS={"points","track","labels","layer_wind","layer_depths","layer_seamarks","layer_history"};
+    /** Saving a point, also with the Flic button, turns its layers on. The preferences keep only a weak reference. */
+    private final SharedPreferences.OnSharedPreferenceChangeListener layerListener=(changed,key)->layerChanged(key);
+    private static final String[] LAYER_KEYS={PointStore.LAYER_POINTS,"track",PointStore.LAYER_LABELS,"layer_wind","layer_depths","layer_seamarks","layer_history"};
     private static final String[] LAYER_NAMES={"Saved points","Trip track","Point labels","Wind","Depth contours","Sea marks","Past trips"};
     private Toast mapTypeToast;
     private static final int DEPTH_CREDIT = 1, SEA_MARKS_CREDIT = 2;
@@ -295,7 +297,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         searchBar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());
         backtrackDock.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateMapInsets());
 
-        map.setLayers(layers[0],layers[1],layers[2]);
+        map.setLayers(layers[0],layers[1],layers[2]);prefs.registerOnSharedPreferenceChangeListener(layerListener);
         map.setListener(new MapTilerMapView.Listener(){
             public void onLayersChanged(){post(()->{if(!disposed)updateWindLine();});}
             public void onMapStatusChanged(){post(()->{if(!disposed)updateGps(lastPosition);});}
@@ -782,6 +784,10 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         mapTypeButton.setContentDescription(activity.getString(R.string.map_type_switch,
                 MapTilerMapView.styleName(map.getBaseStyle()), MapTilerMapView.styleName(nextMapType())));
     }
+    private void layerChanged(String key) {
+        for (int index : new int[]{0, 2})
+            if (LAYER_KEYS[index].equals(key) && prefs.getBoolean(key, true) != layers[index]) setLayer(index, !layers[index]);
+    }
     private void setLayer(int index, boolean on) {
         layers[index] = on;
         map.setLayers(layers[0], layers[1], layers[2]);
@@ -873,7 +879,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     @Override protected void onDetachedFromWindow() {
         cancelHazardPlacement();
         hazardDialogs.close();
-        disposed = true;
+        disposed = true;prefs.unregisterOnSharedPreferenceChangeListener(layerListener);
         if (layerOptionsDialog != null) {
             layerOptionsDialog.dismiss();
         }

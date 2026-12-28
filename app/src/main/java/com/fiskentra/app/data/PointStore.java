@@ -19,6 +19,8 @@ import java.util.UUID;
 /** Android adapter around the process-wide durable ledger. Reads use an immutable cached snapshot. */
 public final class PointStore {
     private static final Map<String, PointLedger> LEDGERS = new HashMap<>();
+    /** Map layers in the "field_map" preferences. */
+    public static final String LAYER_POINTS = "points", LAYER_LABELS = "labels";
     private final PointLedger ledger;
     private final Context context;
     private final SharedPreferences appearance;
@@ -65,15 +67,15 @@ public final class PointStore {
     public SavedPoint add(double lat, double lon, String type, String note) {
         if (!com.fiskentra.app.model.FieldNavigation.validCoordinate(lat, lon)) throw new IllegalArgumentException("Invalid coordinates");
         long now = System.currentTimeMillis();
-        return ledger.insert(candidate(UUID.randomUUID().toString(), now, currentTripId(), type, note)
-                .withLocation(lat, lon, now, Double.NaN, "manual"));
+        return shown(ledger.insert(candidate(UUID.randomUUID().toString(), now, currentTripId(), type, note)
+                .withLocation(lat, lon, now, Double.NaN, "manual")));
     }
     /** Saves the live position with its own time and accuracy. */
     public SavedPoint addAt(Location fix, String type) {
         long now = System.currentTimeMillis();
-        return ledger.insert(candidate(UUID.randomUUID().toString(), now, currentTripId(), type, "")
+        return shown(ledger.insert(candidate(UUID.randomUUID().toString(), now, currentTripId(), type, "")
                 .withLocation(fix.getLatitude(), fix.getLongitude(), fix.getTime(),
-                        fix.hasAccuracy() ? fix.getAccuracy() : Double.NaN, fix.getProvider()));
+                        fix.hasAccuracy() ? fix.getAccuracy() : Double.NaN, fix.getProvider())));
     }
     /** Missing fixes are durable immediately; later GPS callbacks never silently move an event. */
     public SavedPoint capture(String eventId, long occurredAtUtc, long tripId, String type,
@@ -83,7 +85,12 @@ public final class PointStore {
                 fix.getTime(), fix.getElapsedRealtimeNanos(), android.os.SystemClock.elapsedRealtimeNanos()))
             point = point.withLocation(fix.getLatitude(), fix.getLongitude(), fix.getTime(),
                     fix.hasAccuracy() ? fix.getAccuracy() : Double.NaN, fix.getProvider());
-        return ledger.insert(point);
+        return shown(ledger.insert(point));
+    }
+    /** A point the user has just saved must be seen on the map: its layer and the names come back on. */
+    private SavedPoint shown(SavedPoint point) {
+        if (point != null) appearance.edit().putBoolean(LAYER_POINTS, true).putBoolean(LAYER_LABELS, true).apply();
+        return point;
     }
     private SavedPoint candidate(String eventId, long occurred, long trip, String type, String note) {
         return new SavedPoint(Math.max(1, occurred), Double.NaN, Double.NaN, occurred, type,
@@ -127,7 +134,7 @@ public final class PointStore {
         return ledger.edit(id, p -> p.withMetadata(PointMetadata.clean(title), type, PointMetadata.clean(note)));
     }
     public SavedPoint style(long id, String title, String symbol, int color, int size) {
-        return ledger.edit(id, p -> p.withAppearance(title, symbol, color, size));
+        return shown(ledger.edit(id, p -> p.withAppearance(title, symbol, color, size)));
     }
     public SavedPoint setFavorite(long id, boolean favorite) { return ledger.edit(id, p -> p.withFavorite(favorite)); }
     public SavedPoint setTripId(long id, long tripId) { return ledger.edit(id, p -> p.withTripId(tripId)); }
