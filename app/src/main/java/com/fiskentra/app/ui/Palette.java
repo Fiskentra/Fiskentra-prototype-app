@@ -13,6 +13,8 @@ public final class Palette {
     /** Fill of a selected item that keeps its light text; give it an ACCENT border. */
     public static final int SELECTED = 0xff2c3812;
     public static final int RIPPLE = 0x44c6f135;
+    /** The plus of the add button, on lime. */
+    public static final int ADD = 0xffd3121b;
     public static final int AMBER = 0xffffb53e, ALERT = 0xffff8a7d;
     /** For data that must differ from the accent: rain, water, trips in the calendar. */
     public static final int SKY = 0xff5db4ff;

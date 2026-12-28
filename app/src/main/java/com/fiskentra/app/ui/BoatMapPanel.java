@@ -178,7 +178,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         FrameLayout.LayoutParams searchLp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);searchLp.setMargins(dp(14),dp(12),dp(14),0);stage.addView(searchBar,searchLp);
         // At rest the map keeps three buttons; the text field opens with the search.
         searchBar.setVisibility(GONE);
-        searchButton=OutlinedIcon.button(activity,R.drawable.ic_search,"Search places",this::search);searchButton.setColor(ACCENT);
+        searchButton=OutlinedIcon.button(activity,R.drawable.ic_search,"Search places",this::search);
         FrameLayout.LayoutParams searchButtonLp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.END);searchButtonLp.setMargins(0,dp(12),dp(126),0);stage.addView(searchButton,searchButtonLp);
         menuButton=OutlinedIcon.button(activity,R.drawable.ic_settings,activity.getString(R.string.map_menu_open),this::toggleMenu);
         FrameLayout.LayoutParams menuLp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.END);menuLp.setMargins(0,dp(12),dp(70),0);stage.addView(menuButton,menuLp);
@@ -247,7 +247,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         tools=new LinearLayout(activity);tools.setOrientation(VERTICAL);
         locateButton=OutlinedIcon.button(activity,R.drawable.ic_current_location,"Locate me",this::locate);
         LayoutParams locateLp=new LayoutParams(dp(48),dp(48));locateLp.bottomMargin=dp(8);tools.addView(locateButton,locateLp);
-        OutlinedIcon add=OutlinedIcon.button(activity,R.drawable.ic_plus,"Add point",this::addMenu);add.setColor(ACCENT);
+        OutlinedIcon add=OutlinedIcon.button(activity,R.drawable.ic_plus,"Add point",this::addMenu);add.setColor(Palette.ADD);add.setDisc(ACCENT);
         tools.addView(add,new LayoutParams(dp(48),dp(48)));
         FrameLayout.LayoutParams toolsLp=new FrameLayout.LayoutParams(dp(48),-2,Gravity.BOTTOM|Gravity.END);toolsLp.setMargins(0,0,dp(14),dp(12));stage.addView(tools,toolsLp);
         scaleBar=new MapScaleBar(activity);
@@ -942,7 +942,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
             speed.setText(large);
             speed.setContentDescription(activity.getString(R.string.map_boat_speed, value));
         }
-        speed.setTextColor(value.startsWith("--") ? MUTED : INK);
+        speed.setTextColor(value.startsWith("--") ? MUTED : ACCENT);
     }
     private void updateGps(Location fix){
         boolean fine=activity.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
@@ -960,7 +960,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         if(!gpsNotice.isEmpty())notice=notice.isEmpty()?gpsNotice:notice+"\n"+gpsNotice;
         setTextIfChanged(mapNotice,notice);mapNotice.setVisibility(notice.isEmpty()?GONE:VISIBLE);updateOfflineCoverage();
     }
-    private void updateLocate(MapCameraPolicy.Mode value,boolean available){if(locateButton==null)return;locateButton.setIcon(value==MapCameraPolicy.Mode.FOLLOW_HEADING?R.drawable.ic_navigation:R.drawable.ic_current_location);locateButton.setColor(value==MapCameraPolicy.Mode.FREE?INK:ACCENT);locateButton.setContentDescription(activity.getString(value==MapCameraPolicy.Mode.FREE?R.string.map_camera_free:value==MapCameraPolicy.Mode.FOLLOW_HEADING?R.string.map_camera_heading:available?R.string.map_camera_position:R.string.map_heading_unavailable));}
+    private void updateLocate(MapCameraPolicy.Mode value,boolean available){if(locateButton==null)return;locateButton.setIcon(value==MapCameraPolicy.Mode.FOLLOW_HEADING?R.drawable.ic_navigation:value==MapCameraPolicy.Mode.FREE?R.drawable.ic_current_location:R.drawable.ic_current_location_on);locateButton.setContentDescription(activity.getString(value==MapCameraPolicy.Mode.FREE?R.string.map_camera_free:value==MapCameraPolicy.Mode.FOLLOW_HEADING?R.string.map_camera_heading:available?R.string.map_camera_position:R.string.map_heading_unavailable));}
     private void showOverlay(String kind,View content){
         cancelHazardPlacement();
         if(sheet!=null)removeSheet(true);
