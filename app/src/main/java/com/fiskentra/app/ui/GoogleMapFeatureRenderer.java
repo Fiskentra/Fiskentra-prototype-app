@@ -45,7 +45,7 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
     private List<SavedPoint> points = Collections.emptyList();
     private SavedPoint selected;
     private long pointSignature = Long.MIN_VALUE, trackSignature = Long.MIN_VALUE, returnSignature = Long.MIN_VALUE;
-    private boolean closed, pointsVisible = true, trackVisible = true, labelsVisible = true;
+    private boolean closed, pointsVisible = true, trackVisible = true;
 
     GoogleMapFeatureRenderer(Context context, GoogleMap map) {
         this.map = map;
@@ -53,10 +53,10 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
         density = context.getResources().getDisplayMetrics().density;
     }
 
-    void visibility(boolean points, boolean track, boolean labels) {
+    void visibility(boolean points, boolean track) {
         if (closed) return;
-        boolean redraw = pointsVisible != points || labelsVisible != labels;
-        pointsVisible = points; trackVisible = track; labelsVisible = labels;
+        boolean redraw = pointsVisible != points;
+        pointsVisible = points; trackVisible = track;
         for (Polyline line : trackLines) line.setVisible(track);
         if (redraw) refreshCamera();
     }
@@ -72,6 +72,8 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
             signature = 31 * signature + Double.doubleToLongBits(point.latitude);
             signature = 31 * signature + Double.doubleToLongBits(point.longitude);
             signature = 31 * signature + appearance(point).hashCode();
+            // The displayed members carry the name that is drawn, so a new name has to replace them.
+            signature = 31 * signature + point.title.hashCode();
         }
         if (signature != pointSignature) { pointSignature = signature; refreshCamera(); }
         long nextTrack = lineSignature(line);
@@ -126,19 +128,19 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
             SavedPoint first = group.members.get(0); boolean cluster = group.members.size() > 1;
             LatLng position = cluster ? projection.fromScreenLocation(new Point((int) (group.sumX / group.members.size()),
                     (int) (group.sumY / group.members.size()))) : new LatLng(first.latitude, first.longitude);
-            String imageKey = cluster ? "cluster:" + group.members.size() : appearance(first) + ":labels:" + labelsVisible;
+            String imageKey = cluster ? "cluster:" + group.members.size() : appearance(first);
             Displayed item = displayed.get(key);
             if (item == null) {
                 Sprite sprite = sprite(group.members, imageKey);
                 Marker marker = map.addMarker(new MarkerOptions().position(position)
-                        .icon(sprite.icon).anchor(sprite.anchorX, .5f).flat(false).zIndex(4));
+                        .icon(sprite.icon).anchor(.5f, .5f).flat(false).zIndex(4));
                 if (marker == null) continue;
                 item = new Displayed(marker, imageKey); displayed.put(key, item);
             } else {
                 if (!position.equals(item.marker.getPosition())) item.marker.setPosition(position);
                 if (!imageKey.equals(item.imageKey)) {
                     Sprite sprite = sprite(group.members, imageKey); item.marker.setIcon(sprite.icon);
-                    item.marker.setAnchor(sprite.anchorX, .5f); item.imageKey = imageKey;
+                    item.imageKey = imageKey;
                 }
                 item.marker.setVisible(true);
             }
@@ -153,21 +155,21 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
 
     private static long cell(int x, int y) { return ((long) x << 32) ^ (y & 0xffffffffL); }
     private static String appearance(SavedPoint point) {
-        return MapMarkerImages.id(point) + ':' + point.color + ':' + point.size + ':' + point.title;
+        return MapMarkerImages.id(point) + ':' + point.color + ':' + point.size;
     }
+
+    /** Radius of a point's circle in dp. */
+    static float pointRadius(SavedPoint point) { return Math.max(10, point.size * .72f); }
 
     private Sprite sprite(List<SavedPoint> members, String key) {
         Sprite cached = sprites.get(key); if (cached != null) return cached;
         boolean cluster = members.size() > 1; SavedPoint point = members.get(0);
-        float radius = (cluster ? 19 : Math.max(10, point.size * .72f)) * density;
+        float radius = (cluster ? 19 : pointRadius(point)) * density;
         int diameter = (int) Math.ceil(2 * radius + 4 * density);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         paint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        paint.setTextSize((cluster ? 15 : 12) * density);
-        String label = labelsVisible && !cluster ? point.title : "";
-        if (label.length() > 26) label = label.substring(0, 25) + "\u2026";
-        int labelWidth = label.isEmpty() ? 0 : (int) Math.ceil(paint.measureText(label) + 10 * density);
-        Bitmap bitmap = Bitmap.createBitmap(diameter + labelWidth, diameter, Bitmap.Config.ARGB_8888);
+        paint.setTextSize(15 * density);
+        Bitmap bitmap = Bitmap.createBitmap(diameter, diameter, Bitmap.Config.ARGB_8888);
         bitmap.setDensity(android.util.DisplayMetrics.DENSITY_DEFAULT);
         Canvas canvas = new Canvas(bitmap); float center = diameter / 2f;
         paint.setColor(cluster ? Palette.PANEL : point.color == 0 ? MapTilerMapView.colorFor(point.type) : point.color);
@@ -182,15 +184,8 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
             float halfGlyph = 12 * density * point.size / 18f;
             canvas.drawBitmap(markerImages.get(point), null,
                     new RectF(center - halfGlyph, center - halfGlyph, center + halfGlyph, center + halfGlyph), paint);
-            if (!label.isEmpty()) {
-                paint.setTextAlign(Paint.Align.LEFT);
-                float x = diameter + 4 * density, y = center - (paint.ascent() + paint.descent()) / 2;
-                paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(3 * density); paint.setColor(Palette.PANEL);
-                canvas.drawText(label, x, y, paint); paint.setStyle(Paint.Style.FILL); paint.setColor(Color.WHITE);
-                canvas.drawText(label, x, y, paint);
-            }
         }
-        Sprite result = new Sprite(BitmapDescriptorFactory.fromBitmap(bitmap), center / bitmap.getWidth());
+        Sprite result = new Sprite(BitmapDescriptorFactory.fromBitmap(bitmap));
         sprites.put(key, result); return result;
     }
 
@@ -226,6 +221,12 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
                 .width(width * density).startCap(new RoundCap()).endCap(new RoundCap()).geodesic(true).visible(visible).zIndex(2)));
     }
 
+    /** Points that stand alone on the map now; a cluster has no single place or name. */
+    void eachSinglePoint(java.util.function.Consumer<SavedPoint> action) {
+        if (closed || !pointsVisible) return;
+        for (Displayed item : displayed.values())
+            if (item.members.size() == 1 && item.marker.isVisible()) action.accept(item.members.get(0));
+    }
     boolean tapMarker(Marker marker, MapTilerMapView.Listener listener) {
         if (closed || !pointsVisible || listener == null || !(marker.getTag() instanceof Displayed)) return false;
         activate((Displayed) marker.getTag(), listener); return true;
@@ -268,7 +269,7 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
         Displayed(Marker marker, String imageKey) { this.marker = marker; this.imageKey = imageKey; }
     }
     private static final class Sprite {
-        final BitmapDescriptor icon; final float anchorX;
-        Sprite(BitmapDescriptor icon, float anchorX) { this.icon = icon; this.anchorX = anchorX; }
+        final BitmapDescriptor icon;
+        Sprite(BitmapDescriptor icon) { this.icon = icon; }
     }
 }

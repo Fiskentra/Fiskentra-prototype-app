@@ -27,6 +27,9 @@ public final class HazardProximityMonitor {
                 fix.getElapsedRealtimeNanos(), SystemClock.elapsedRealtimeNanos(), hazards);
     }
 
+    /** A hazard saved at the current position is known already: warn only on the next approach. */
+    public synchronized void savedNearby(String hazardId) { nearby.add(hazardId); }
+
     public synchronized List<MapHazard> update(double latitude, double longitude, double accuracyMeters,
             long fixNanos, long nowNanos, List<MapHazard> hazards) {
         if (fixNanos <= lastFixNanos || !LocationQualityPolicy.guidance(fixNanos, nowNanos, accuracyMeters)

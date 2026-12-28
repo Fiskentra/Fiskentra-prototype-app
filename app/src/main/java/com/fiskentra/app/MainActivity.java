@@ -2450,14 +2450,18 @@ public final class MainActivity extends ComponentActivity implements
     private void showPointDetails(SavedPoint point) {
         SavedPoint latest = pointStore.find(point.id);
         if (latest == null) return;
-        String location = latest.hasLocation() ? formatCoords(latest.latitude, latest.longitude)
-                + "\n" + latest.locationSource + " · " + new java.util.Date(latest.locatedAtUtc)
-                : getString(R.string.data_no_location);
-        String details = (latest.title.isEmpty() ? latest.type : latest.title) + "\n"
-                + new java.util.Date(latest.timestamp) + "\n" + location + "\n\n"
-                + (latest.note == null ? "" : latest.note) + "\n"
-                + (latest.catchDetails == null ? "" : latest.catchDetails.summary()) + "\n\n"
-                + syncQueue.pointStatus(latest);
+        java.text.DateFormat time = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT);
+        List<String> parts = new ArrayList<>();
+        parts.add((latest.title.isEmpty() ? latest.type : latest.title + " · " + latest.type) + "\n" + time.format(new java.util.Date(latest.timestamp)));
+        String source = "gpx".equals(latest.locationSource) ? "\nFrom a GPX file"
+                : java.util.Arrays.asList("gps", "network", "fused").contains(latest.locationSource)
+                ? "\nFrom GPS · " + time.format(new java.util.Date(latest.locatedAtUtc)) : "";
+        parts.add(!latest.hasLocation() ? getString(R.string.data_no_location) : formatCoords(latest.latitude, latest.longitude) + source);
+        if (latest.note != null && !latest.note.trim().isEmpty()) parts.add(latest.note.trim());
+        String caught = latest.catchDetails == null ? "" : latest.catchDetails.summary();
+        if (!caught.trim().isEmpty()) parts.add(caught.trim());
+        parts.add(syncQueue.pointStatus(latest));
+        String details = android.text.TextUtils.join("\n\n", parts);
         new AlertDialog.Builder(this).setTitle(R.string.data_details).setMessage(details)
                 .setPositiveButton(R.string.data_edit, (d, w) -> new DesignHost().point(latest, "edit"))
                 .setNeutralButton(R.string.data_trip, (d, w) -> choosePointTrip(latest))

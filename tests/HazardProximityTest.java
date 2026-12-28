@@ -81,6 +81,15 @@ public final class HazardProximityTest {
         check(at(monitor, 0, 4, newPoints).equals(newPoints), "Deletion clears the approach state");
     }
 
+    private static void savedWhereYouAre() {
+        HazardProximityMonitor monitor = new HazardProximityMonitor();
+        check(at(monitor, 0, 1, Collections.emptyList()).isEmpty(), "No hazards yet");
+        monitor.savedNearby(POINT.id);
+        check(at(monitor, 0, 2, POINTS).isEmpty(), "A danger saved here does not warn at once");
+        check(at(monitor, 131, 3, POINTS).isEmpty(), "Leaving is silent");
+        check(at(monitor, 99, 4, POINTS).equals(POINTS), "Coming back warns");
+    }
+
     private static void geography() {
         check(POINT.name.equals("Reef") && !POINT.isZone() && ZONE.isZone(), "Hazard kind and cleaned name");
         MapHazard dateline = new MapHazard("dateline", "Rocks", 0, 179.9999, 0);
@@ -253,6 +262,7 @@ public final class HazardProximityTest {
         zoneApproach();
         inaccurateOrOutOfOrderFixes();
         changedHazards();
+        savedWhereYouAre();
         geography();
         polygonApproach();
         polygonGeography();

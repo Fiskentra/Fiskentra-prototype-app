@@ -1,6 +1,6 @@
 # Fiskentra Project Status
 
-The current Android version is **0.30.44 / versionCode 89**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
+The current Android version is **0.30.50 / versionCode 95**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
 
 - 0.30.1 — reworked forecast page (bite outlook, charts, more weather data).
 - 0.30.2 — journal keeps entries when one stored entry is damaged; trip days marked in the calendar.
@@ -45,6 +45,12 @@ The current Android version is **0.30.44 / versionCode 89**. Every update merged
 - 0.30.42 — Boat guidance is a larger, half-transparent panel over the whole width at the bottom of the map; the scale and the Google logo stand above it. Its turn angle follows the arrow on the map (the course while moving), not the phone. Locate zooms in to level 16.
 - 0.30.43 — On the map the main menu is a drawer: swipe up from the bottom or tap the handle; it closes after 5 seconds, on a tap outside, a swipe down or Back. Other pages keep the menu in sight. The battery of the Flic button is shown only while the button is connected.
 - 0.30.44 — The labels of the distance ring move below the position while the direction label is near the top, so that they do not overlap.
+- 0.30.45 — New points take the icon and colour of their type ("By type"); stopping a trip on the map asks first; the track chip shows the time; Pause is offered only while recording; readable dates in Point details; Map workspace is replaced by Weather & forecast in Map tools.
+- 0.30.46 — "+" on the map opens large buttons: Waypoint, Catch, Camp and Danger save at the live position with one tap, with Undo. Danger is a danger marker that warns on the next approach. Other places and types are one button further.
+- 0.30.47 — The layers button on the map switches between Normal and Satellite. A new button between it and search opens one sheet with everything else: tiles that show or hide layers, the compass and the distance ring at once, and the tools below. Trip details is in Trip & recording; importing and managing GPX routes is one entry.
+- 0.30.48 — The button of that sheet is a gear.
+- 0.30.49 — The catch heatmap is removed. The layers, the compass and the distance ring are check boxes again, in Layer options, the first entry under the gear; that window holds nothing else. Past trips always shows the latest 12, depth shading is fixed at 60%.
+- 0.30.50 — The straight-line distance from the boat stands under every saved point and danger on the map (to the edge of a danger zone), and in a large lime label at the destination of the guidance, with the same number as the panel. Clusters have none, and without a usable GPS position the distances are hidden. Layer options turns them off (Distance to points). The names of points are larger and stand above the point instead of beside it.
 
 Earlier candidate **0.29.2 / versionCode 47**. Personal danger zones can be drawn with one finger. The app alerts within 100 m of the nearest boundary. See the [Android 0.29.2 notes](README.md#android-0292-versioncode-47) for drawing and alert behavior. The Wind layer now stays visible on short or zoomed displays (compact panel, then a one-line row), no longer requires Android's validated-network flag and shows the failure reason. APK file `artifacts/Fiskentra-0.29.2-wind-fix-debug.apk`.
 

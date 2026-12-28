@@ -44,7 +44,7 @@ final class MarineTileLayers implements AutoCloseable {
         this.map = map;
         changed = onStatusChanged;
         depthOverlay = map.addTileOverlay(new TileOverlayOptions().tileProvider(depth)
-                .zIndex(-2).transparency(.45f).fadeIn(false).visible(false));
+                .zIndex(-2).transparency(.4f).fadeIn(false).visible(false));
         seamarkOverlay = map.addTileOverlay(new TileOverlayOptions().tileProvider(seamarks)
                 .zIndex(-.5f).fadeIn(false).visible(false));
     }
@@ -61,11 +61,6 @@ final class MarineTileLayers implements AutoCloseable {
             if (marksChanged && marks) seamarkOverlay.clearTileCache();
         }
         notifyChanged();
-    }
-
-    /** Opacity affects depth shading; chart symbols stay legible at full opacity. */
-    void setOpacity(float opacity) {
-        if (!closed && depthOverlay != null) depthOverlay.setTransparency(1 - Math.max(0, Math.min(1, opacity)));
     }
 
     /** Ignore camera-idle callbacks that keep the same source-tile coverage and zoom level. */

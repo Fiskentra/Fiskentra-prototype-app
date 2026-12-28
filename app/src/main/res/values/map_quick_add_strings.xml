@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="map_quick_title">Save where you are</string>
+    <string name="map_quick_here">One tap saves the point</string>
+    <string name="map_quick_here_accuracy">One tap saves the point · GPS ±%1$s</string>
+    <string name="map_quick_waiting">Waiting for GPS</string>
+    <string name="map_quick_save">Save %1$s here</string>
+    <string name="map_quick_danger">Danger</string>
+    <string name="map_quick_other">Other place or type</string>
+    <string name="map_quick_saved">%1$s saved</string>
+    <string name="map_quick_danger_saved">Danger saved · warns within %1$d m</string>
+    <string name="map_quick_undo">Undo</string>
+</resources>

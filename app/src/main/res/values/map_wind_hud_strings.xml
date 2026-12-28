@@ -39,19 +39,8 @@
     <string name="menu_show">Show the menu</string>
     <string name="menu_hide">Hide the menu</string>
     <string name="map_scale">Map scale: one section is %1$s</string>
-    <string name="map_tools">Map tools</string>
-    <string name="map_done">Done</string>
     <string name="map_depth_attribution">EMODnet Bathymetry</string>
     <string name="map_sea_marks_attribution">© OpenSeaMap · © OpenStreetMap</string>
-    <string name="map_additional_layers_off">Additional layers are off. Enable them in Map layers.</string>
     <string name="map_ui_default_appearance">Use this appearance for new points of this type (including Flic)</string>
-    <string name="map_ui_catch_species">Catch species: %1$s</string>
-    <string name="map_ui_all_species">All species</string>
-    <string name="map_ui_past_trips">Choose past trips · %1$s</string>
-    <string name="map_ui_all_recent">All recent</string>
-    <string name="map_ui_none">None</string>
-    <plurals name="map_ui_selected_trips"><item quantity="one">%1$d selected</item><item quantity="other">%1$d selected</item></plurals>
-    <string name="map_ui_point_filters">Catch date &amp; point filters</string>
-    <string name="map_ui_opacity">%1$s · %2$d%%</string>
     <string name="map_ui_point_without_location">%1$s · %2$s</string>
 </resources>
