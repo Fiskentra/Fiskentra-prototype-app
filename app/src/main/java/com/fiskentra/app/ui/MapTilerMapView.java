@@ -798,7 +798,7 @@ public final class MapTilerMapView extends FrameLayout {
         private final Path accuracyPath=new Path();
         private final Path coveragePath=new Path();
         private final PositionCompass positionCompass=new PositionCompass(getResources().getDisplayMetrics().density);
-        private final DashPathEffect guidanceDash=new DashPathEffect(new float[]{dp(7),dp(6)},0);
+        private final DashPathEffect guidanceDash=new DashPathEffect(new float[]{dp(11),dp(7)},0);
         private final SavedPoint[] emphasizedPoints=new SavedPoint[3];
         private final Hit[] emphasizedHits=new Hit[3];
         private LatLng[] accuracyVertices;
@@ -857,7 +857,7 @@ public final class MapTilerMapView extends FrameLayout {
             labelText.setTextSize(dp(17));float half=labelText.measureText(label)/2f+dp(10),top=at.y+dp(33),bottom=top+dp(28);
             labelText.setStyle(Paint.Style.FILL);labelText.setColor(Palette.PANEL);
             canvas.drawRoundRect(at.x-half-dp(2),top-dp(2),at.x+half+dp(2),bottom+dp(2),dp(16),dp(16),labelText);
-            labelText.setColor(Palette.ACCENT);canvas.drawRoundRect(at.x-half,top,at.x+half,bottom,dp(14),dp(14),labelText);
+            labelText.setColor(Palette.DESTINATION_DISTANCE);canvas.drawRoundRect(at.x-half,top,at.x+half,bottom,dp(14),dp(14),labelText);
             labelText.setColor(Palette.PANEL);canvas.drawText(label,at.x,(top+bottom-labelText.ascent()-labelText.descent())/2f,labelText);
         }
         private boolean distancesAccurate;
@@ -868,18 +868,18 @@ public final class MapTilerMapView extends FrameLayout {
             PointF at=project(point.latitude,point.longitude);String name=showLabels?point.title:"";
             if(!name.isEmpty()){
                 if(name.length()>26)name=name.substring(0,25)+"\u2026";
-                labelText.setTextSize(dp(16));outlined(canvas,name,at.x,at.y-dp(radius+7));
+                labelText.setTextSize(dp(16));outlined(canvas,name,at.x,at.y-dp(radius+7),Color.WHITE);
             }
             if(measured)distanceUnder(canvas,at,radius,metersTo(point));
         }
         private void distanceUnder(Canvas canvas,PointF at,float radius,double meters){
             labelText.setTextSize(dp(14));
-            outlined(canvas,com.fiskentra.app.model.BoatArrivalPolicy.pointLabel(meters,distancesImperial,distancesAccurate),at.x,at.y+dp(radius+16));
+            outlined(canvas,com.fiskentra.app.model.BoatArrivalPolicy.pointLabel(meters,distancesImperial,distancesAccurate),at.x,at.y+dp(radius+16),Palette.DISTANCE);
         }
-        private void outlined(Canvas canvas,String label,float x,float y){
+        private void outlined(Canvas canvas,String label,float x,float y,int color){
             labelText.setStyle(Paint.Style.STROKE);labelText.setStrokeJoin(Paint.Join.ROUND);labelText.setStrokeWidth(dp(3));labelText.setColor(Palette.PANEL);
             canvas.drawText(label,x,y,labelText);
-            labelText.setStyle(Paint.Style.FILL);labelText.setColor(Color.WHITE);canvas.drawText(label,x,y,labelText);
+            labelText.setStyle(Paint.Style.FILL);labelText.setColor(color);canvas.drawText(label,x,y,labelText);
         }
         private final Paint labelText=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
         private double accuracyLat=Double.NaN,accuracyLon=Double.NaN,accuracyMeters=Double.NaN;
@@ -921,7 +921,7 @@ public final class MapTilerMapView extends FrameLayout {
             }
             if (destination != null) {
                 PointF target = project(destination.latitude, destination.longitude);
-                paint.setColor(Palette.ACCENT); paint.setStrokeWidth(dp(3));
+                paint.setColor(Palette.ACCENT); paint.setStrokeWidth(dp(5.5f));
                 if (location != null && positionLive && directGuidance
                         && LocationQualityPolicy.guidance(location.getElapsedRealtimeNanos(), android.os.SystemClock.elapsedRealtimeNanos(),
                         location.hasAccuracy() ? location.getAccuracy() : Double.NaN)) {
@@ -929,7 +929,7 @@ public final class MapTilerMapView extends FrameLayout {
                     paint.setPathEffect(guidanceDash);
                     canvas.drawLine(start.x, start.y, target.x, target.y, paint); paint.setPathEffect(null);
                 }
-                paint.setColor(Palette.DESTINATION); paint.setStyle(Paint.Style.STROKE); canvas.drawCircle(target.x, target.y, dp(28), paint); paint.setStyle(Paint.Style.FILL);
+                paint.setColor(Palette.DESTINATION); paint.setStrokeWidth(dp(3)); paint.setStyle(Paint.Style.STROKE); canvas.drawCircle(target.x, target.y, dp(28), paint); paint.setStyle(Paint.Style.FILL);
             }
             for(int i=0;i<emphasizedPoints.length;i++){SavedPoint p=emphasizedPoints[i];if(p!=null&&p.hasLocation()){
                 PointF origin=project(p.latitude,p.longitude);float radius=dp(Math.max(13,p.size*.72f));

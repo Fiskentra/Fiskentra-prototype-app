@@ -8,6 +8,8 @@ public final class Palette {
     public static final int ACCENT = 0xffc6f135, ON_ACCENT = 0xff141a05;
     /** The point the guidance leads to and its circle; the line to it is ACCENT. */
     public static final int DESTINATION = 0xffff3ea5;
+    /** Distances on the map: under the points, and the fill of the label at the destination. */
+    public static final int DISTANCE = 0xffff9f1c, DESTINATION_DISTANCE = 0xff2fd35b;
     /** Fill of a selected item that keeps its light text; give it an ACCENT border. */
     public static final int SELECTED = 0xff2c3812;
     public static final int RIPPLE = 0x44c6f135;
