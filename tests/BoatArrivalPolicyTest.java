@@ -46,6 +46,13 @@ public final class BoatArrivalPolicyTest {
         label(2414.016, true, "\u22481.5 mi", "Farther imperial display uses tenths");
         label(Double.NaN, false, "Distance unavailable", "NaN display unavailable");
         label(-1, false, "Distance unavailable", "Negative display unavailable");
+        for (double meters : new double[]{0, 4, 123, 349, 994, 995, 1510, 25000}) for (boolean imperial : new boolean[]{false, true}) {
+            check(BoatArrivalPolicy.distanceLabel(meters, imperial).equals("\u2248" + BoatArrivalPolicy.shortDistance(meters, imperial)),
+                    "Point label and guidance show the same number: " + meters);
+        }
+        check(BoatArrivalPolicy.shortDistance(349, false).equals("350 m"), "Point label in metres");
+        check(BoatArrivalPolicy.shortDistance(1420, false).equals("1.4 km"), "Point label in kilometres");
+        check(BoatArrivalPolicy.shortDistance(Double.NaN, false).isEmpty(), "No label without a distance");
         System.out.println("PASS: " + checks + " boat arrival checks");
     }
 }

@@ -27,16 +27,21 @@ public final class BoatArrivalPolicy {
 
     /** Guidance is approximate: tens of metres, fifty feet, or tenths of a larger unit. */
     public static String distanceLabel(double meters, boolean imperial) {
-        if (!validDistance(meters)) return "Distance unavailable";
+        return validDistance(meters) ? "\u2248" + shortDistance(meters, imperial) : "Distance unavailable";
+    }
+
+    /** The same rounding for the labels on the map, without the sign; empty when there is no distance. */
+    public static String shortDistance(double meters, boolean imperial) {
+        if (!validDistance(meters)) return "";
         if (imperial) {
             double feet = meters / 0.3048;
             double roundedFeet = Math.max(50, Math.round(feet / 50) * 50.0);
-            if (roundedFeet >= 5280) return String.format(Locale.getDefault(), "\u2248%.1f mi", meters / 1609.344);
-            return "\u2248" + Math.round(roundedFeet) + " ft";
+            if (roundedFeet >= 5280) return String.format(Locale.getDefault(), "%.1f mi", meters / 1609.344);
+            return Math.round(roundedFeet) + " ft";
         }
         double roundedMeters = Math.max(10, Math.round(meters / 10) * 10.0);
-        if (roundedMeters >= 1000) return String.format(Locale.getDefault(), "\u2248%.1f km", meters / 1000);
-        return "\u2248" + Math.round(roundedMeters) + " m";
+        if (roundedMeters >= 1000) return String.format(Locale.getDefault(), "%.1f km", meters / 1000);
+        return Math.round(roundedMeters) + " m";
     }
 
     private static boolean validDistance(double meters) { return Double.isFinite(meters) && meters >= 0; }

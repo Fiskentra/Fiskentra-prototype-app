@@ -161,7 +161,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         }
         map = new MapTilerMapView(activity, baseStyle, null);
         stage.addView(map, new FrameLayout.LayoutParams(-1, -1));
-        map.setDirectGuidance(true);map.setRangeRing(prefs.getBoolean("range_ring",false),imperial);
+        map.setDirectGuidance(true);map.setRangeRing(prefs.getBoolean("range_ring",false),imperial);map.setPointDistances(prefs.getBoolean("point_distances",true),imperial);
         hazardDialogs = new MapHazardDialogs(activity, map, actions::hazardsChanged);
 
         searchBar=row();searchBar.setMinimumHeight(dp(52));searchBar.setPadding(dp(14),dp(2),dp(14),dp(2));
@@ -368,7 +368,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     }
     public void update(Location current, String signalText) {
         if(disposed)return;lastPosition=current;
-        imperial=new UserPreferences(activity).usesImperialUnits();map.setRangeRing(prefs.getBoolean("range_ring",false),imperial);
+        imperial=new UserPreferences(activity).usesImperialUnits();map.setRangeRing(prefs.getBoolean("range_ring",false),imperial);map.setPointDistances(prefs.getBoolean("point_distances",true),imperial);
         lastSignals = signalText;
         location = FiskentraLocationManager.isFresh(current) ? current : null;
         updateGps(current);bindQuickAdd();
@@ -813,10 +813,10 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private void layerOptions(){
         if(disposed)return;if(layerOptionsDialog!=null)layerOptionsDialog.dismiss();
         int count=layers.length;
-        String[] names=Arrays.copyOf(LAYER_NAMES,count+2);names[count]="Compass";names[count+1]="Distance ring";
-        boolean[] shown=Arrays.copyOf(layers,count+2);shown[count]=prefs.getBoolean("position_compass",true);shown[count+1]=prefs.getBoolean("range_ring",false);
+        String[] names=Arrays.copyOf(LAYER_NAMES,count+3);names[count]="Compass";names[count+1]="Distance ring";names[count+2]="Distance to points";
+        boolean[] shown=Arrays.copyOf(layers,count+3);shown[count]=prefs.getBoolean("position_compass",true);shown[count+1]=prefs.getBoolean("range_ring",false);shown[count+2]=prefs.getBoolean("point_distances",true);
         layerOptionsDialog=new AlertDialog.Builder(activity).setTitle("Layer options").setMultiChoiceItems(names,shown,(d,index,on)->{
-            if(index<count)setLayer(index,on);else if(index==count)setCompass(on);else setRangeRing(on);
+            if(index<count)setLayer(index,on);else if(index==count)setCompass(on);else if(index==count+1)setRangeRing(on);else setPointDistances(on);
         }).setPositiveButton("Done",null).show();
     }
     /** One tap must not end a recording on the water. */
@@ -1061,6 +1061,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         showOverlay("TRIP",card);
     }
     private void setCompass(boolean on){prefs.edit().putBoolean("position_compass",on).apply();map.setPositionCompass(on);}
+    private void setPointDistances(boolean on){prefs.edit().putBoolean("point_distances",on).apply();map.setPointDistances(on,imperial);}
     /** Scale ring around the live position; its distance follows the zoom. */
     private void setRangeRing(boolean on){
         prefs.edit().putBoolean("range_ring",on).apply();map.setRangeRing(on,imperial);

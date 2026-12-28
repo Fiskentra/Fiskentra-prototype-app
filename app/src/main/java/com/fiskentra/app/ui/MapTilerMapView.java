@@ -122,7 +122,7 @@ public final class MapTilerMapView extends FrameLayout {
     private double followZoom=Double.NaN;
     private boolean navigating;
     private boolean positionLive=true;
-    public void setPositionLive(boolean value){positionLive=value;}
+    public void setPositionLive(boolean value){if(positionLive==value)return;positionLive=value;if(overlay!=null)overlay.invalidate();}
     private double[] coverage;
     private boolean coverageReady;
     private boolean started, resumed, destroyed, positioned, follow, tapToPlace;
@@ -304,7 +304,7 @@ public final class MapTilerMapView extends FrameLayout {
     public void setHazards(List<MapHazard> value) {
         if (destroyed) return;
         hazards = new ArrayList<>(value);
-        renderHazards();
+        renderHazards();overlay.invalidate();
     }
     private void renderHazards() {
         if (map == null) return;
@@ -421,6 +421,9 @@ public final class MapTilerMapView extends FrameLayout {
         for(List<double[]> segment:importedSegments){List<LatLng> part=new java.util.ArrayList<>();for(double[] p:segment)part.add(new LatLng(p[0],p[1]));if(part.size()<2)continue;
             importedLines.add(map.addPolyline(new com.google.android.gms.maps.model.PolylineOptions().addAll(part).color(0xffffa630).width(dp(3)).pattern(dash).geodesic(true).zIndex(0.5f)));}
     }
+    private boolean pointDistancesOn,distancesImperial;
+    /** Straight-line distance from the boat under every single point and at the destination. */
+    public void setPointDistances(boolean on,boolean imperial){pointDistancesOn=on;distancesImperial=imperial;overlay.invalidate();}
     public void setBacktrack(List<double[]> line){geometryGeneration++;backtrack=line==null?Collections.emptyList():line;renderData();overlay.invalidate();}
     public void setBacktrackRoute(BacktrackRoute route) {
         if (destroyed) return; long request = ++geometryGeneration;
@@ -467,7 +470,7 @@ public final class MapTilerMapView extends FrameLayout {
         selectionGeneration++;pendingSelectedId=Long.MIN_VALUE;selected=null;focusedId=-1;overlay.prepareMarkers();renderData();overlay.invalidate();
         if(map!=null&&selectionCamera!=null){selectionRestore=selectionCamera;selectionRestoreMode=selectionMode;selectionCamera=null;map.stopAnimation();queueSelectionCamera();}
     }
-    private void renderData(){if(!destroyed&&renderer!=null){renderer.visibility(showPoints,showTrack,showLabels);renderer.data(points,track,selected,backtrack);refreshFishingLayers();}}
+    private void renderData(){if(!destroyed&&renderer!=null){renderer.visibility(showPoints,showTrack);renderer.data(points,track,selected,backtrack);refreshFishingLayers();}}
     public void setFishingLayers(boolean wind,boolean depths,boolean seamarks,boolean history,
             List<FishingDay> trips,boolean imperial){
         if(destroyed)return;
@@ -828,6 +831,53 @@ public final class MapTilerMapView extends FrameLayout {
             ringPaint.setStyle(Paint.Style.STROKE);ringPaint.setStrokeWidth(dp(1.5f));ringPaint.setColor(Palette.ACCENT);canvas.drawRoundRect(x-w,y-dp(12),x+w,y+dp(12),dp(12),dp(12),ringPaint);
             canvas.drawText(label,x,y+dp(4.5f),ringText);
         }
+        /** Names stand above the points, distances below them. */
+        private void drawPointLabels(Canvas canvas){
+            // The same rule for a usable position and the same rounding as the guidance panel, so the numbers agree.
+            boolean measured=pointDistancesOn&&location!=null&&positionLive&&LocationQualityPolicy.guidance(location.getElapsedRealtimeNanos(),
+                    android.os.SystemClock.elapsedRealtimeNanos(),location.hasAccuracy()?location.getAccuracy():Double.NaN);
+            labelText.setTextAlign(Paint.Align.CENTER);labelText.setFakeBoldText(true);
+            if(measured)for(MapHazard hazard:hazards){
+                // As in the warning: to the edge of a zone; inside it there is nothing to measure.
+                double meters=hazard.distanceMeters(location.getLatitude(),location.getLongitude());
+                if(meters>0||!hazard.isZone())distanceUnder(canvas,project(hazard.latitude,hazard.longitude),16,meters);
+            }
+            if(renderer!=null)renderer.eachSinglePoint(point->{
+                if(destination==null||destination.id!=point.id)pointLabels(canvas,point,GoogleMapFeatureRenderer.pointRadius(point),measured);});
+            if(selected!=null&&selected.hasLocation()&&(destination==null||destination.id!=selected.id))
+                pointLabels(canvas,selected,Math.max(13,selected.size*.72f)+3,measured);
+            if(destination==null||!destination.hasLocation())return;
+            pointLabels(canvas,destination,28,false);
+            if(!measured)return;
+            String label=com.fiskentra.app.model.BoatArrivalPolicy.shortDistance(metersTo(destination),distancesImperial);
+            PointF at=project(destination.latitude,destination.longitude);
+            labelText.setTextSize(dp(17));float half=labelText.measureText(label)/2f+dp(10),top=at.y+dp(33),bottom=top+dp(28);
+            labelText.setStyle(Paint.Style.FILL);labelText.setColor(Palette.PANEL);
+            canvas.drawRoundRect(at.x-half-dp(2),top-dp(2),at.x+half+dp(2),bottom+dp(2),dp(16),dp(16),labelText);
+            labelText.setColor(Palette.ACCENT);canvas.drawRoundRect(at.x-half,top,at.x+half,bottom,dp(14),dp(14),labelText);
+            labelText.setColor(Palette.PANEL);canvas.drawText(label,at.x,(top+bottom-labelText.ascent()-labelText.descent())/2f,labelText);
+        }
+        private double metersTo(SavedPoint point){
+            return com.fiskentra.app.model.FieldNavigation.distance(location.getLatitude(),location.getLongitude(),point.latitude,point.longitude);
+        }
+        private void pointLabels(Canvas canvas,SavedPoint point,float radius,boolean measured){
+            PointF at=project(point.latitude,point.longitude);String name=showLabels?point.title:"";
+            if(!name.isEmpty()){
+                if(name.length()>26)name=name.substring(0,25)+"\u2026";
+                labelText.setTextSize(dp(16));outlined(canvas,name,at.x,at.y-dp(radius+7));
+            }
+            if(measured)distanceUnder(canvas,at,radius,metersTo(point));
+        }
+        private void distanceUnder(Canvas canvas,PointF at,float radius,double meters){
+            labelText.setTextSize(dp(14));
+            outlined(canvas,com.fiskentra.app.model.BoatArrivalPolicy.shortDistance(meters,distancesImperial),at.x,at.y+dp(radius+16));
+        }
+        private void outlined(Canvas canvas,String label,float x,float y){
+            labelText.setStyle(Paint.Style.STROKE);labelText.setStrokeJoin(Paint.Join.ROUND);labelText.setStrokeWidth(dp(3));labelText.setColor(Palette.PANEL);
+            canvas.drawText(label,x,y,labelText);
+            labelText.setStyle(Paint.Style.FILL);labelText.setColor(Color.WHITE);canvas.drawText(label,x,y,labelText);
+        }
+        private final Paint labelText=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
         private double accuracyLat=Double.NaN,accuracyLon=Double.NaN,accuracyMeters=Double.NaN;
         MarkerOverlay(Context context) {
             super(context); setWillNotDraw(false); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -883,6 +933,7 @@ public final class MapTilerMapView extends FrameLayout {
                 if(emphasizedHits[i]!=null)emphasizedHits[i].screen.set(origin);paint.setColor(Palette.ACCENT);canvas.drawCircle(origin.x,origin.y,radius+dp(3),paint);paint.setColor(fill);canvas.drawCircle(origin.x,origin.y,radius,paint);
                 Bitmap glyph=preparedMarkers.get(p.id);if(glyph!=null&&!glyph.isRecycled()){float half=dp(12)*p.size/18f;markerBounds.set(origin.x-half,origin.y-half,origin.x+half,origin.y+half);paint.setFilterBitmap(true);canvas.drawBitmap(glyph,null,markerBounds,paint);}
             }}
+            drawPointLabels(canvas);
             if(!backtrack.isEmpty()){double[] start=backtrack.get(backtrack.size()-1);if(start.length>=2&&Double.isFinite(start[0])){PointF p=project(start[0],start[1]);paint.setColor(Palette.PANEL);canvas.drawRoundRect(p.x-dp(28),p.y-dp(27),p.x+dp(28),p.y-dp(4),dp(5),dp(5),paint);paint.setColor(Palette.ACCENT);paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(dp(13));canvas.drawText(getContext().getString(com.fiskentra.app.R.string.map_track_start),p.x,p.y-dp(11),paint);}}
             if (location != null) {
                 PointF current = project(location.getLatitude(), location.getLongitude());
