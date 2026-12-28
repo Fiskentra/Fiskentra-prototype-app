@@ -41,8 +41,8 @@ android {
         applicationId = "com.fiskentra.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 95
-        versionName = "0.30.50"
+        versionCode = 96
+        versionName = "0.30.51"
         buildConfigField("String", "ROUTING_URL", buildConfigString(localProperties.getProperty("ROUTING_URL", "https://valhalla1.openstreetmap.de/route")))
 
         buildConfigField("String", "SUPABASE_URL", buildConfigString(supabaseUrl))
