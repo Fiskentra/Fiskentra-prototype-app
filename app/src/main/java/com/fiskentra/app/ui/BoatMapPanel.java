@@ -108,7 +108,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private final Button primary, secondary;
     private final FrameLayout windHud;
     private final OutlinedIcon bluetoothIcon;
-    private final OutlinedIcon searchButton, layersButton;
+    private final OutlinedIcon searchButton, menuButton, mapTypeButton;
     private FlicConnectionPolicy.State flicState=FlicConnectionPolicy.State.DISCONNECTED;
     private final BatteryIcon batteryIcon;
     private final MapMarkerImages previewImages;
@@ -132,6 +132,9 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private static final int RIGHT_CLEARANCE_DP = 124, STATUS_TOP_DP = 2;
     private static final String[] LAYER_KEYS={"points","track","labels","layer_wind","layer_depths","layer_seamarks","layer_heatmap","layer_history"};
     private static final String[] LAYER_NAMES={"Saved points","Trip track","Point labels","Wind","Depth contours","Sea marks","Catch heatmap","Past trips"};
+    private static final String[] LAYER_LABELS={"Points","Track","Labels","Wind","Depth","Sea marks","Heatmap","Past trips"};
+    private static final int[] LAYER_ICONS={R.drawable.ic_map_pin,R.drawable.ic_route,R.drawable.ic_eye,R.drawable.ic_wind,R.drawable.ic_waves,R.drawable.ic_navigation,R.drawable.ic_fish,R.drawable.ic_clock};
+    private Toast mapTypeToast;
     private float depthOpacity,heatOpacity;
     private String heatSpecies;
     private Set<String> historyIds;
@@ -181,12 +184,14 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         searchInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(200)});
         searchBar.addView(searchInput,new LayoutParams(0,-2,1));
         FrameLayout.LayoutParams searchLp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);searchLp.setMargins(dp(14),dp(12),dp(14),0);stage.addView(searchBar,searchLp);
-        // At rest the map keeps two buttons; the text field opens with the search.
+        // At rest the map keeps three buttons; the text field opens with the search.
         searchBar.setVisibility(GONE);
         searchButton=OutlinedIcon.button(activity,R.drawable.ic_search,"Search places",this::search);searchButton.setColor(ACCENT);
-        FrameLayout.LayoutParams searchButtonLp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.END);searchButtonLp.setMargins(0,dp(12),dp(70),0);stage.addView(searchButton,searchButtonLp);
-        layersButton=OutlinedIcon.button(activity,R.drawable.ic_layers,"Map layers and tools",()->{closeOverlay();layers();});
-        FrameLayout.LayoutParams layersLp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.END);layersLp.setMargins(0,dp(12),dp(14),0);stage.addView(layersButton,layersLp);
+        FrameLayout.LayoutParams searchButtonLp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.END);searchButtonLp.setMargins(0,dp(12),dp(126),0);stage.addView(searchButton,searchButtonLp);
+        menuButton=OutlinedIcon.button(activity,R.drawable.ic_adjustments,activity.getString(R.string.map_menu_open),this::toggleMenu);
+        FrameLayout.LayoutParams menuLp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.END);menuLp.setMargins(0,dp(12),dp(70),0);stage.addView(menuButton,menuLp);
+        mapTypeButton=OutlinedIcon.button(activity,R.drawable.ic_layers,"",this::switchMapType);describeMapType();
+        FrameLayout.LayoutParams mapTypeLp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.END);mapTypeLp.setMargins(0,dp(12),dp(14),0);stage.addView(mapTypeButton,mapTypeLp);
         searchInput.setOnFocusChangeListener((v,focused)->{if(focused&&!disposed&&!"SEARCH".equals(overlayMode))search();});
         searchInput.setOnClickListener(v->search());
 
@@ -204,7 +209,9 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         OutlinedIcon gpsIcon=new OutlinedIcon(activity,R.drawable.ic_satellite);gpsIcon.setColor(INK);
         LayoutParams gpsIconLp=new LayoutParams(dp(22),dp(22));gpsIconLp.setMargins(dp(4),0,dp(2),0);signals.addView(gpsIcon,gpsIconLp);
         gps=new OutlinedText(activity,2.5f);gps.setTextSize(11);gps.setTypeface(Typeface.DEFAULT_BOLD);gps.setSingleLine(true);gps.setEllipsize(android.text.TextUtils.TruncateAt.END);gps.setTextColor(INK);signals.addView(gps);
-        statusChip.addView(signals,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_VERTICAL|Gravity.START));information.addView(statusChip,new LayoutParams(-2,-2));
+        statusChip.addView(signals,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_VERTICAL|Gravity.START));
+        // The status shares its height with the three buttons; what follows starts below them.
+        LayoutParams statusLp=new LayoutParams(-2,-2);statusLp.setMargins(0,0,dp(56),dp(12));information.addView(statusChip,statusLp);
         mapNotice=text("Loading map.",12);mapNotice.setPadding(dp(10),dp(6),dp(10),dp(6));mapNotice.setMaxLines(2);mapNotice.setEllipsize(android.text.TextUtils.TruncateAt.END);
         mapNotice.setBackground(surface(NAVY,12,LINE));mapNotice.setOnClickListener(v->signalDetails());information.addView(mapNotice,new LayoutParams(-1,-2));
         // One-line Wind fallback for maps too short for the Wind panel on the right.
@@ -755,21 +762,26 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         String direction=!nearDestination&&Double.isFinite(facing)?" - turn "+Math.round(FieldNavigation.turn(bearing,facing))+"\u00b0":"";
         setTextIfChanged(navigation,(nearDestination?"Destination reached":BoatArrivalPolicy.distanceLabel(meters,imperial)+" to destination")+"\n"+name+direction);
     }
-    private void layers() {
-        new AlertDialog.Builder(activity).setTitle("Map layers").setMultiChoiceItems(LAYER_NAMES, layers, (d, index, checked) -> {
-            layers[index] = checked; map.setLayers(layers[0], layers[1], layers[2]);
-            prefs.edit().putBoolean(LAYER_KEYS[index],checked).apply();applyFishingLayers();
-        }).setNegativeButton("Tools",(d,w)->mapTools()).setNeutralButton("Map types", (d, w) -> baseMaps()).setPositiveButton("Done", null).show();
+    /** Normal and Satellite in turn. */
+    private void switchMapType() {
+        map.setBaseStyle(nextMapType());
+        describeMapType();
+        if (mapTypeToast != null) mapTypeToast.cancel();
+        mapTypeToast = Toast.makeText(activity, activity.getString(R.string.map_type_shown, MapTilerMapView.styleName(map.getBaseStyle())), Toast.LENGTH_SHORT);
+        mapTypeToast.show();
     }
-    private void baseMaps() {
-        String[] styles = {MapTilerMapView.STYLE_OUTDOOR, MapTilerMapView.STYLE_HYBRID};
-        String[] names = new String[styles.length];
-        for (int i = 0; i < styles.length; i++) names[i] = MapTilerMapView.styleName(styles[i]);
-        new AlertDialog.Builder(activity).setTitle("Base map")
-                .setSingleChoiceItems(names, Arrays.asList(styles).indexOf(map.getBaseStyle()), (dialog, which) -> {
-                    dialog.dismiss();
-                    map.setBaseStyle(styles[which]);
-                }).setNegativeButton(android.R.string.cancel, null).show();
+    private String nextMapType() {
+        return MapTilerMapView.STYLE_HYBRID.equals(map.getBaseStyle()) ? MapTilerMapView.STYLE_OUTDOOR : MapTilerMapView.STYLE_HYBRID;
+    }
+    private void describeMapType() {
+        mapTypeButton.setContentDescription(activity.getString(R.string.map_type_switch,
+                MapTilerMapView.styleName(map.getBaseStyle()), MapTilerMapView.styleName(nextMapType())));
+    }
+    private void setLayer(int index, boolean on) {
+        layers[index] = on;
+        map.setLayers(layers[0], layers[1], layers[2]);
+        prefs.edit().putBoolean(LAYER_KEYS[index], on).apply();
+        applyFishingLayers();
     }
     private void applyFishingLayers(){
         List<SavedPoint> catches=mapPoints;
@@ -872,6 +884,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
             choice.accept(tracks.isPaused() ? "Resume recording" : "Pause recording", () -> { tracks.setPaused(!tracks.isPaused()); update(lastPosition, lastSignals); });
             choice.accept("Stop & save trip", this::confirmStop);
         } else choice.accept("Start new trip", actions::toggleTrip);
+        choice.accept("Trip details", this::tripDetails);
         choice.accept(activity.getString(R.string.map_return), () -> startBacktrack(Long.toString(tracks.startedAt()), trackSnapshot));
         choice.accept(activity.getString(R.string.map_return_saved), this::savedBacktrack);
         choice.accept("Trip history", actions::history);
@@ -1017,7 +1030,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private void closeOverlay(){cancelHazardPlacement();removeSheet(true);map.setTapToPlace(false);updateOfflineCoverage();}
     private void showSearchField(boolean show){
         searchBar.setVisibility(show?VISIBLE:GONE);
-        searchButton.setVisibility(show?GONE:VISIBLE);layersButton.setVisibility(show?GONE:VISIBLE);
+        for(View button:new View[]{searchButton,menuButton,mapTypeButton})button.setVisibility(show?GONE:VISIBLE);
     }
     private void hideSearchKeyboard(){activity.getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(searchInput.getWindowToken(),0);}
     public boolean handleBack(){
@@ -1077,25 +1090,27 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         FrameLayout.LayoutParams params=(FrameLayout.LayoutParams)view.getLayoutParams();
         if(params.bottomMargin!=bottom){params.bottomMargin=bottom;view.setLayoutParams(params);}
     }
-    private void mapTools(){
-        MapToolsMenu menu=new MapToolsMenu(activity);
-        menu.group("Trip");
-        menu.item(R.drawable.ic_route,"Trip & recording","",this::trips);
-        menu.item(R.drawable.ic_notebook,"Trip details","",this::tripDetails);
-        menu.item(R.drawable.ic_cloud_sun,"Weather & forecast","",actions::forecast);
-        menu.group("Points");
-        menu.item(R.drawable.ic_list_check,"Point filters",filter.active()?"On":"",this::filters);
-        menu.item(R.drawable.ic_alert_triangle,activity.getString(R.string.map_hazards),"",this::showHazards);
-        menu.group("GPX routes");
-        menu.item(R.drawable.ic_download,"Import GPX","",actions::importGpx);
-        menu.item(R.drawable.ic_navigation,"Imported routes","",this::importedRoutes);
-        menu.group("Map view");
-        menu.toggle(R.drawable.ic_compass,"Compass",prefs.getBoolean("position_compass",true),this::setCompass);
-        menu.toggle(R.drawable.ic_current_location,"Distance ring",prefs.getBoolean("range_ring",false),this::setRangeRing);
-        menu.item(R.drawable.ic_layers,"Layer options & sources","",this::layerOptions);
-        menu.group("Connections");
-        menu.item(R.drawable.ic_bluetooth,"Connections & GPS","",this::signalDetails);
-        menu.show();
+    private void toggleMenu(){
+        if("MENU".equals(overlayMode))closeOverlay();else openMenu();
+    }
+    private void openMenu(){
+        MapMenuPanel menu=new MapMenuPanel(activity);
+        menu.group(activity.getString(R.string.map_menu_show));
+        for(int i=0;i<LAYER_NAMES.length;i++){int index=i;menu.tile(LAYER_ICONS[i],LAYER_LABELS[i],LAYER_NAMES[i],layers[i],on->setLayer(index,on));}
+        menu.tile(R.drawable.ic_compass,"Compass","Compass",prefs.getBoolean("position_compass",true),this::setCompass);
+        menu.tile(R.drawable.ic_current_location,"Ring","Distance ring",prefs.getBoolean("range_ring",false),this::setRangeRing);
+        menu.group(activity.getString(R.string.map_menu_tools));
+        menuItem(menu,R.drawable.ic_route,"Trip & recording","",this::trips);
+        menuItem(menu,R.drawable.ic_cloud_sun,"Weather & forecast","",actions::forecast);
+        menuItem(menu,R.drawable.ic_list_check,"Point filters",filter.active()?"On":"",this::filters);
+        menuItem(menu,R.drawable.ic_alert_triangle,activity.getString(R.string.map_hazards),"",this::showHazards);
+        menuItem(menu,R.drawable.ic_download,"GPX routes","",this::importedRoutes);
+        menuItem(menu,R.drawable.ic_layers,"Layer options & sources","",this::layerOptions);
+        menuItem(menu,R.drawable.ic_bluetooth,"Connections & GPS","",this::signalDetails);
+        showOverlay("MENU",menu);
+    }
+    private void menuItem(MapMenuPanel menu,int icon,String title,String detail,Runnable action){
+        menu.item(icon,title,detail,()->{closeOverlay();action.run();});
     }
     private void tripDetails(){
         mode=tracks.isActive()?"Track":"Trip";renderPanel();
@@ -1122,10 +1137,10 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
             List<com.fiskentra.app.data.ImportedRouteStore.Route> routes=new com.fiskentra.app.data.ImportedRouteStore(activity).all();
             ui.post(()->{
                 if(disposed)return;
-                if(routes.isEmpty()){new AlertDialog.Builder(activity).setTitle("Imported routes").setMessage("No imported routes yet. Use Import GPX to add tracks or routes from a GPX file.").setPositiveButton("Import GPX",(d,w)->actions.importGpx()).setNegativeButton("Close",null).show();return;}
+                if(routes.isEmpty()){new AlertDialog.Builder(activity).setTitle("GPX routes").setMessage("No imported routes yet. Use Import GPX to add tracks or routes from a GPX file.").setPositiveButton("Import GPX",(d,w)->actions.importGpx()).setNegativeButton("Close",null).show();return;}
                 String[] labels=new String[routes.size()];
                 for(int i=0;i<routes.size();i++){com.fiskentra.app.data.ImportedRouteStore.Route r=routes.get(i);labels[i]=r.name+" · "+r.pointCount()+" points";}
-                new AlertDialog.Builder(activity).setTitle("Imported routes").setItems(labels,(d,w)->routeMenu(routes.get(w)))
+                new AlertDialog.Builder(activity).setTitle("GPX routes").setItems(labels,(d,w)->routeMenu(routes.get(w))).setPositiveButton("Import GPX",(d,w)->actions.importGpx())
                         .setNegativeButton("Close",null).setNeutralButton("Delete all",(d,w)->new AlertDialog.Builder(activity).setTitle("Delete all imported routes?")
                                 .setMessage("The lines are removed from the map. Your GPX files and saved points stay unchanged.")
                                 .setPositiveButton("Delete",(x,y)->dataWorker.execute(()->{new com.fiskentra.app.data.ImportedRouteStore(activity).clear();ui.post(()->{if(!disposed)refreshImportedRoutes(0);});}))
