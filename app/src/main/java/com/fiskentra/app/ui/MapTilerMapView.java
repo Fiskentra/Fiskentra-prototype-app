@@ -854,10 +854,10 @@ public final class MapTilerMapView extends FrameLayout {
             if(!measured)return;
             String label=com.fiskentra.app.model.BoatArrivalPolicy.pointLabel(metersTo(destination),distancesImperial,distancesAccurate);
             PointF at=project(destination.latitude,destination.longitude);
-            labelText.setTextSize(dp(25.5f));float half=labelText.measureText(label)/2f+dp(13),top=at.y+dp(33),bottom=top+dp(38);
+            labelText.setTextSize(dp(20.4f));float half=labelText.measureText(label)/2f+dp(10.4f),top=at.y+dp(33),bottom=top+dp(30.4f);
             labelText.setStyle(Paint.Style.FILL);labelText.setColor(Palette.PANEL);
-            canvas.drawRoundRect(at.x-half-dp(2),top-dp(2),at.x+half+dp(2),bottom+dp(2),dp(21),dp(21),labelText);
-            labelText.setColor(Palette.DESTINATION_DISTANCE);canvas.drawRoundRect(at.x-half,top,at.x+half,bottom,dp(19),dp(19),labelText);
+            canvas.drawRoundRect(at.x-half-dp(2),top-dp(2),at.x+half+dp(2),bottom+dp(2),dp(17.2f),dp(17.2f),labelText);
+            labelText.setColor(Palette.DESTINATION_DISTANCE);canvas.drawRoundRect(at.x-half,top,at.x+half,bottom,dp(15.2f),dp(15.2f),labelText);
             labelText.setColor(Palette.PANEL);canvas.drawText(label,at.x,(top+bottom-labelText.ascent()-labelText.descent())/2f,labelText);
         }
         private boolean distancesAccurate;
@@ -921,7 +921,7 @@ public final class MapTilerMapView extends FrameLayout {
             }
             if (destination != null) {
                 PointF target = project(destination.latitude, destination.longitude);
-                paint.setColor(Palette.ACCENT); paint.setStrokeWidth(dp(6.05f));
+                paint.setColor(Palette.ACCENT); paint.setStrokeWidth(dp(6.65f));
                 if (location != null && positionLive && directGuidance
                         && LocationQualityPolicy.guidance(location.getElapsedRealtimeNanos(), android.os.SystemClock.elapsedRealtimeNanos(),
                         location.hasAccuracy() ? location.getAccuracy() : Double.NaN)) {

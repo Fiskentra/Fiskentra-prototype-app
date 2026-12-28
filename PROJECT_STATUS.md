@@ -1,6 +1,6 @@
 # Fiskentra Project Status
 
-The current Android version is **0.30.56 / versionCode 101**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
+The current Android version is **0.30.57 / versionCode 102**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
 
 - 0.30.1 — reworked forecast page (bite outlook, charts, more weather data).
 - 0.30.2 — journal keeps entries when one stored entry is damaged; trip days marked in the calendar.
@@ -57,6 +57,7 @@ The current Android version is **0.30.56 / versionCode 101**. Every update merge
 - 0.30.54 — The dashed line to the destination is lime again; the point and its circle stay pink.
 - 0.30.55 — The line to the destination is thicker, distances under points are orange and the distance label at the destination is green.
 - 0.30.56 — The distances on the map are 50% larger and the line to the destination is 10% thicker.
+- 0.30.57 — The line to the destination is another 10% thicker and the distance label at the destination 20% smaller.
 
 Earlier candidate **0.29.2 / versionCode 47**. Personal danger zones can be drawn with one finger. The app alerts within 100 m of the nearest boundary. See the [Android 0.29.2 notes](README.md#android-0292-versioncode-47) for drawing and alert behavior. The Wind layer now stays visible on short or zoomed displays (compact panel, then a one-line row), no longer requires Android's validated-network flag and shows the failure reason. APK file `artifacts/Fiskentra-0.29.2-wind-fix-debug.apk`.
 
