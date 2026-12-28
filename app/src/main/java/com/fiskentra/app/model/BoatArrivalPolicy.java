@@ -44,5 +44,10 @@ public final class BoatArrivalPolicy {
         return Math.round(roundedMeters) + " m";
     }
 
+    /** For the labels on the map: the sign marks a position too rough for guidance, as indoors. */
+    public static String pointLabel(double meters, boolean imperial, boolean accurate) {
+        return !validDistance(meters) ? "" : accurate ? shortDistance(meters, imperial) : distanceLabel(meters, imperial);
+    }
+
     private static boolean validDistance(double meters) { return Double.isFinite(meters) && meters >= 0; }
 }

@@ -53,6 +53,9 @@ public final class BoatArrivalPolicyTest {
         check(BoatArrivalPolicy.shortDistance(349, false).equals("350 m"), "Point label in metres");
         check(BoatArrivalPolicy.shortDistance(1420, false).equals("1.4 km"), "Point label in kilometres");
         check(BoatArrivalPolicy.shortDistance(Double.NaN, false).isEmpty(), "No label without a distance");
+        check(BoatArrivalPolicy.pointLabel(349, false, true).equals("350 m"), "Plain number with an accurate position");
+        check(BoatArrivalPolicy.pointLabel(349, false, false).equals("\u2248350 m"), "A rough position still gives a distance, marked");
+        check(BoatArrivalPolicy.pointLabel(Double.NaN, false, false).isEmpty(), "No rough label without a distance");
         System.out.println("PASS: " + checks + " boat arrival checks");
     }
 }

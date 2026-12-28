@@ -833,8 +833,9 @@ public final class MapTilerMapView extends FrameLayout {
         }
         /** Names stand above the points, distances below them. */
         private void drawPointLabels(Canvas canvas){
-            // The same rule for a usable position and the same rounding as the guidance panel, so the numbers agree.
-            boolean measured=pointDistancesOn&&location!=null&&positionLive&&LocationQualityPolicy.guidance(location.getElapsedRealtimeNanos(),
+            // Any fresh position gives a distance, with the rounding of the guidance panel; a rough one marks it as approximate.
+            boolean measured=pointDistancesOn&&positionLive&&FiskentraLocationManager.isFresh(location);
+            distancesAccurate=measured&&LocationQualityPolicy.guidance(location.getElapsedRealtimeNanos(),
                     android.os.SystemClock.elapsedRealtimeNanos(),location.hasAccuracy()?location.getAccuracy():Double.NaN);
             labelText.setTextAlign(Paint.Align.CENTER);labelText.setFakeBoldText(true);
             if(measured)for(MapHazard hazard:hazards){
@@ -846,10 +847,12 @@ public final class MapTilerMapView extends FrameLayout {
                 if(destination==null||destination.id!=point.id)pointLabels(canvas,point,GoogleMapFeatureRenderer.pointRadius(point),measured);});
             if(selected!=null&&selected.hasLocation()&&(destination==null||destination.id!=selected.id))
                 pointLabels(canvas,selected,Math.max(13,selected.size*.72f)+3,measured);
+            if(measured&&preview!=null&&preview.hasLocation())
+                distanceUnder(canvas,project(preview.latitude,preview.longitude),Math.max(13,preview.size*.72f)+3,metersTo(preview));
             if(destination==null||!destination.hasLocation())return;
             pointLabels(canvas,destination,28,false);
             if(!measured)return;
-            String label=com.fiskentra.app.model.BoatArrivalPolicy.shortDistance(metersTo(destination),distancesImperial);
+            String label=com.fiskentra.app.model.BoatArrivalPolicy.pointLabel(metersTo(destination),distancesImperial,distancesAccurate);
             PointF at=project(destination.latitude,destination.longitude);
             labelText.setTextSize(dp(17));float half=labelText.measureText(label)/2f+dp(10),top=at.y+dp(33),bottom=top+dp(28);
             labelText.setStyle(Paint.Style.FILL);labelText.setColor(Palette.PANEL);
@@ -857,6 +860,7 @@ public final class MapTilerMapView extends FrameLayout {
             labelText.setColor(Palette.ACCENT);canvas.drawRoundRect(at.x-half,top,at.x+half,bottom,dp(14),dp(14),labelText);
             labelText.setColor(Palette.PANEL);canvas.drawText(label,at.x,(top+bottom-labelText.ascent()-labelText.descent())/2f,labelText);
         }
+        private boolean distancesAccurate;
         private double metersTo(SavedPoint point){
             return com.fiskentra.app.model.FieldNavigation.distance(location.getLatitude(),location.getLongitude(),point.latitude,point.longitude);
         }
@@ -870,7 +874,7 @@ public final class MapTilerMapView extends FrameLayout {
         }
         private void distanceUnder(Canvas canvas,PointF at,float radius,double meters){
             labelText.setTextSize(dp(14));
-            outlined(canvas,com.fiskentra.app.model.BoatArrivalPolicy.shortDistance(meters,distancesImperial),at.x,at.y+dp(radius+16));
+            outlined(canvas,com.fiskentra.app.model.BoatArrivalPolicy.pointLabel(meters,distancesImperial,distancesAccurate),at.x,at.y+dp(radius+16));
         }
         private void outlined(Canvas canvas,String label,float x,float y){
             labelText.setStyle(Paint.Style.STROKE);labelText.setStrokeJoin(Paint.Join.ROUND);labelText.setStrokeWidth(dp(3));labelText.setColor(Palette.PANEL);

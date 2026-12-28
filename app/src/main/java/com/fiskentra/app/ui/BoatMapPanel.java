@@ -465,7 +465,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         return location != null && LocationQualityPolicy.guidance(location.getElapsedRealtimeNanos(),
                 android.os.SystemClock.elapsedRealtimeNanos(), location.hasAccuracy() ? location.getAccuracy() : Double.NaN);
     }
-    private String guidanceWaitMessage() { return fresh() ? "Waiting for accurate GPS" : "Waiting for fresh GPS"; }
     /** One tap on a large button saves the point here; every other way is one button further. */
     private void addMenu() {
         if (debugReadOnly()) return;
@@ -595,7 +594,10 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     }
     private void place(double lat, double lon) {
         if(debugReadOnly())return;
-        new AlertDialog.Builder(activity).setTitle(String.format(Locale.US, "%.5f, %.5f", lat, lon))
+        String title=String.format(Locale.US,"%.5f, %.5f",lat,lon);
+        if(fresh())title=activity.getString(R.string.map_straight_distance,BoatArrivalPolicy.pointLabel(
+                FieldNavigation.distance(location.getLatitude(),location.getLongitude(),lat,lon),imperial,guidanceReady()))+"\n"+title;
+        new AlertDialog.Builder(activity).setTitle(title)
                 .setItems(new String[]{"Save point…", "Navigate here", activity.getString(R.string.map_hazard_add_point),
                         activity.getString(R.string.map_hazard_add_zone)}, (d, which) -> {
                     if (which == 0) edit(null, lat, lon);
@@ -744,8 +746,13 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         map.setNavigating(destination!=null);guidance.setVisibility(destination!=null&&sheet==null?VISIBLE:GONE);
         if(destination==null){setTextIfChanged(navigation,"Choose a point on the water");return;}
         String name=destination.title.isEmpty()?"Destination":destination.title;
-        if(!ready){setTextIfChanged(navigation,guidanceWaitMessage()+"\n"+name);return;}
+        if(!fresh()){setTextIfChanged(navigation,"Waiting for fresh GPS\n"+name);return;}
         double meters=FieldNavigation.distance(location.getLatitude(),location.getLongitude(),destination.latitude,destination.longitude);
+        if(!ready){
+            // Too rough for a direction or an arrival, but still good enough to know how far it is.
+            setTextIfChanged(navigation,BoatArrivalPolicy.distanceLabel(meters,imperial)+" to destination\n"+name+" - GPS "
+                    +(location.hasAccuracy()?"\u00b1"+MapUi.distance(location.getAccuracy(),imperial):"accuracy unknown"));return;
+        }
         double bearing=(FieldNavigation.bearing(location.getLatitude(),location.getLongitude(),destination.latitude,destination.longitude)+360)%360;
         nearDestination=arrivalPolicy.update(meters,location.hasAccuracy()?location.getAccuracy():Double.NaN);
         if(nearDestination&&!arrived){toast("Destination reached");arrived=true;}
