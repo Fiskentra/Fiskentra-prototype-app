@@ -26,6 +26,15 @@ public final class SavedPointAppearanceTest {
         }
         check(SavedPoint.sizeFromPercent(25) == 18, "The usual size is 25");
         check(SavedPoint.percentFromSize(12) == 10 && SavedPoint.percentFromSize(26) == 45, "Earlier small and large sizes");
+        check(HsvColor.toColor(0, 1, 1) == 0xffff0000 && HsvColor.toColor(120, 1, 1) == 0xff00ff00
+                && HsvColor.toColor(240, 1, 1) == 0xff0000ff && HsvColor.toColor(60, 1, 1) == 0xffffff00, "Full colours of the palette");
+        check(HsvColor.toColor(77, 0, 1) == 0xffffffff && HsvColor.toColor(77, 1, 0) == 0xff000000, "White and black");
+        check(HsvColor.toColor(-120, 1, 1) == 0xff0000ff && HsvColor.toColor(480, 1, 1) == 0xff00ff00, "Hue goes round");
+        for (int r = 0; r < 256; r += 15) for (int g = 0; g < 256; g += 15) for (int b = 0; b < 256; b += 15) {
+            int color = 0xff000000 | r << 16 | g << 8 | b;
+            float[] hsv = HsvColor.fromColor(color);
+            check(HsvColor.toColor(hsv[0], hsv[1], hsv[2]) == color, "Every colour finds its place in the palette");
+        }
         System.out.println("PASS: " + count + " saved point appearance checks");
     }
 }

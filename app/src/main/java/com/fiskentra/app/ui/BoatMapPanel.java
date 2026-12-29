@@ -652,7 +652,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         Spinner icon = spinner(form, "Marker icon", symbolNames);
         Runnable[] redraw = {() -> { }};
         TextView colorLabel = new TextView(activity); colorLabel.setText(R.string.map_point_color); form.addView(colorLabel);
-        ColorSwatches color = new ColorSwatches(activity, value -> redraw[0].run()); form.addView(color, new LayoutParams(-1, -2));
+        ColorWheel color = new ColorWheel(activity, value -> redraw[0].run()); form.addView(color, new LayoutParams(-1, -2));
         TextView sizeLabel = new TextView(activity); LayoutParams sizeLp = new LayoutParams(-2, -2); sizeLp.topMargin = dp(6); sizeLp.bottomMargin = dp(4); form.addView(sizeLabel, sizeLp);
         SizeWheel size = new SizeWheel(activity, value -> redraw[0].run()); form.addView(size, new LayoutParams(-1, -2));
         ImageView preview = new ImageView(activity); preview.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
