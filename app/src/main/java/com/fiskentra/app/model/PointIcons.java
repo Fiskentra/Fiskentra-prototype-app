@@ -29,6 +29,22 @@ public final class PointIcons {
         return new ArrayList<>(ranked.subList(0, count));
     }
 
+    /** The user's own icons as stored ("pin,fish,hole"). Without a stored choice, or in places it leaves open, the icons used most. */
+    public static List<String> favorites(String stored, List<String> used, int count) {
+        List<String> icons = new ArrayList<>();
+        if (stored != null) for (String icon : stored.split(","))
+            if (icons.size() < count && !icons.contains(icon) && !fromSymbol(PREFIX + icon).isEmpty()) icons.add(icon);
+        for (String icon : frequent(used, count)) if (icons.size() < count && !icons.contains(icon)) icons.add(icon);
+        return icons;
+    }
+
+    /** Puts the icon in the place. An icon that already has a place changes places with the one it replaces. */
+    public static void place(List<String> icons, int place, String icon) {
+        int other = icons.indexOf(icon);
+        if (other >= 0) icons.set(other, icons.get(place));
+        icons.set(place, icon);
+    }
+
     /** The icon a marker shows, or "" for a character from an earlier version. */
     public static String shown(String type, String symbol) {
         return symbol == null || symbol.isEmpty() ? forType(type) : fromSymbol(symbol);

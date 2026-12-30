@@ -44,6 +44,12 @@
     <string name="map_point_type">Point type</string>
     <string name="map_point_icon">Marker icon</string>
     <string name="map_point_icon_all">All</string>
+    <string name="map_point_icons_edit">Edit</string>
+    <string name="map_point_icons_done">Done</string>
+    <string name="map_point_icons_change">Change my icons</string>
+    <string name="map_point_icons_mine">My icons</string>
+    <string name="map_point_icons_tap_mine">Tap the icon you want to change</string>
+    <string name="map_point_icons_tap_new">Now pick an icon below</string>
     <string name="map_point_color">Color</string>
     <string name="map_point_size">Size %1$d%%</string>
     <string name="map_point_color_own">Color chosen earlier</string>

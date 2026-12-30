@@ -648,7 +648,9 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         Runnable[] redraw = {() -> { }}, typeLook = {() -> { }};
         List<String> used = new ArrayList<>();
         for (SavedPoint point : points.all()) used.add(PointIcons.shown(point.type, point.symbol));
-        PointLookPicker look = new PointLookPicker(activity, existing == null ? "Waypoint" : existing.type, existing == null, used, typeChanged -> {
+        PointLookPicker look = new PointLookPicker(activity, existing == null ? "Waypoint" : existing.type, existing == null,
+                PointIcons.favorites(prefs.getString("favorite_icons", ""), used, PointLookPicker.OFFERED),
+                icons -> prefs.edit().putString("favorite_icons", String.join(",", icons)).apply(), typeChanged -> {
             if (typeChanged) typeLook[0].run();
             redraw[0].run();
         });

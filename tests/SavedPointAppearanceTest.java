@@ -39,6 +39,16 @@ public final class SavedPointAppearanceTest {
             check(!icons.contains(icon) && PointIcons.fromSymbol("icon:" + icon).equals(icon), "Icon of 0.30.65 stays on its point: " + icon);
         check(PointIcons.frequent(java.util.Collections.emptyList(), 5).equals(java.util.Arrays.asList("pin", "float", "fish", "rocks", "anchor")), "Common icons before any point is saved");
         check(PointIcons.frequent(java.util.Arrays.asList("fish", "hole", "", "hole", "", ""), 5).equals(java.util.Arrays.asList("hole", "fish", "pin", "float", "rocks")), "Most used icons first");
+        java.util.List<String> none = java.util.Collections.emptyList();
+        check(PointIcons.favorites("", none, 5).equals(PointIcons.frequent(none, 5)), "Icons used most until the user changes them");
+        check(PointIcons.favorites("hole,later,hole,fish", none, 5).equals(java.util.Arrays.asList("hole", "fish", "pin", "float", "rocks")), "Unknown and repeated favorites are filled up");
+        java.util.List<String> five = PointIcons.favorites("pin,fish,rocks,anchor,snag", none, 5);
+        PointIcons.place(five, 2, "hole");
+        check(String.join(",", five).equals("pin,fish,hole,anchor,snag"), "New icon takes the place");
+        PointIcons.place(five, 0, "snag");
+        check(String.join(",", five).equals("snag,fish,hole,anchor,pin"), "Favorites change places");
+        PointIcons.place(five, 1, "fish");
+        check(String.join(",", five).equals("snag,fish,hole,anchor,pin"), "Same icon in its own place");
         check(PointIcons.shown("Catch", "").equals("fish") && PointIcons.shown("Catch", "icon:hole").equals("hole") && PointIcons.shown("Catch", "\u2605").isEmpty(), "Icon on the marker");
         for (String symbol : new String[]{"", "\u2605", "!", "icon:later", null}) check(PointIcons.fromSymbol(symbol).isEmpty(), "No icon of ours: " + symbol);
         check(PointIcons.isIcon("icon:later") && !PointIcons.isIcon("\u2605"), "Only earlier characters are drawn as text");

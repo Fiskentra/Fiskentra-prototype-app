@@ -9,8 +9,10 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.Button;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -21,27 +23,34 @@ import com.fiskentra.app.R;
 import com.fiskentra.app.model.PointIcons;
 import com.fiskentra.app.model.PointMetadata;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
-/** The point type of a new point as a row of circles, then the marker icons used most with an arrow that opens all of them. */
+/** The point type of a new point as a row of circles, then five marker icons with an arrow that opens all of them. There the user can change the five. */
 @SuppressLint("ViewConstructor")
 final class PointLookPicker extends LinearLayout {
     interface Listener {
         void changed(boolean typeChanged);
     }
 
-    private static final int OFFERED = 5, COLUMNS = OFFERED + 1;
+    static final int OFFERED = 5;
+    private static final int COLUMNS = OFFERED + 1;
     private final Listener listener;
     private final HorizontalScrollView typeScroll;
-    private final List<String> offered;
+    private final List<String> favorites;
+    private final Consumer<List<String>> favoritesChanged;
+    /** The favorites, with the chosen icon in the last place when it is not one of them. */
+    private List<String> offered;
     private final LinearLayout typeRow, iconRow;
     private String type, symbol = "";
 
-    /** @param used the icon of every saved point */
-    PointLookPicker(Context context, String type, boolean offerType, List<String> used, Listener listener) {
+    PointLookPicker(Context context, String type, boolean offerType, List<String> favorites, Consumer<List<String>> favoritesChanged, Listener listener) {
         super(context);
         this.type = type;
-        offered = PointIcons.frequent(used, OFFERED);
+        this.favorites = favorites;
+        this.favoritesChanged = favoritesChanged;
+        offered = new ArrayList<>(favorites);
         this.listener = listener;
         setOrientation(VERTICAL);
         typeScroll = scroll(typeRow = new LinearLayout(context));
@@ -107,32 +116,123 @@ final class PointLookPicker extends LinearLayout {
         iconRow.addView(all, new LayoutParams(0, -2, 1));
     }
 
-    /** All icons under the names of their types. Only the icon is chosen here; the type of the point stays. */
-    private void openAll() {
-        LinearLayout list = new LinearLayout(getContext());
-        list.setOrientation(VERTICAL);
-        list.setPadding(dp(16), dp(4), dp(16), dp(8));
-        ScrollView scroll = new ScrollView(getContext());
-        scroll.addView(list);
-        AlertDialog dialog = new AlertDialog.Builder(getContext()).setTitle(R.string.map_point_icon).setView(scroll)
-                .setNegativeButton(R.string.map_cancel, null).create();
-        for (String group : PointMetadata.TYPES) {
-            TextView title = new TextView(getContext());
-            title.setText(typeName(group));
-            title.setPadding(dp(3), dp(8), 0, dp(4));
-            list.addView(title);
-            List<String> icons = PointIcons.icons(group);
-            for (int from = 0; from < icons.size(); from += COLUMNS) {
-                LinearLayout row = new LinearLayout(getContext());
-                for (int i = from; i < from + COLUMNS; i++) {
-                    String name = i < icons.size() ? icons.get(i) : null;
-                    row.addView(name == null ? new View(getContext()) : iconCell(name, () -> { pickIcon(name); dialog.dismiss(); }),
-                            new LayoutParams(0, name == null ? 0 : -2, 1));
+    private void openAll() { new AllIcons().open(); }
+
+    /**
+     * All icons under the names of their types. A tap chooses the icon of this point; the type of the point stays.
+     * After EDIT a tap on one of the five favorites and then on an icon below puts that icon in its place.
+     */
+    private final class AllIcons {
+        private final Context context = getContext();
+        private final TextView title = new TextView(context), edit = new TextView(context), hint = new TextView(context);
+        private final LinearLayout mine = new LinearLayout(context), mineRow = new LinearLayout(context), list = new LinearLayout(context);
+        private AlertDialog dialog;
+        private boolean editing;
+        private int place = -1;
+
+        void open() {
+            LinearLayout top = new LinearLayout(context);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            top.setPadding(dp(24), dp(10), dp(10), 0);
+            title.setText(R.string.map_point_icon);
+            title.setTextSize(20);
+            title.setTextColor(Palette.INK);
+            top.addView(title, new LayoutParams(0, -2, 1));
+            edit.setText(R.string.map_point_icons_edit);
+            edit.setGravity(Gravity.CENTER);
+            edit.setMinHeight(dp(48));
+            edit.setMinWidth(dp(64));
+            edit.setOnClickListener(v -> startEditing());
+            top.addView(edit);
+
+            mine.setOrientation(VERTICAL);
+            mine.setVisibility(GONE);
+            mine.setPadding(dp(8), dp(6), dp(8), dp(6));
+            GradientDrawable box = new GradientDrawable();
+            box.setColor(0xff2a2d24);
+            box.setCornerRadius(dp(10));
+            mine.setBackground(box);
+            mine.addView(heading(R.string.map_point_icons_mine));
+            LayoutParams rowLp = new LayoutParams(-1, -2);
+            rowLp.topMargin = dp(4);
+            mine.addView(mineRow, rowLp);
+            hint.setTextColor(Palette.ACCENT);
+            mine.addView(hint);
+
+            list.setOrientation(VERTICAL);
+            list.setPadding(dp(16), dp(4), dp(16), dp(8));
+            ScrollView scroll = new ScrollView(context);
+            scroll.addView(list);
+            LinearLayout content = new LinearLayout(context);
+            content.setOrientation(VERTICAL);
+            LayoutParams mineLp = new LayoutParams(-1, -2);
+            mineLp.setMargins(dp(12), dp(4), dp(12), dp(2));
+            content.addView(mine, mineLp);
+            content.addView(scroll, new LayoutParams(-1, 0, 1));
+            fill();
+            dialog = new AlertDialog.Builder(context).setCustomTitle(top).setView(content).setNegativeButton(R.string.map_cancel, null).create();
+            dialog.show();
+            // EDIT looks exactly like the button at the bottom.
+            Button button = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+            edit.setTextSize(TypedValue.COMPLEX_UNIT_PX, button.getTextSize());
+            edit.setTypeface(button.getTypeface());
+            edit.setLetterSpacing(button.getLetterSpacing());
+            edit.setTextColor(button.getTextColors());
+            edit.setAllCaps(true);
+        }
+
+        private void startEditing() {
+            editing = true;
+            title.setText(R.string.map_point_icons_change);
+            edit.setVisibility(INVISIBLE);
+            mine.setVisibility(VISIBLE);
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setText(R.string.map_point_icons_done);
+            fill();
+        }
+
+        private void fill() {
+            mineRow.removeAllViews();
+            for (int i = 0; i < favorites.size(); i++) {
+                int at = i;
+                View cell = cell(drawable(favorites.get(i)), PointIcons.label(favorites.get(i)), i == place);
+                cell.setOnClickListener(v -> { place = place == at ? -1 : at; fill(); });
+                mineRow.addView(cell, new LayoutParams(0, -2, 1));
+            }
+            hint.setText(place < 0 ? R.string.map_point_icons_tap_mine : R.string.map_point_icons_tap_new);
+            list.removeAllViews();
+            // Until a place is chosen the icons below wait.
+            list.setAlpha(editing && place < 0 ? .4f : 1);
+            for (String group : PointMetadata.TYPES) {
+                TextView name = new TextView(context);
+                name.setText(typeName(group));
+                name.setPadding(dp(3), dp(8), 0, dp(4));
+                list.addView(name);
+                List<String> icons = PointIcons.icons(group);
+                for (int from = 0; from < icons.size(); from += COLUMNS) {
+                    LinearLayout row = new LinearLayout(context);
+                    for (int i = from; i < from + COLUMNS; i++) {
+                        View cell = i < icons.size() ? icon(icons.get(i)) : new View(context);
+                        row.addView(cell, new LayoutParams(0, i < icons.size() ? -2 : 0, 1));
+                    }
+                    list.addView(row);
                 }
-                list.addView(row);
             }
         }
-        dialog.show();
+
+        private View icon(String name) {
+            if (!editing) return iconCell(name, () -> { pickIcon(name); dialog.dismiss(); });
+            View cell = cell(drawable(name), PointIcons.label(name), false);
+            cell.setOnClickListener(v -> {
+                if (place < 0) return;
+                PointIcons.place(favorites, place, name);
+                place = -1;
+                favoritesChanged.accept(favorites);
+                offered = new ArrayList<>(favorites);
+                refreshIcons();
+                fill();
+            });
+            return cell;
+        }
     }
 
     private void reveal(HorizontalScrollView scroll, LinearLayout row) {
