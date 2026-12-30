@@ -323,7 +323,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
             public void onCameraMove(){updateScale();}
             public void onCluster(List<SavedPoint> group){
                 String[] labels=new String[group.size()];java.text.SimpleDateFormat time=new java.text.SimpleDateFormat("dd MMM - HH:mm",Locale.getDefault());
-                for(int i=0;i<group.size();i++){SavedPoint p=group.get(i);labels[i]=(p.title.isEmpty()?p.type:p.title)+" - "+time.format(new Date(p.timestamp));}
+                for(int i=0;i<group.size();i++){SavedPoint p=group.get(i);labels[i]=p.name()+" - "+time.format(new Date(p.timestamp));}
                 new AlertDialog.Builder(activity).setTitle(group.size()+" points here").setItems(labels,(d,w)->pointMenu(group.get(w))).setNegativeButton("Close",null).show();
             }
         });
@@ -441,7 +441,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         List<SavedPoint> items = tripEvents;
         String[] labels = new String[items.size()];
         java.text.SimpleDateFormat time = new java.text.SimpleDateFormat("HH:mm", Locale.getDefault());
-        for (int i = 0; i < items.size(); i++) { SavedPoint p = items.get(i); labels[i] = time.format(new Date(p.timestamp)) + "   " + (p.title.isEmpty() ? p.type : p.title); }
+        for (int i = 0; i < items.size(); i++) { SavedPoint p = items.get(i); labels[i] = time.format(new Date(p.timestamp)) + "   " + p.name(); }
         AlertDialog.Builder dialog = new AlertDialog.Builder(activity).setTitle("Trip events · " + items.size()).setNegativeButton("Close", null);
         if (items.isEmpty()) dialog.setMessage("Points saved during this trip will appear here.");
         else dialog.setItems(labels, (d,w) -> pointMenu(items.get(w)));
@@ -704,11 +704,13 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
                     if (point == null) { toast("Point no longer exists"); return; }
                     selected = point;
                     if (defaults.isChecked()) prefs.edit().putInt(point.type + "_color", chosenColor).putInt(point.type + "_size", chosenSize).putString(point.type + "_symbol", symbol).apply();
-                    if (destination != null && destination.id == point.id) { destination=point;map.setDestination(point);prefs.edit().putString("nav_label",point.title).apply(); }
+                    if (destination != null && destination.id == point.id) { destination=point;map.setDestination(point);prefs.edit().putString("nav_label",targetName(point)).apply(); }
                     actions.saved(point);
                     update(lastPosition, lastSignals); toast("Point saved on this device");
                 }).setOnDismissListener(dialog -> { if (still != null) { still.onPause(); still.onDestroy(); } }).show();
     }
+    /** Empty for a place on the map that is not a saved point and has no name. */
+    private static String targetName(SavedPoint point) { return point.number() > 0 ? point.name() : point.title; }
     private void navigate(SavedPoint point) {
         if(point!=null&&!point.hasLocation()){actions.setLocation(point);return;}
         if(point!=null&&backtrack!=null&&backtrack.active()){
@@ -718,7 +720,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         destination = point; arrived = false;nearDestination=false;arrivalPolicy.reset();map.setDestination(point);
         SharedPreferences.Editor edit = prefs.edit().putString("route_profile","direct");
         if (point == null) edit.remove("nav_lat").remove("nav_lon").remove("nav_label").remove("nav_id");
-        else edit.putString("nav_lat", Double.toString(point.latitude)).putString("nav_lon", Double.toString(point.longitude)).putString("nav_label", point.title).putLong("nav_id",point.id);
+        else edit.putString("nav_lat", Double.toString(point.latitude)).putString("nav_lon", Double.toString(point.longitude)).putString("nav_label", targetName(point)).putLong("nav_id",point.id);
         if (point != null) { mode = "Navigation"; edit.putString("panel_mode", mode); }
         edit.apply(); actions.navigationChanged(); renderPanel(); updateNavigation();
     }
@@ -758,7 +760,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         nearDestination=false;
         map.setNavigating(destination!=null);guidance.setVisibility(destination!=null&&sheet==null?VISIBLE:GONE);
         if(destination==null){setTextIfChanged(navigation,"Choose a point on the water");return;}
-        String name=destination.title.isEmpty()?"Destination":destination.title;
+        String name=targetName(destination).isEmpty()?"Destination":targetName(destination);
         if(!fresh()){setTextIfChanged(navigation,"Waiting for fresh GPS\n"+name);return;}
         double meters=FieldNavigation.distance(location.getLatitude(),location.getLongitude(),destination.latitude,destination.longitude);
         if(!ready){
@@ -1128,7 +1130,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         LinearLayout body=MapUi.column(activity);body.addView(MapUi.text(activity,getResources().getQuantityString(R.plurals.map_visible_count,filteredPoints.size()-mapPoints.size(),mapPoints.size(),filteredPoints.size()-mapPoints.size()),18,true));
         if(filteredPoints.isEmpty())body.addView(MapUi.button(activity,R.string.map_filter_reset,()->{filter=MapFilterPolicy.all();filters();},true));
         List<SavedPoint> listing=filteredPoints;ArrayAdapter<SavedPoint> adapter=new ArrayAdapter<SavedPoint>(activity,android.R.layout.simple_list_item_1,listing){
-            @Override public View getView(int position,View convert,android.view.ViewGroup parent){TextView row=(TextView)super.getView(position,convert,parent);SavedPoint p=getItem(position);String name=p.title.isEmpty()?p.type:p.title;row.setText(p.hasLocation()?name:activity.getString(R.string.map_ui_point_without_location,name,activity.getString(R.string.map_no_location)));row.setTextColor(INK);row.setMinHeight(dp(48));return row;}
+            @Override public View getView(int position,View convert,android.view.ViewGroup parent){TextView row=(TextView)super.getView(position,convert,parent);SavedPoint p=getItem(position);String name=p.name();row.setText(p.hasLocation()?name:activity.getString(R.string.map_ui_point_without_location,name,activity.getString(R.string.map_no_location)));row.setTextColor(INK);row.setMinHeight(dp(48));return row;}
         };
         ListView list=new ListView(activity);list.setAdapter(adapter);list.setOnItemClickListener((p,v,index,id)->pointMenu(listing.get(index)));body.addView(list,new LayoutParams(-1,dp(240)));showOverlay("FILTERS",body);
     }

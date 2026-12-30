@@ -2450,7 +2450,7 @@ public final class MainActivity extends ComponentActivity implements
         if (latest == null) return;
         java.text.DateFormat time = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT);
         List<String> parts = new ArrayList<>();
-        parts.add((latest.title.isEmpty() ? latest.type : latest.title + " · " + latest.type) + "\n" + time.format(new java.util.Date(latest.timestamp)));
+        parts.add((latest.title.isEmpty() ? latest.name() : latest.title + " · " + latest.type) + "\n" + time.format(new java.util.Date(latest.timestamp)));
         String source = "gpx".equals(latest.locationSource) ? "\nFrom a GPX file"
                 : java.util.Arrays.asList("gps", "network", "fused").contains(latest.locationSource)
                 ? "\nFrom GPS · " + time.format(new java.util.Date(latest.locatedAtUtc)) : "";

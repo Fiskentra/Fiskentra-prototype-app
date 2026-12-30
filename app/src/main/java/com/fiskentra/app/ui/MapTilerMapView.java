@@ -913,7 +913,7 @@ public final class MapTilerMapView extends FrameLayout {
             return com.fiskentra.app.model.FieldNavigation.distance(location.getLatitude(),location.getLongitude(),point.latitude,point.longitude);
         }
         private void pointLabels(Canvas canvas,SavedPoint point,float radius,boolean measured){
-            PointF at=project(point.latitude,point.longitude);String name=showLabels?point.title:"";
+            PointF at=project(point.latitude,point.longitude);String name=showLabels?point.mapLabel():"";
             taken.add(new RectF(at.x-dp(radius),at.y-dp(radius),at.x+dp(radius),at.y+dp(radius)));
             if(!name.isEmpty()){
                 if(name.length()>26)name=name.substring(0,25)+"\u2026";

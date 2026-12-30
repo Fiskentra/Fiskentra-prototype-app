@@ -27,6 +27,22 @@ public final class SavedPoint {
     /** Bite outlook in the hour of a catch, or null when no forecast covered it. */
     public final BiteScores biteScores;
 
+    /** Place in the row of points without a title, given by the ledger; 0 when the point has a title or is not stored. */
+    private int number;
+
+    public int number() { return number; }
+    public SavedPoint withNumber(int value) {
+        SavedPoint point = withRevision(revision); point.number = value; return point;
+    }
+    /** The title, or what the point is with its number: "Waypoint #12". */
+    public String name() {
+        if (!title.isEmpty()) return title;
+        String kind = catchDetails != null && !catchDetails.species.isEmpty() ? catchDetails.species : type;
+        return number > 0 ? kind + " #" + number : kind;
+    }
+    /** The short name for the map, where the icon already shows the type. */
+    public String mapLabel() { return !title.isEmpty() ? title : number > 0 ? "#" + number : ""; }
+
     public SavedPoint(long id, double latitude, double longitude, long timestamp, String type, String note) {
         this(id, latitude, longitude, timestamp, type, note, null, null, "");
     }

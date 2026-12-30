@@ -73,7 +73,7 @@ final class GoogleMapFeatureRenderer implements AutoCloseable {
             signature = 31 * signature + Double.doubleToLongBits(point.longitude);
             signature = 31 * signature + appearance(point).hashCode();
             // The displayed members carry the name that is drawn, so a new name has to replace them.
-            signature = 31 * signature + point.title.hashCode();
+            signature = 31 * signature + point.mapLabel().hashCode();
         }
         if (signature != pointSignature) { pointSignature = signature; refreshCamera(); }
         long nextTrack = lineSignature(line);

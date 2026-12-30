@@ -2132,7 +2132,7 @@ public final class DesignScreens {
         return minutes + " min";
     }
     private boolean sameDay(long x,long y){return date(x,"yyyy-MM-dd").equals(date(y,"yyyy-MM-dd"));}
-    private String pointName(SavedPoint p){return p.title!=null&&!p.title.isEmpty()?p.title:p.catchDetails!=null&&!p.catchDetails.species.isEmpty()?p.catchDetails.species:p.type;}
+    private String pointName(SavedPoint p){return p.name();}
     private ImageView pointPhoto(SavedPoint p,int size) {
         ImageView photo=new ImageView(a);
         photo.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(size)));

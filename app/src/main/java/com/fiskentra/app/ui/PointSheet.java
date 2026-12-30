@@ -61,7 +61,7 @@ final class PointSheet extends LinearLayout implements MapSheet.Expandable,MapSh
     }
     @Override protected void onMeasure(int width,int height){prepareWidth(MeasureSpec.getSize(width));super.onMeasure(width,height);}
     void bind(SavedPoint p,Location fix,boolean imperial,String syncStatus){
-        title.setText(p.title.isEmpty()?p.type:p.title);info.setText(getContext().getString(R.string.ui_label_value,p.type,DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(new Date(p.timestamp))));
+        title.setText(p.name());info.setText(getContext().getString(R.string.ui_label_value,p.type,DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(new Date(p.timestamp))));
         CatchDetails c=p.catchDetails;details.setText(c==null?"":c.species);
         weight.setText(c!=null&&c.weightKg>0?String.format(Locale.getDefault(),imperial?"%.1f lb":"%.1f kg",imperial?c.weightKg*2.2046226218:c.weightKg):"");
         length.setText(c!=null&&c.lengthCm>0?String.format(Locale.getDefault(),imperial?"%.1f in":"%.0f cm",imperial?c.lengthCm/2.54:c.lengthCm):"");
