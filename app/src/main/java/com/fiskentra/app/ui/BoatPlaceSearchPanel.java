@@ -156,7 +156,7 @@ public final class BoatPlaceSearchPanel extends LinearLayout implements AutoClos
             List<SavedPoint> values = scope.isChecked() ? all : filtered;
             localWorker.execute(() -> {
                 List<SavedPoint> matches = new ArrayList<>();
-                for (SavedPoint point : values) { if(localToken!=localGeneration)return;if(LocalPointSearch.matches(query,point.title,point.type,point.note))matches.add(point); }
+                for (SavedPoint point : values) { if(localToken!=localGeneration)return;if(LocalPointSearch.matches(query,point.name(),point.type,point.note))matches.add(point); }
                 ui.post(() -> { if(closed||online||localToken!=localGeneration)return;localMatches=matches;localPage=0;renderLocal(query); });
             });
             return;
@@ -168,7 +168,7 @@ public final class BoatPlaceSearchPanel extends LinearLayout implements AutoClos
         if(localMatches.isEmpty()){results.addView(text(getContext().getString(R.string.map_search_points_empty),15));return;}
         String page=getResources().getQuantityString(R.plurals.map_search_page,localMatches.size(),first+1,end,localMatches.size());
         status.setText(getContext().getString(R.string.ui_two_lines,localSourceLabel(),page));
-        for(int i=first;i<end;i++){SavedPoint point=localMatches.get(i);String label=point.title.isEmpty()?point.type:point.title;
+        for(int i=first;i<end;i++){SavedPoint point=localMatches.get(i);String label=point.name();
             Button item=button(label+"\n"+point.type,()->{remember(query);actions.selectPoint(point);},false);item.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);results.addView(item,new LayoutParams(-1,-2));}
         if(localPage>0)results.addView(button(R.string.map_search_previous,()->{localPage--;renderLocal(query);},false),new LayoutParams(-1,-2));
         if(end<localMatches.size())results.addView(button(R.string.map_search_next,()->{localPage++;renderLocal(query);},false),new LayoutParams(-1,-2));

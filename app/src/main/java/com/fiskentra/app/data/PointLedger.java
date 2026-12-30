@@ -83,6 +83,7 @@ public final class PointLedger {
                 state = new JSONObject(stored);
                 if (state.getInt("version") != 1) throw new IOException("Unsupported local data version");
             }
+            number(state);
             rebuildSnapshot();
             rebuildOperations();
             // An interrupted request may have reached the server. Keep its original operation ID,
@@ -289,16 +290,39 @@ public final class PointLedger {
             if (!"done".equals(op.optString("status")) && !"superseded".equals(op.optString("status"))) outstanding.put(op);
         }
         next.put("operations", outstanding);
+        number(next);
         disk.write(next.toString()); // On failure neither source of truth nor visible snapshot advances.
         state = next;
         if (snapshot == null || snapshot.revision != next.getLong("revision")) rebuildSnapshot();
         rebuildOperations();
     }
+    /**
+     * Points without a title are numbered in the order they were made. A point keeps its number when others are
+     * deleted; it gives the number up when it gets a title. The next number follows the highest one in use.
+     */
+    private static void number(JSONObject value) throws Exception {
+        JSONObject rows = value.getJSONObject("points"), old = value.optJSONObject("numbers"), numbers = new JSONObject();
+        List<JSONObject> waiting = new ArrayList<>(); int last = 0;
+        java.util.Iterator<String> keys = rows.keys();
+        while (keys.hasNext()) {
+            String id = keys.next(); JSONObject row = rows.getJSONObject(id);
+            if (!row.optString("title", "").isEmpty()) continue;
+            int number = old == null ? 0 : old.optInt(id);
+            if (number > 0) { numbers.put(id, number); last = Math.max(last, number); } else waiting.add(row);
+        }
+        waiting.sort((a, b) -> { int t = Long.compare(a.optLong("time"), b.optLong("time")); return t != 0 ? t : Long.compare(a.optLong("id"), b.optLong("id")); });
+        for (JSONObject row : waiting) numbers.put(String.valueOf(row.getLong("id")), ++last);
+        value.put("numbers", numbers);
+    }
     private void rebuildSnapshot() throws Exception {
         List<SavedPoint> points = new ArrayList<>();
         JSONObject rows = state.getJSONObject("points");
         java.util.Iterator<String> keys = rows.keys();
-        while (keys.hasNext()) points.add(decode(rows.getJSONObject(keys.next())));
+        JSONObject numbers = state.getJSONObject("numbers");
+        while (keys.hasNext()) {
+            SavedPoint point = decode(rows.getJSONObject(keys.next()));
+            points.add(point.withNumber(numbers.optInt(String.valueOf(point.id))));
+        }
         points.sort((a, b) -> { int t = Long.compare(b.timestamp, a.timestamp); return t != 0 ? t : Long.compare(b.id, a.id); });
         snapshot = new Snapshot(state.getLong("revision"), points);
         pointIndex.clear(); for (SavedPoint point : points) pointIndex.put(point.id, point);

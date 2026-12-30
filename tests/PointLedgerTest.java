@@ -128,6 +128,22 @@ public final class PointLedgerTest {
             check(SyncResponsePolicy.errorCategory("HTTP 429").equals("transient"), "rate limit retries with backoff");
             check(SyncResponsePolicy.errorCategory("HTTP 503").equals("transient"), "temporary server error retries");
 
+            // Points without a title are numbered in order; the numbers do not move when others change.
+            file = root.resolve("numbers.json"); store = open(file);
+            SavedPoint first1 = store.insert(capture("n1",1000).withMetadata("","Waypoint","")), second2 = store.insert(capture("n2",2000).withMetadata("","Waypoint","")), third3 = store.insert(capture("n3",3000).withMetadata("","Waypoint",""));
+            check(first1.number()==1 && second2.number()==2 && third3.number()==3, "numbers follow the order of saving");
+            check(second2.name().equals(second2.type+" 2") && second2.mapLabel().equals("2"), "a point without a title is called by its number");
+            store.delete(first1.id);
+            check(store.find(second2.id).number()==2 && store.find(third3.id).number()==3, "deleting a point does not renumber the others");
+            SavedPoint titled = store.edit(second2.id,p -> p.withMetadata("Reef",p.type,p.note));
+            check(titled.number()==0 && titled.name().equals("Reef") && titled.mapLabel().equals("Reef"), "a title replaces the number");
+            check(store.insert(capture("n4",4000).withMetadata("","Waypoint","")).number()==4, "the next number follows the highest in use");
+            store.edit(second2.id,p -> p.withMetadata("",p.type,p.note));
+            check(store.find(second2.id).number()==5 && open(file).find(second2.id).number()==5 && open(file).find(third3.id).number()==3, "numbers survive a restart");
+            JSONObject before = new JSONObject(Files.readString(file)); before.remove("numbers"); Files.writeString(file,before.toString());
+            store = open(file);
+            check(store.find(second2.id).number()==1 && store.find(third3.id).number()==2 && store.findEvent("n4").number()==3, "points of an earlier version are numbered by time");
+
             // A later edit cannot be incorrectly marked synced by an earlier upload callback.
             store = open(root.resolve("revision.json")); road = store.insert(capture("c",3000).withLocation(1,2,3000,5,"gps"));
             first = store.claim(0); store.edit(road.id,p -> p.withFavorite(false));
