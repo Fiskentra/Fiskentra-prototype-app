@@ -61,6 +61,6 @@
         <item>Black</item>
         <item>Brown</item>
     </string-array>
-    <string name="map_ui_default_appearance">Use this appearance for new points of this type (including Flic)</string>
+    <string name="map_ui_default_appearance">Use for all new %1$s points</string>
     <string name="map_ui_point_without_location">%1$s · %2$s</string>
 </resources>

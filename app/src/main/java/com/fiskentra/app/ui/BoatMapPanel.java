@@ -666,7 +666,9 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         com.google.android.gms.maps.MapView still = map.still(!placed ? Double.NaN : existing == null ? lat : existing.latitude, !placed ? Double.NaN : existing == null ? lon : existing.longitude);
         if (still != null) { still.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS); previewBox.addView(still, new FrameLayout.LayoutParams(-1, -1)); }
         previewBox.addView(preview, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
+        CheckBox defaults = new CheckBox(activity);
         Runnable update = () -> {
+            defaults.setText(activity.getString(R.string.map_ui_default_appearance, PointLookPicker.typeName(look.type())));
             SavedPoint sample = new SavedPoint(-1, 0, 0, 0, look.type(), "", null, null, "",
                     look.symbol(), color.selected(), SavedPoint.sizeFromPercent(size.value()));
             sizeLabel.setText(activity.getString(R.string.map_point_size, size.value()));
@@ -690,7 +692,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         if (existing != null) show.accept(existing); else typeLook[0].run();
         redraw[0] = update;
         update.run();
-        CheckBox defaults = new CheckBox(activity); defaults.setText(R.string.map_ui_default_appearance); form.addView(defaults);
+        form.addView(defaults);
         ScrollView scroll = new ScrollView(activity); scroll.addView(form);
         new AlertDialog.Builder(activity).setTitle(existing == null ? "New point" : "Point appearance").setView(scroll).setNegativeButton("Cancel", null)
                 .setPositiveButton("Save", (dialog, which) -> {

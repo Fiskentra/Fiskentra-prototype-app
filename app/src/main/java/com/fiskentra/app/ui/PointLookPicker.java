@@ -203,7 +203,7 @@ final class PointLookPicker extends LinearLayout {
         return cell;
     }
 
-    private static String typeName(String type) { return "Tackle change".equals(type) ? "Tackle" : type; }
+    static String typeName(String type) { return "Tackle change".equals(type) ? "Tackle" : type; }
 
     private TextView heading(int text) {
         TextView heading = new TextView(getContext());
