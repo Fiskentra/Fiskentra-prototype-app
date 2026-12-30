@@ -1030,17 +1030,17 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         int dock=backtrack!=null&&backtrack.active()?backtrackDock.getHeight():0;
         int bottom=sheet!=null?sheet.getHeight():guidance.getVisibility()==VISIBLE?guidance.getHeight():dock;
         int gap = dp(8);
-        // The speed stands under the status icons; an open search field brings them down beside it, so it moves right.
+        // The speed stands under the status icons; an open search field brings them down to its place, so it hides.
         boolean searching = searchBar.getVisibility() == VISIBLE;
-        int side = searching ? Gravity.END : Gravity.START;
         FrameLayout.LayoutParams speedLp=(FrameLayout.LayoutParams)speed.getLayoutParams();
-        if(speedLp.topMargin!=top||speedLp.gravity!=(Gravity.TOP|side)){speedLp.topMargin=top;speedLp.gravity=Gravity.TOP|side;speed.setGravity(side);speed.setLayoutParams(speedLp);}
+        if(speedLp.topMargin!=top){speedLp.topMargin=top;speed.setLayoutParams(speedLp);}
+        speed.setVisibility(searching?INVISIBLE:VISIBLE);
         int speedBottom = top + speed.getHeight();
         // The notices under the status icons start below the speed.
         LayoutParams statusLp=(LayoutParams)statusChip.getLayoutParams();
         int statusGap=searching?dp(12):Math.max(dp(12),speedBottom+gap-dp(STATUS_TOP_DP)-statusChip.getHeight());
         if(statusLp.bottomMargin!=statusGap){statusLp.bottomMargin=statusGap;statusChip.setLayoutParams(statusLp);}
-        int windTop = searching ? speedBottom + gap : top;
+        int windTop = top;
         FrameLayout.LayoutParams windLp=(FrameLayout.LayoutParams)windHud.getLayoutParams();if(windLp.topMargin!=windTop){windLp.topMargin=windTop;windHud.setLayoutParams(windLp);}
         // The buttons stand a quarter of the map above its bottom edge, unless the wind panel needs that room.
         int highest = stage.getHeight() - windTop - Math.max(windFullHeight, windHud.getHeight()) - tools.getMeasuredHeight() - 2 * gap;
