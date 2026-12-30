@@ -19,7 +19,10 @@ import com.fiskentra.app.R;
 import com.fiskentra.app.model.PointIcons;
 import com.fiskentra.app.model.PointMetadata;
 
-/** Point type as a row of circles and the marker icon as five groups; both rows are swiped sideways. */
+import java.util.ArrayList;
+import java.util.List;
+
+/** Point type as a row of circles and the marker icons of that type under it; both rows are swiped sideways. */
 @SuppressLint("ViewConstructor")
 final class PointLookPicker extends LinearLayout {
     interface Listener {
@@ -30,9 +33,8 @@ final class PointLookPicker extends LinearLayout {
     private final Listener listener;
     private final boolean typeLocked;
     private final HorizontalScrollView typeScroll, iconScroll;
-    private final LinearLayout typeRow, tabRow, iconRow;
+    private final LinearLayout typeRow, iconRow;
     private String type, symbol = "";
-    private int group;
 
     PointLookPicker(Context context, String type, boolean typeLocked, Listener listener) {
         super(context);
@@ -43,11 +45,8 @@ final class PointLookPicker extends LinearLayout {
         addView(heading(R.string.map_point_type));
         addView(typeScroll = scroll(typeRow = new LinearLayout(context)));
         addView(heading(R.string.map_point_icon));
-        addView(scroll(tabRow = new LinearLayout(context)));
         addView(iconScroll = scroll(iconRow = new LinearLayout(context)));
         for (String name : PointMetadata.TYPES) typeRow.addView(typeCell(name));
-        String[] groups = PointIcons.groups();
-        for (int i = 0; i < groups.length; i++) tabRow.addView(tab(groups[i], i));
         show(type, "");
     }
 
@@ -59,8 +58,6 @@ final class PointLookPicker extends LinearLayout {
     void show(String type, String symbol) {
         this.type = type;
         this.symbol = symbol;
-        int shown = PointIcons.groupOf(icon());
-        group = Math.max(0, shown >= 0 ? shown : PointIcons.groupOf(PointIcons.forType(type)));
         refreshTypes();
         refreshIcons();
     }
@@ -102,33 +99,11 @@ final class PointLookPicker extends LinearLayout {
     }
 
     private void refreshIcons() {
-        for (int i = 0; i < tabRow.getChildCount(); i++) {
-            TextView tab = (TextView) tabRow.getChildAt(i);
-            boolean chosen = i == group;
-            tab.setSelected(chosen);
-            tab.setTextColor(chosen ? Color.BLACK : Palette.INK);
-            GradientDrawable pill = new GradientDrawable();
-            pill.setColor(chosen ? Palette.ACCENT : Palette.PANEL);
-            pill.setCornerRadius(dp(16));
-            tab.setBackground(new InsetDrawable(pill, 0, dp(6), 0, dp(6)));
-            tab.setPadding(dp(10), 0, dp(10), 0);
-        }
         iconRow.removeAllViews();
-        String[] names = PointIcons.icons(group);
-        for (int i = 0; i < names.length; i++) {
-            String name = names[i];
-            ImageView cell = new ImageView(getContext());
-            cell.setTag(name);
-            cell.setImageResource(drawable(name));
-            cell.setImageTintList(ColorStateList.valueOf(Palette.INK));
-            cell.setPadding(dp(10), dp(7), dp(10), dp(7));
-            cell.setContentDescription(PointIcons.label(name));
-            cell.setOnClickListener(v -> pickIcon(name));
-            markIcon(cell);
-            LayoutParams lp = new LayoutParams(dp(48), dp(44));
-            if (i > 0) lp.setMarginStart(dp(6));
-            iconRow.addView(cell, lp);
-        }
+        List<String> names = new ArrayList<>(PointIcons.icons(type));
+        // An icon chosen in an earlier version may belong to another type; it stays in sight.
+        if (!icon().isEmpty() && !names.contains(icon())) names.add(icon());
+        for (String name : names) iconRow.addView(iconCell(name));
         reveal(iconScroll, iconRow);
     }
 
@@ -139,7 +114,9 @@ final class PointLookPicker extends LinearLayout {
         box.setColor(Palette.PANEL);
         box.setCornerRadius(dp(8));
         if (chosen) box.setStroke(dp(2), Palette.ACCENT);
-        cell.setBackground(box);
+        View image = ((LinearLayout) cell).getChildAt(0);
+        image.setBackground(box);
+        ((TextView) ((LinearLayout) cell).getChildAt(1)).setTextColor(chosen ? Palette.ACCENT : Palette.INK);
     }
 
     private void reveal(HorizontalScrollView scroll, LinearLayout row) {
@@ -176,16 +153,27 @@ final class PointLookPicker extends LinearLayout {
         return cell;
     }
 
-    private View tab(String name, int index) {
-        TextView tab = new TextView(getContext());
-        tab.setText(name);
-        tab.setTextSize(13);
-        tab.setGravity(Gravity.CENTER);
-        tab.setOnClickListener(v -> { group = index; refreshIcons(); });
-        LayoutParams lp = new LayoutParams(-2, dp(40));
-        lp.setMarginEnd(dp(5));
-        tab.setLayoutParams(lp);
-        return tab;
+    private View iconCell(String name) {
+        LinearLayout cell = new LinearLayout(getContext());
+        cell.setOrientation(VERTICAL);
+        cell.setGravity(Gravity.CENTER_HORIZONTAL);
+        cell.setTag(name);
+        cell.setMinimumWidth(dp(54));
+        cell.setPadding(dp(3), 0, dp(3), dp(4));
+        ImageView image = new ImageView(getContext());
+        image.setImageResource(drawable(name));
+        image.setImageTintList(ColorStateList.valueOf(Palette.INK));
+        image.setPadding(dp(10), dp(7), dp(10), dp(7));
+        cell.addView(image, new LayoutParams(dp(48), dp(44)));
+        TextView label = new TextView(getContext());
+        label.setText(PointIcons.label(name));
+        label.setTextSize(11);
+        label.setSingleLine(true);
+        cell.addView(label, new LayoutParams(-2, -2));
+        cell.setContentDescription(PointIcons.label(name));
+        cell.setOnClickListener(v -> pickIcon(name));
+        markIcon(cell);
+        return cell;
     }
 
     private TextView heading(int text) {
@@ -240,9 +228,35 @@ final class PointLookPicker extends LinearLayout {
             case "keep_out": return R.drawable.ic_point_keep_out;
             case "flag": return R.drawable.ic_point_flag;
             case "star": return R.drawable.ic_point_star;
+            case "circle": return R.drawable.ic_point_circle;
+            case "diamond": return R.drawable.ic_point_diamond;
+            case "favorite": return R.drawable.ic_point_favorite;
+            case "school": return R.drawable.ic_point_school;
+            case "flag_buoy": return R.drawable.ic_point_flag_buoy;
+            case "dam": return R.drawable.ic_point_dam;
+            case "panfish": return R.drawable.ic_point_panfish;
+            case "pike": return R.drawable.ic_point_pike;
+            case "boat": return R.drawable.ic_point_boat;
+            case "car": return R.drawable.ic_point_car;
+            case "tools": return R.drawable.ic_point_tools;
+            case "store": return R.drawable.ic_point_store;
+            case "table": return R.drawable.ic_point_table;
+            case "house": return R.drawable.ic_point_house;
+            case "food": return R.drawable.ic_point_food;
+            case "toilet": return R.drawable.ic_point_toilet;
+            case "warning": return R.drawable.ic_point_warning;
+            case "skull": return R.drawable.ic_point_skull;
+            case "stop": return R.drawable.ic_point_stop;
+            case "divers": return R.drawable.ic_point_divers;
+            case "swimmers": return R.drawable.ic_point_swimmers;
+            case "photo": return R.drawable.ic_point_photo;
+            case "birds": return R.drawable.ic_point_birds;
+            case "tree": return R.drawable.ic_point_tree;
+            case "mountains": return R.drawable.ic_point_mountains;
+            case "tracks": return R.drawable.ic_point_tracks;
             case "cross": return R.drawable.ic_point_cross;
             case "dot": return R.drawable.ic_point_dot;
-            case PointIcons.SIGHTING: return R.drawable.ic_eye;
+            case "sighting": return R.drawable.ic_eye;
             default: return R.drawable.ic_map_pin;
         }
     }

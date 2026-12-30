@@ -2628,7 +2628,7 @@ private void testRow(LinearLayout body,int id,String title,String value,boolean 
         return image;
     }
     private int pointIcon(String type){return PointLookPicker.drawable(com.fiskentra.app.model.PointIcons.forType(type));}
-    private int pointColor(String type){if("Catch".equals(type))return LIME;if("Tackle change".equals(type))return PURPLE;if("Hazard".equals(type))return RED;if("Camp".equals(type))return SKY;if("Fishing spot".equals(type)||"Bottom".equals(type)||"Launch".equals(type))return MapTilerMapView.colorFor(type);return AMBER;}
+    private int pointColor(String type){if("Catch".equals(type))return LIME;if("Tackle change".equals(type))return PURPLE;if("Hazard".equals(type))return RED;if("Camp".equals(type))return SKY;if("Fishing spot".equals(type)||"Bottom".equals(type)||"Launch".equals(type)||"Sighting".equals(type))return MapTilerMapView.colorFor(type);return AMBER;}
     private int dp(float v){return Math.round(v*a.getResources().getDisplayMetrics().density);}
 
     private void addWindChart(LinearLayout body) {

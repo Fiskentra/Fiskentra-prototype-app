@@ -1,60 +1,57 @@
 package com.fiskentra.app.model;
 
-/** The drawn marker icons. A point stores its choice as "icon:name"; no choice means the icon of its type. */
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * The drawn marker icons. Every point type offers a row of its own and no icon is in two rows; the first one is the icon
+ * of the type. A point stores its choice as "icon:name"; no choice means the icon of its type.
+ */
 public final class PointIcons {
-    /** Sighting has an icon of its own that is not offered for other types. */
-    public static final String SIGHTING = "sighting";
     private static final String PREFIX = "icon:";
-    private static final String[] GROUPS = {"Fish", "Bottom", "Places", "Danger", "Marks"};
-    private static final String[][] ICONS = {
-            {"fish", "big_fish", "two_fish", "baitfish", "hook", "float"},
-            {"rocks", "weeds", "snag", "drop-off", "hole", "hump"},
-            {"anchor", "boat_ramp", "pier", "buoy", "bridge", "camp", "parking", "fuel"},
-            {"danger", "shallow", "wreck", "nets", "keep_out"},
-            {"pin", "flag", "star", "cross", "dot"}};
+    private static final List<String> WAYPOINT = Arrays.asList("pin", "circle", "diamond", "cross", "star", "favorite");
+    /** Offered by 0.30.64 and 0.30.65; a point saved with one of them keeps it. */
+    private static final List<String> EARLIER = Arrays.asList(
+            "flag", "dot", "big_fish", "baitfish", "parking", "buoy", "danger", "shallow", "nets", "keep_out");
 
     private PointIcons() { }
 
-    public static String[] groups() { return GROUPS.clone(); }
-
-    public static String[] icons(int group) { return ICONS[group].clone(); }
-
-    /** The group that offers the icon, or -1. */
-    public static int groupOf(String icon) {
-        for (int group = 0; group < ICONS.length; group++)
-            for (String name : ICONS[group]) if (name.equals(icon)) return group;
-        return -1;
+    /** The row of the type, its own icon first. */
+    public static List<String> icons(String type) {
+        if (type == null) return WAYPOINT;
+        switch (type) {
+            case "Fishing spot": return Arrays.asList("float", "school", "two_fish", "anchor", "flag_buoy", "bridge", "dam");
+            case "Catch": return Arrays.asList("fish", "panfish", "pike");
+            case "Bottom": return Arrays.asList("rocks", "weeds", "snag", "drop-off", "hole", "hump");
+            case "Launch": return Arrays.asList("boat_ramp", "boat", "pier", "car", "fuel");
+            case "Tackle change": return Arrays.asList("hook", "tools", "store");
+            case "Camp": return Arrays.asList("camp", "table", "house", "food", "toilet");
+            case "Hazard": return Arrays.asList("warning", "skull", "wreck", "stop", "divers", "swimmers");
+            case "Sighting": return Arrays.asList("sighting", "photo", "birds", "tree", "mountains", "tracks");
+            default: return WAYPOINT;
+        }
     }
+
+    public static String forType(String type) { return icons(type).get(0); }
 
     public static String symbol(String icon) { return PREFIX + icon; }
 
     /** The icon a stored symbol names, or "" for no choice, a character from an earlier version or an unknown name. */
     public static String fromSymbol(String symbol) {
-        if (symbol == null || !symbol.startsWith(PREFIX)) return "";
+        if (!isIcon(symbol)) return "";
         String icon = symbol.substring(PREFIX.length());
-        return groupOf(icon) >= 0 ? icon : "";
+        if (EARLIER.contains(icon)) return icon;
+        for (String type : PointMetadata.TYPES) if (icons(type).contains(icon)) return icon;
+        return "";
     }
 
     /** An icon name written by any version; it is never drawn as text. */
     public static boolean isIcon(String symbol) { return symbol != null && symbol.startsWith(PREFIX); }
 
-    public static String forType(String type) {
-        if (type == null) return "pin";
-        switch (type) {
-            case "Fishing spot": return "float";
-            case "Catch": return "fish";
-            case "Bottom": return "rocks";
-            case "Launch": return "boat_ramp";
-            case "Tackle change": return "hook";
-            case "Camp": return "camp";
-            case "Hazard": return "danger";
-            case "Sighting": return SIGHTING;
-            default: return "pin";
-        }
-    }
-
-    /** The name for a screen reader: "Boat ramp". */
+    /** The caption under the icon: "Boat ramp". */
     public static String label(String icon) {
+        if ("car".equals(icon)) return "Parking";
+        if ("skull".equals(icon)) return "High risk";
         return Character.toUpperCase(icon.charAt(0)) + icon.substring(1).replace('_', ' ');
     }
 }

@@ -27,15 +27,19 @@ public final class SavedPointAppearanceTest {
         check(SavedPoint.sizeFromPercent(25) == 18, "The usual size is 25");
         check(SavedPoint.percentFromSize(12) == 10 && SavedPoint.percentFromSize(26) == 45, "Earlier small and large sizes");
         java.util.Set<String> icons = new java.util.HashSet<>();
-        for (int group = 0; group < PointIcons.groups().length; group++) for (String icon : PointIcons.icons(group)) {
-            check(icons.add(icon) && PointIcons.groupOf(icon) == group, "Icon is offered once: " + icon);
-            check(PointIcons.fromSymbol(PointIcons.symbol(icon)).equals(icon), "Icon reads back as chosen: " + icon);
+        for (String type : PointMetadata.TYPES) {
+            check(PointIcons.forType(type).equals(PointIcons.icons(type).get(0)), "The row starts with the icon of the type: " + type);
+            for (String icon : PointIcons.icons(type)) {
+                check(icons.add(icon), "No other type offers the icon: " + icon);
+                check(PointIcons.fromSymbol(PointIcons.symbol(icon)).equals(icon), "Icon reads back as chosen: " + icon);
+            }
         }
-        check(icons.size() == 30, "Thirty icons");
-        for (String type : PointMetadata.TYPES) check(type.equals("Sighting") || icons.contains(PointIcons.forType(type)), "Icon of the type can be picked: " + type);
+        check(icons.size() == 47, "Forty-seven icons");
+        for (String icon : new String[]{"flag", "dot", "big_fish", "baitfish", "parking", "buoy", "danger", "shallow", "nets", "keep_out"})
+            check(!icons.contains(icon) && PointIcons.fromSymbol("icon:" + icon).equals(icon), "Icon of 0.30.65 stays on its point: " + icon);
         for (String symbol : new String[]{"", "\u2605", "!", "icon:later", null}) check(PointIcons.fromSymbol(symbol).isEmpty(), "No icon of ours: " + symbol);
         check(PointIcons.isIcon("icon:later") && !PointIcons.isIcon("\u2605"), "Only earlier characters are drawn as text");
-        check(PointIcons.label("boat_ramp").equals("Boat ramp") && PointIcons.label("drop-off").equals("Drop-off"), "Spoken names");
+        check(PointIcons.label("boat_ramp").equals("Boat ramp") && PointIcons.label("drop-off").equals("Drop-off") && PointIcons.label("car").equals("Parking"), "Captions");
         check(HsvColor.toColor(0, 1, 1) == 0xffff0000 && HsvColor.toColor(120, 1, 1) == 0xff00ff00
                 && HsvColor.toColor(240, 1, 1) == 0xff0000ff && HsvColor.toColor(60, 1, 1) == 0xffffff00, "Full colours of the palette");
         check(HsvColor.toColor(77, 0, 1) == 0xffffffff && HsvColor.toColor(77, 1, 0) == 0xff000000, "White and black");
