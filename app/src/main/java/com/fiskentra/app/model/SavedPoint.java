@@ -34,14 +34,14 @@ public final class SavedPoint {
     public SavedPoint withNumber(int value) {
         SavedPoint point = withRevision(revision); point.number = value; return point;
     }
-    /** The title, or what the point is with its number: "Waypoint #12". */
+    /** The title, or what the point is with its number: "Waypoint 12". */
     public String name() {
         if (!title.isEmpty()) return title;
         String kind = catchDetails != null && !catchDetails.species.isEmpty() ? catchDetails.species : type;
-        return number > 0 ? kind + " #" + number : kind;
+        return number > 0 ? kind + " " + number : kind;
     }
     /** The short name for the map, where the icon already shows the type. */
-    public String mapLabel() { return !title.isEmpty() ? title : number > 0 ? "#" + number : ""; }
+    public String mapLabel() { return !title.isEmpty() ? title : number > 0 ? String.valueOf(number) : ""; }
 
     public SavedPoint(long id, double latitude, double longitude, long timestamp, String type, String note) {
         this(id, latitude, longitude, timestamp, type, note, null, null, "");

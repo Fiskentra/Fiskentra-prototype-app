@@ -132,7 +132,7 @@ public final class PointLedgerTest {
             file = root.resolve("numbers.json"); store = open(file);
             SavedPoint first1 = store.insert(capture("n1",1000).withMetadata("","Waypoint","")), second2 = store.insert(capture("n2",2000).withMetadata("","Waypoint","")), third3 = store.insert(capture("n3",3000).withMetadata("","Waypoint",""));
             check(first1.number()==1 && second2.number()==2 && third3.number()==3, "numbers follow the order of saving");
-            check(second2.name().equals(second2.type+" #2") && second2.mapLabel().equals("#2"), "a point without a title is called by its number");
+            check(second2.name().equals(second2.type+" 2") && second2.mapLabel().equals("2"), "a point without a title is called by its number");
             store.delete(first1.id);
             check(store.find(second2.id).number()==2 && store.find(third3.id).number()==3, "deleting a point does not renumber the others");
             SavedPoint titled = store.edit(second2.id,p -> p.withMetadata("Reef",p.type,p.note));
