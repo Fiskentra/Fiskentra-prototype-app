@@ -45,10 +45,22 @@
     <string name="map_point_icon">Marker icon</string>
     <string name="map_point_icon_all">All</string>
     <string name="map_point_color">Color</string>
-    <string name="map_point_size">Size %1$d</string>
-    <string name="map_point_color_wheel">Color palette, hue %1$d°</string>
-    <string name="map_point_color_brightness">Brightness %1$d%%</string>
-    <string name="map_point_color_type">Color of the type</string>
+    <string name="map_point_size">Size %1$d%%</string>
+    <string name="map_point_color_own">Color chosen earlier</string>
+    <string-array name="map_point_color_names">
+        <item>Color of the type</item>
+        <item>Red</item>
+        <item>Orange</item>
+        <item>Yellow</item>
+        <item>Green</item>
+        <item>Turquoise</item>
+        <item>Blue</item>
+        <item>Purple</item>
+        <item>Pink</item>
+        <item>White</item>
+        <item>Black</item>
+        <item>Brown</item>
+    </string-array>
     <string name="map_ui_default_appearance">Use this appearance for new points of this type (including Flic)</string>
     <string name="map_ui_point_without_location">%1$s · %2$s</string>
 </resources>

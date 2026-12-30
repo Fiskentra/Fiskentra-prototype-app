@@ -654,11 +654,17 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         });
         LayoutParams lookLp = new LayoutParams(-1, -2); lookLp.bottomMargin = dp(4); form.addView(look, lookLp);
         TextView colorLabel = new TextView(activity); colorLabel.setText(R.string.map_point_color); form.addView(colorLabel);
-        ColorWheel color = new ColorWheel(activity, value -> redraw[0].run()); form.addView(color, new LayoutParams(-1, -2));
+        ColorSwatches color = new ColorSwatches(activity, value -> redraw[0].run()); form.addView(color, new LayoutParams(-1, -2));
         TextView sizeLabel = new TextView(activity); LayoutParams sizeLp = new LayoutParams(-2, -2); sizeLp.topMargin = dp(6); sizeLp.bottomMargin = dp(4); form.addView(sizeLabel, sizeLp);
         SizeWheel size = new SizeWheel(activity, value -> redraw[0].run()); form.addView(size, new LayoutParams(-1, -2));
         ImageView preview = new ImageView(activity); preview.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        FrameLayout previewBox = new FrameLayout(activity); form.addView(previewBox, new LayoutParams(-1, dp(74)));
+        // The point on a piece of the map around it, in the same size as on the map.
+        FrameLayout previewBox = new FrameLayout(activity); LayoutParams previewLp = new LayoutParams(-1, dp(140)); previewLp.topMargin = dp(8); form.addView(previewBox, previewLp);
+        GradientDrawable frame = new GradientDrawable(); frame.setColor(Palette.PANEL); frame.setCornerRadius(dp(10));
+        previewBox.setBackground(frame); previewBox.setClipToOutline(true);
+        boolean placed = existing == null || existing.hasLocation();
+        com.google.android.gms.maps.MapView still = map.still(!placed ? Double.NaN : existing == null ? lat : existing.latitude, !placed ? Double.NaN : existing == null ? lon : existing.longitude);
+        if (still != null) { still.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS); previewBox.addView(still, new FrameLayout.LayoutParams(-1, -1)); }
         previewBox.addView(preview, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
         Runnable update = () -> {
             SavedPoint sample = new SavedPoint(-1, 0, 0, 0, look.type(), "", null, null, "",
@@ -697,7 +703,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
                     if (destination != null && destination.id == point.id) { destination=point;map.setDestination(point);prefs.edit().putString("nav_label",point.title).apply(); }
                     actions.saved(point);
                     update(lastPosition, lastSignals); toast("Point saved on this device");
-                }).show();
+                }).setOnDismissListener(dialog -> { if (still != null) { still.onPause(); still.onDestroy(); } }).show();
     }
     private void navigate(SavedPoint point) {
         if(point!=null&&!point.hasLocation()){actions.setLocation(point);return;}
