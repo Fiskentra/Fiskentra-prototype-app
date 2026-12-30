@@ -22,7 +22,10 @@ import com.fiskentra.app.model.PointMetadata;
 /** Point type as a row of circles and the marker icon as five groups; both rows are swiped sideways. */
 @SuppressLint("ViewConstructor")
 final class PointLookPicker extends LinearLayout {
-    interface Listener { void changed(boolean typeChanged); }
+    interface Listener {
+        void changed(boolean typeChanged);
+        void locked();
+    }
 
     private final Listener listener;
     private final boolean typeLocked;
@@ -68,6 +71,7 @@ final class PointLookPicker extends LinearLayout {
     }
 
     private void pickType(String name) {
+        if (typeLocked && !name.equals(type)) { listener.locked(); return; }
         // The type that is already chosen brings its own icon back.
         boolean other = !name.equals(type);
         show(name, "");
@@ -86,8 +90,7 @@ final class PointLookPicker extends LinearLayout {
             String name = (String) cell.getTag();
             boolean chosen = name.equals(type);
             cell.setSelected(chosen);
-            cell.setEnabled(chosen || !typeLocked);
-            cell.setAlpha(cell.isEnabled() ? 1 : .4f);
+            cell.setAlpha(chosen || !typeLocked ? 1 : .4f);
             GradientDrawable ring = oval(Color.TRANSPARENT, chosen ? Palette.ACCENT : Color.TRANSPARENT, 2);
             GradientDrawable fill = oval(MapTilerMapView.colorFor(name), chosen ? Color.TRANSPARENT : Color.WHITE, 1.5f);
             cell.getChildAt(0).setBackground(new LayerDrawable(new Drawable[]{ring, new InsetDrawable(fill, dp(3))}));

@@ -42,6 +42,7 @@
     <string name="map_depth_attribution">EMODnet Bathymetry</string>
     <string name="map_sea_marks_attribution">© OpenSeaMap · © OpenStreetMap</string>
     <string name="map_point_type">Point type</string>
+    <string name="map_point_type_locked">This catch has details, so its type stays Catch</string>
     <string name="map_point_icon">Marker icon</string>
     <string name="map_point_color">Color</string>
     <string name="map_point_size">Size %1$d</string>
