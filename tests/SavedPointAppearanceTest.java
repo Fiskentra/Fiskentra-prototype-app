@@ -37,6 +37,9 @@ public final class SavedPointAppearanceTest {
         check(icons.size() == 47, "Forty-seven icons");
         for (String icon : new String[]{"flag", "dot", "big_fish", "baitfish", "parking", "buoy", "danger", "shallow", "nets", "keep_out"})
             check(!icons.contains(icon) && PointIcons.fromSymbol("icon:" + icon).equals(icon), "Icon of 0.30.65 stays on its point: " + icon);
+        check(PointIcons.frequent(java.util.Collections.emptyList(), 5).equals(java.util.Arrays.asList("pin", "float", "fish", "rocks", "anchor")), "Common icons before any point is saved");
+        check(PointIcons.frequent(java.util.Arrays.asList("fish", "hole", "", "hole", "", ""), 5).equals(java.util.Arrays.asList("hole", "fish", "pin", "float", "rocks")), "Most used icons first");
+        check(PointIcons.shown("Catch", "").equals("fish") && PointIcons.shown("Catch", "icon:hole").equals("hole") && PointIcons.shown("Catch", "\u2605").isEmpty(), "Icon on the marker");
         for (String symbol : new String[]{"", "\u2605", "!", "icon:later", null}) check(PointIcons.fromSymbol(symbol).isEmpty(), "No icon of ours: " + symbol);
         check(PointIcons.isIcon("icon:later") && !PointIcons.isIcon("\u2605"), "Only earlier characters are drawn as text");
         check(PointIcons.label("boat_ramp").equals("Boat ramp") && PointIcons.label("drop-off").equals("Drop-off") && PointIcons.label("car").equals("Parking"), "Captions");

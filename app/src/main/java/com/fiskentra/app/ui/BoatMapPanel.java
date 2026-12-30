@@ -13,6 +13,7 @@ import com.fiskentra.app.data.*;
 import com.fiskentra.app.location.*;
 import com.fiskentra.app.model.HazardPolygonGeometry;
 import com.fiskentra.app.model.MapHazard;
+import com.fiskentra.app.model.PointIcons;
 import com.fiskentra.app.model.SavedPoint;
 import com.fiskentra.app.model.FieldNavigation;
 import com.fiskentra.app.R;
@@ -645,13 +646,11 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         LinearLayout form = form();
         EditText label = input(form, "Point name / designation", existing == null ? "" : existing.title); label.setFilters(new InputFilter[]{new InputFilter.LengthFilter(32)});
         Runnable[] redraw = {() -> { }}, typeLook = {() -> { }};
-        PointLookPicker look = new PointLookPicker(activity, existing == null ? "Waypoint" : existing.type,
-                existing != null && "Catch".equals(existing.type) && existing.catchDetails != null, new PointLookPicker.Listener() {
-            @Override public void changed(boolean typeChanged) {
-                if (typeChanged) typeLook[0].run();
-                redraw[0].run();
-            }
-            @Override public void locked() { toast(activity.getString(R.string.map_point_type_locked)); }
+        List<String> used = new ArrayList<>();
+        for (SavedPoint point : points.all()) used.add(PointIcons.shown(point.type, point.symbol));
+        PointLookPicker look = new PointLookPicker(activity, existing == null ? "Waypoint" : existing.type, existing == null, used, typeChanged -> {
+            if (typeChanged) typeLook[0].run();
+            redraw[0].run();
         });
         LayoutParams lookLp = new LayoutParams(-1, -2); lookLp.bottomMargin = dp(4); form.addView(look, lookLp);
         TextView colorLabel = new TextView(activity); colorLabel.setText(R.string.map_point_color); form.addView(colorLabel);
@@ -680,12 +679,8 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
             color.select(style.color); size.setValue(SavedPoint.percentFromSize(style.size));
         };
         size.setValue(SavedPoint.percentFromSize(18));
-        // A new point starts with the look saved for its type; a saved one takes its icon and colour, and has its own look back with its own type.
-        typeLook[0] = () -> {
-            int kept = size.value();
-            show.accept(existing != null && existing.type.equals(look.type()) ? existing : look(look.type()));
-            if (existing != null) size.setValue(kept);
-        };
+        // A new point starts with the look saved for its type.
+        typeLook[0] = () -> show.accept(look(look.type()));
         if (existing != null) show.accept(existing); else typeLook[0].run();
         redraw[0] = update;
         update.run();

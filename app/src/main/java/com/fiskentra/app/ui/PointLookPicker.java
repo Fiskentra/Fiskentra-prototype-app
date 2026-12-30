@@ -1,6 +1,7 @@
 package com.fiskentra.app.ui;
 
 import android.annotation.SuppressLint;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -13,39 +14,43 @@ import android.view.View;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.fiskentra.app.R;
 import com.fiskentra.app.model.PointIcons;
 import com.fiskentra.app.model.PointMetadata;
 
-import java.util.ArrayList;
 import java.util.List;
 
-/** Point type as a row of circles and the marker icons of that type under it; both rows are swiped sideways. */
+/** The point type of a new point as a row of circles, then the marker icons used most with an arrow that opens all of them. */
 @SuppressLint("ViewConstructor")
 final class PointLookPicker extends LinearLayout {
     interface Listener {
         void changed(boolean typeChanged);
-        void locked();
     }
 
+    private static final int OFFERED = 5, COLUMNS = OFFERED + 1;
     private final Listener listener;
-    private final boolean typeLocked;
-    private final HorizontalScrollView typeScroll, iconScroll;
+    private final HorizontalScrollView typeScroll;
+    private final List<String> offered;
     private final LinearLayout typeRow, iconRow;
     private String type, symbol = "";
 
-    PointLookPicker(Context context, String type, boolean typeLocked, Listener listener) {
+    /** @param used the icon of every saved point */
+    PointLookPicker(Context context, String type, boolean offerType, List<String> used, Listener listener) {
         super(context);
         this.type = type;
-        this.typeLocked = typeLocked;
+        offered = PointIcons.frequent(used, OFFERED);
         this.listener = listener;
         setOrientation(VERTICAL);
-        addView(heading(R.string.map_point_type));
-        addView(typeScroll = scroll(typeRow = new LinearLayout(context)));
+        typeScroll = scroll(typeRow = new LinearLayout(context));
+        if (offerType) {
+            addView(heading(R.string.map_point_type));
+            addView(typeScroll);
+        }
         addView(heading(R.string.map_point_icon));
-        addView(iconScroll = scroll(iconRow = new LinearLayout(context)));
+        addView(iconRow = new LinearLayout(context), new LayoutParams(-1, -2));
         for (String name : PointMetadata.TYPES) typeRow.addView(typeCell(name));
         show(type, "");
     }
@@ -62,13 +67,7 @@ final class PointLookPicker extends LinearLayout {
         refreshIcons();
     }
 
-    /** The icon the marker shows now, or "" for a character from an earlier version. */
-    private String icon() {
-        return symbol.isEmpty() ? PointIcons.forType(type) : PointIcons.fromSymbol(symbol);
-    }
-
     private void pickType(String name) {
-        if (typeLocked && !name.equals(type)) { listener.locked(); return; }
         // The type that is already chosen brings its own icon back.
         boolean other = !name.equals(type);
         show(name, "");
@@ -77,7 +76,7 @@ final class PointLookPicker extends LinearLayout {
 
     private void pickIcon(String name) {
         symbol = name.equals(PointIcons.forType(type)) ? "" : PointIcons.symbol(name);
-        for (int i = 0; i < iconRow.getChildCount(); i++) markIcon(iconRow.getChildAt(i));
+        refreshIcons();
         listener.changed(false);
     }
 
@@ -87,7 +86,6 @@ final class PointLookPicker extends LinearLayout {
             String name = (String) cell.getTag();
             boolean chosen = name.equals(type);
             cell.setSelected(chosen);
-            cell.setAlpha(chosen || !typeLocked ? 1 : .4f);
             GradientDrawable ring = oval(Color.TRANSPARENT, chosen ? Palette.ACCENT : Color.TRANSPARENT, 2);
             GradientDrawable fill = oval(MapTilerMapView.colorFor(name), chosen ? Color.TRANSPARENT : Color.WHITE, 1.5f);
             cell.getChildAt(0).setBackground(new LayerDrawable(new Drawable[]{ring, new InsetDrawable(fill, dp(3))}));
@@ -99,24 +97,42 @@ final class PointLookPicker extends LinearLayout {
     }
 
     private void refreshIcons() {
+        String icon = PointIcons.shown(type, symbol);
+        // The chosen icon is always in sight.
+        if (!icon.isEmpty() && !offered.contains(icon)) offered.set(OFFERED - 1, icon);
         iconRow.removeAllViews();
-        List<String> names = new ArrayList<>(PointIcons.icons(type));
-        // An icon chosen in an earlier version may belong to another type; it stays in sight.
-        if (!icon().isEmpty() && !names.contains(icon())) names.add(icon());
-        for (String name : names) iconRow.addView(iconCell(name));
-        reveal(iconScroll, iconRow);
+        for (String name : offered) iconRow.addView(iconCell(name, () -> pickIcon(name)), new LayoutParams(0, -2, 1));
+        View all = cell(R.drawable.ic_chevron_down, getContext().getString(R.string.map_point_icon_all), false);
+        all.setOnClickListener(v -> openAll());
+        iconRow.addView(all, new LayoutParams(0, -2, 1));
     }
 
-    private void markIcon(View cell) {
-        boolean chosen = cell.getTag().equals(icon());
-        cell.setSelected(chosen);
-        GradientDrawable box = new GradientDrawable();
-        box.setColor(Palette.PANEL);
-        box.setCornerRadius(dp(8));
-        if (chosen) box.setStroke(dp(2), Palette.ACCENT);
-        View image = ((LinearLayout) cell).getChildAt(0);
-        image.setBackground(box);
-        ((TextView) ((LinearLayout) cell).getChildAt(1)).setTextColor(chosen ? Palette.ACCENT : Palette.INK);
+    /** All icons under the names of their types. Only the icon is chosen here; the type of the point stays. */
+    private void openAll() {
+        LinearLayout list = new LinearLayout(getContext());
+        list.setOrientation(VERTICAL);
+        list.setPadding(dp(16), dp(4), dp(16), dp(8));
+        ScrollView scroll = new ScrollView(getContext());
+        scroll.addView(list);
+        AlertDialog dialog = new AlertDialog.Builder(getContext()).setTitle(R.string.map_point_icon).setView(scroll)
+                .setNegativeButton(R.string.map_cancel, null).create();
+        for (String group : PointMetadata.TYPES) {
+            TextView title = new TextView(getContext());
+            title.setText(typeName(group));
+            title.setPadding(dp(3), dp(8), 0, dp(4));
+            list.addView(title);
+            List<String> icons = PointIcons.icons(group);
+            for (int from = 0; from < icons.size(); from += COLUMNS) {
+                LinearLayout row = new LinearLayout(getContext());
+                for (int i = from; i < from + COLUMNS; i++) {
+                    String name = i < icons.size() ? icons.get(i) : null;
+                    row.addView(name == null ? new View(getContext()) : iconCell(name, () -> { pickIcon(name); dialog.dismiss(); }),
+                            new LayoutParams(0, name == null ? 0 : -2, 1));
+                }
+                list.addView(row);
+            }
+        }
+        dialog.show();
     }
 
     private void reveal(HorizontalScrollView scroll, LinearLayout row) {
@@ -144,7 +160,7 @@ final class PointLookPicker extends LinearLayout {
         circle.setImageTintList(ColorStateList.valueOf(MapTilerMapView.markerInk(MapTilerMapView.colorFor(name))));
         cell.addView(circle, new LayoutParams(dp(38), dp(38)));
         TextView label = new TextView(getContext());
-        label.setText("Tackle change".equals(name) ? "Tackle" : name);
+        label.setText(typeName(name));
         label.setTextSize(11);
         label.setSingleLine(true);
         cell.addView(label, new LayoutParams(-2, -2));
@@ -153,28 +169,41 @@ final class PointLookPicker extends LinearLayout {
         return cell;
     }
 
-    private View iconCell(String name) {
-        LinearLayout cell = new LinearLayout(getContext());
-        cell.setOrientation(VERTICAL);
-        cell.setGravity(Gravity.CENTER_HORIZONTAL);
-        cell.setTag(name);
-        cell.setMinimumWidth(dp(54));
-        cell.setPadding(dp(3), 0, dp(3), dp(4));
-        ImageView image = new ImageView(getContext());
-        image.setImageResource(drawable(name));
-        image.setImageTintList(ColorStateList.valueOf(Palette.INK));
-        image.setPadding(dp(10), dp(7), dp(10), dp(7));
-        cell.addView(image, new LayoutParams(dp(48), dp(44)));
-        TextView label = new TextView(getContext());
-        label.setText(PointIcons.label(name));
-        label.setTextSize(11);
-        label.setSingleLine(true);
-        cell.addView(label, new LayoutParams(-2, -2));
-        cell.setContentDescription(PointIcons.label(name));
-        cell.setOnClickListener(v -> pickIcon(name));
-        markIcon(cell);
+    private View iconCell(String name, Runnable picked) {
+        View cell = cell(drawable(name), PointIcons.label(name), name.equals(PointIcons.shown(type, symbol)));
+        cell.setOnClickListener(v -> picked.run());
         return cell;
     }
+
+    private View cell(int icon, String caption, boolean chosen) {
+        LinearLayout cell = new LinearLayout(getContext());
+        cell.setOrientation(VERTICAL);
+        cell.setPadding(0, 0, 0, dp(4));
+        cell.setSelected(chosen);
+        ImageView image = new ImageView(getContext());
+        image.setImageResource(icon);
+        image.setImageTintList(ColorStateList.valueOf(Palette.INK));
+        GradientDrawable box = new GradientDrawable();
+        box.setColor(Palette.PANEL);
+        box.setCornerRadius(dp(8));
+        if (chosen) box.setStroke(dp(2), Palette.ACCENT);
+        image.setBackground(box);
+        image.setPadding(0, dp(7), 0, dp(7));
+        LayoutParams imageLp = new LayoutParams(-1, dp(44));
+        imageLp.setMargins(dp(3), 0, dp(3), 0);
+        cell.addView(image, imageLp);
+        TextView label = new TextView(getContext());
+        label.setText(caption);
+        label.setTextSize(11);
+        label.setSingleLine(true);
+        label.setGravity(Gravity.CENTER_HORIZONTAL);
+        label.setTextColor(chosen ? Palette.ACCENT : Palette.INK);
+        cell.addView(label, new LayoutParams(-1, -2));
+        cell.setContentDescription(caption);
+        return cell;
+    }
+
+    private static String typeName(String type) { return "Tackle change".equals(type) ? "Tackle" : type; }
 
     private TextView heading(int text) {
         TextView heading = new TextView(getContext());

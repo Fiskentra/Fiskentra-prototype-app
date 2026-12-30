@@ -1,10 +1,12 @@
 package com.fiskentra.app.model;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
- * The drawn marker icons. Every point type offers a row of its own and no icon is in two rows; the first one is the icon
+ * The drawn marker icons, grouped by point type. No icon is in two groups; the first one is the icon
  * of the type. A point stores its choice as "icon:name"; no choice means the icon of its type.
  */
 public final class PointIcons {
@@ -14,9 +16,25 @@ public final class PointIcons {
     private static final List<String> EARLIER = Arrays.asList(
             "flag", "dot", "big_fish", "baitfish", "parking", "buoy", "danger", "shallow", "nets", "keep_out");
 
+    private static final List<String> COMMON = Arrays.asList("pin", "float", "fish", "rocks", "anchor", "snag", "boat_ramp", "warning");
+
     private PointIcons() { }
 
-    /** The row of the type, its own icon first. */
+    /** The icons used most, most used first; common ones fill the places that are left. At most eight. */
+    public static List<String> frequent(List<String> used, int count) {
+        List<String> ranked = new ArrayList<>();
+        for (String icon : used) if (!icon.isEmpty() && !ranked.contains(icon)) ranked.add(icon);
+        ranked.sort((a, b) -> Collections.frequency(used, b) - Collections.frequency(used, a));
+        for (String icon : COMMON) if (!ranked.contains(icon)) ranked.add(icon);
+        return new ArrayList<>(ranked.subList(0, count));
+    }
+
+    /** The icon a marker shows, or "" for a character from an earlier version. */
+    public static String shown(String type, String symbol) {
+        return symbol == null || symbol.isEmpty() ? forType(type) : fromSymbol(symbol);
+    }
+
+    /** The group of the type, its own icon first. */
     public static List<String> icons(String type) {
         if (type == null) return WAYPOINT;
         switch (type) {
