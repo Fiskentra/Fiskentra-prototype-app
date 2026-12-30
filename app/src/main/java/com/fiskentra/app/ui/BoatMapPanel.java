@@ -153,7 +153,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         layers = new boolean[LAYER_KEYS.length];for(int i=0;i<layers.length;i++)layers[i]=prefs.getBoolean(LAYER_KEYS[i],i<=3); // Wind (index 3) is on by default
         mode = prefs.getString("panel_mode", "Trip");
         imperial=new UserPreferences(activity).usesImperialUnits();compact=prefs.getBoolean("compact_hud",true);
-        filter=new MapFilterPolicy(prefs.getString("filter_scope","all"),prefs.getString("filter_trip",""),prefs.getLong("filter_from",0),prefs.getLong("filter_to",Long.MAX_VALUE),prefs.getStringSet("filter_types",new HashSet<>(Arrays.asList(MapFilterPolicy.TYPES))),prefs.getBoolean("filter_favorite",false));
+        filter=new MapFilterPolicy(prefs.getString("filter_scope","all"),prefs.getString("filter_trip",""),prefs.getLong("filter_from",0),prefs.getLong("filter_to",Long.MAX_VALUE),prefs.getStringSet("filter_types_2",MapFilterPolicy.upgradeTypes(prefs.getStringSet("filter_types",new HashSet<>(Arrays.asList(MapFilterPolicy.TYPES))))),prefs.getBoolean("filter_favorite",false));
         setOrientation(VERTICAL); setBackgroundColor(NAVY); setFocusableInTouchMode(true);
         stage = new FrameLayout(activity); addView(stage, new LayoutParams(-1, 0, 1));
         String savedStyle = prefs.getString("style", MapTilerMapView.STYLE_OUTDOOR);
@@ -644,25 +644,24 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private void edit(SavedPoint existing, double lat, double lon) {
         LinearLayout form = form();
         EditText label = input(form, "Point name / designation", existing == null ? "" : existing.title); label.setFilters(new InputFilter[]{new InputFilter.LengthFilter(32)});
-        String[] types = {"Waypoint", "Catch", "Tackle change", "Camp", "Hazard", "Sighting"};
-        Spinner type = spinner(form, "Point type", types);
-        if (existing != null) { for (int i = 0; i < types.length; i++) if (types[i].equals(existing.type)) type.setSelection(i); type.setEnabled(false); }
-        // The first choice follows the point type: a fish for a catch, a tent for a camp.
-        String[] symbols = {"", "●", "⚑", "🐟", "⛺", "!", "★", "◆", "✚"}, symbolNames = symbols.clone(); symbolNames[0] = "By type";
-        Spinner icon = spinner(form, "Marker icon", symbolNames);
-        Runnable[] redraw = {() -> { }};
+        Runnable[] redraw = {() -> { }}, typeLook = {() -> { }};
+        PointLookPicker look = new PointLookPicker(activity, existing == null ? "Waypoint" : existing.type, existing != null, typeChanged -> {
+            if (typeChanged) typeLook[0].run();
+            redraw[0].run();
+        });
+        LayoutParams lookLp = new LayoutParams(-1, -2); lookLp.bottomMargin = dp(4); form.addView(look, lookLp);
         TextView colorLabel = new TextView(activity); colorLabel.setText(R.string.map_point_color); form.addView(colorLabel);
         ColorWheel color = new ColorWheel(activity, value -> redraw[0].run()); form.addView(color, new LayoutParams(-1, -2));
         TextView sizeLabel = new TextView(activity); LayoutParams sizeLp = new LayoutParams(-2, -2); sizeLp.topMargin = dp(6); sizeLp.bottomMargin = dp(4); form.addView(sizeLabel, sizeLp);
         SizeWheel size = new SizeWheel(activity, value -> redraw[0].run()); form.addView(size, new LayoutParams(-1, -2));
         ImageView preview = new ImageView(activity); preview.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        FrameLayout previewBox = new FrameLayout(activity); form.addView(previewBox, new LayoutParams(-1, dp(84)));
+        FrameLayout previewBox = new FrameLayout(activity); form.addView(previewBox, new LayoutParams(-1, dp(74)));
         previewBox.addView(preview, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
         Runnable update = () -> {
-            SavedPoint sample = new SavedPoint(-1, 0, 0, 0, types[type.getSelectedItemPosition()], "", null, null, "",
-                    symbols[icon.getSelectedItemPosition()], color.selected(), SavedPoint.sizeFromPercent(size.value()));
+            SavedPoint sample = new SavedPoint(-1, 0, 0, 0, look.type(), "", null, null, "",
+                    look.symbol(), color.selected(), SavedPoint.sizeFromPercent(size.value()));
             sizeLabel.setText(activity.getString(R.string.map_point_size, size.value()));
-            color.type(MapTilerMapView.colorFor(sample.type), previewImages.get(sample.withAppearance("", "", 0, sample.size)));
+            color.type(MapTilerMapView.colorFor(sample.type), previewImages.get(sample.withAppearance("", sample.symbol, 0, sample.size)));
             GradientDrawable circle = new GradientDrawable(); circle.setShape(GradientDrawable.OVAL);
             circle.setColor(sample.color == 0 ? MapTilerMapView.colorFor(sample.type) : sample.color);
             preview.setBackground(circle); preview.setImageBitmap(previewImages.get(sample));
@@ -673,28 +672,21 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
             android.view.ViewGroup.LayoutParams box = preview.getLayoutParams(); box.width = side; box.height = side; preview.setLayoutParams(box);
         };
         java.util.function.Consumer<SavedPoint> show = style -> {
-            icon.setSelection(Math.max(0, Arrays.asList(symbols).indexOf(style.symbol)));
+            look.show(style.type, style.symbol);
             color.select(style.color); size.setValue(SavedPoint.percentFromSize(style.size));
         };
         size.setValue(SavedPoint.percentFromSize(18));
-        if (existing != null) show.accept(existing);
+        // A new point starts with the look saved for its type.
+        typeLook[0] = () -> show.accept(look(look.type()));
+        if (existing != null) show.accept(existing); else typeLook[0].run();
         redraw[0] = update;
-        AdapterView.OnItemSelectedListener changed = new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View v, int pos, long id) {
-                // A new point starts with the look saved for its type.
-                if (parent == type && existing == null) show.accept(new SavedPoint(-1, 0, 0, 0, types[pos], "", null, null, "",
-                        prefs.getString(types[pos] + "_symbol", ""), prefs.getInt(types[pos] + "_color", 0), prefs.getInt(types[pos] + "_size", 18)));
-                update.run();
-            }
-            @Override public void onNothingSelected(AdapterView<?> parent) { }
-        };
-        type.setOnItemSelectedListener(changed); icon.setOnItemSelectedListener(changed);
+        update.run();
         CheckBox defaults = new CheckBox(activity); defaults.setText(R.string.map_ui_default_appearance); form.addView(defaults);
         ScrollView scroll = new ScrollView(activity); scroll.addView(form);
         new AlertDialog.Builder(activity).setTitle(existing == null ? "New point" : "Point appearance").setView(scroll).setNegativeButton("Cancel", null)
                 .setPositiveButton("Save", (dialog, which) -> {
-                    SavedPoint point = existing == null ? points.add(lat, lon, types[type.getSelectedItemPosition()], "") : existing;
-                    int chosenColor = color.selected(), chosenSize = SavedPoint.sizeFromPercent(size.value()); String symbol = symbols[icon.getSelectedItemPosition()];
+                    SavedPoint point = existing == null ? points.add(lat, lon, look.type(), "") : existing;
+                    int chosenColor = color.selected(), chosenSize = SavedPoint.sizeFromPercent(size.value()); String symbol = look.symbol();
                     point = points.style(point.id, label.getText().toString().trim(), symbol, chosenColor, chosenSize);
                     if (point == null) { toast("Point no longer exists"); return; }
                     selected = point;
@@ -1118,7 +1110,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         }).setNegativeButton("Close",null).show();
     }
     private void filters(){MapFilterPanel body=new MapFilterPanel(activity,filter,allPoints,currentTrip,new FishingDayStore(activity).all(),new MapFilterPanel.Actions(){public void apply(MapFilterPolicy value){applyFilter(value);}public void list(){visiblePoints();}});showOverlay("FILTERS",body);}
-    private void applyFilter(MapFilterPolicy value){filter=value;if(debugFixture==null)prefs.edit().putString("filter_scope",value.scope).putString("filter_trip",value.tripId).putLong("filter_from",value.fromUtc).putLong("filter_to",value.toUtc).putStringSet("filter_types",value.types).putBoolean("filter_favorite",value.favorite).apply();closeOverlay();update(lastPosition,lastSignals);}
+    private void applyFilter(MapFilterPolicy value){filter=value;if(debugFixture==null)prefs.edit().putString("filter_scope",value.scope).putString("filter_trip",value.tripId).putLong("filter_from",value.fromUtc).putLong("filter_to",value.toUtc).putStringSet("filter_types_2",value.types).putBoolean("filter_favorite",value.favorite).apply();closeOverlay();update(lastPosition,lastSignals);}
     private void visiblePoints(){
         LinearLayout body=MapUi.column(activity);body.addView(MapUi.text(activity,getResources().getQuantityString(R.plurals.map_visible_count,filteredPoints.size()-mapPoints.size(),mapPoints.size(),filteredPoints.size()-mapPoints.size()),18,true));
         if(filteredPoints.isEmpty())body.addView(MapUi.button(activity,R.string.map_filter_reset,()->{filter=MapFilterPolicy.all();filters();},true));
@@ -1131,10 +1123,6 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
 
     private LinearLayout form() { LinearLayout layout = new LinearLayout(activity); layout.setOrientation(VERTICAL); layout.setPadding(dp(20), dp(8), dp(20), dp(8)); return layout; }
     private EditText input(LinearLayout form, String hint, String value) { EditText field = new EditText(activity); field.setHint(hint); field.setSingleLine(true); field.setText(value); form.addView(field); return field; }
-    private Spinner spinner(LinearLayout form, String title, String[] items) {
-        TextView label = new TextView(activity); label.setText(title); form.addView(label);
-        Spinner spinner = new Spinner(activity); ArrayAdapter<String> adapter = new ArrayAdapter<>(activity, android.R.layout.simple_spinner_item, items); adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item); spinner.setAdapter(adapter); form.addView(spinner); return spinner;
-    }
     private TextView text(String value, int size) { TextView text = new TextView(activity); text.setText(value); text.setTextColor(INK); text.setTextSize(size); text.setGravity(Gravity.CENTER_VERTICAL); text.setFontFeatureSettings("tnum"); return text; }
     private GradientDrawable surface(int color, int radius, int stroke) { GradientDrawable bg = new GradientDrawable(); bg.setColor(color); bg.setCornerRadius(dp(radius)); bg.setStroke(dp(1), stroke); return bg; }
     private LinearLayout row() { LinearLayout row = new LinearLayout(activity); row.setGravity(Gravity.CENTER_VERTICAL); return row; }

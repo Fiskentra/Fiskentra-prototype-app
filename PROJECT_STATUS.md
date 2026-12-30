@@ -1,6 +1,6 @@
 # Fiskentra Project Status
 
-The current Android version is **0.30.63 / versionCode 108**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
+The current Android version is **0.30.64 / versionCode 109**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
 
 - 0.30.1 — reworked forecast page (bite outlook, charts, more weather data).
 - 0.30.2 — journal keeps entries when one stored entry is damaged; trip days marked in the calendar.
@@ -64,6 +64,7 @@ The current Android version is **0.30.63 / versionCode 108**. Every update merge
 - 0.30.61 — In New point and Point appearance the size is a horizontal wheel from 0 to 100 and the colour is chosen from 24 circles. The preview has the size the marker has on the map.
 - 0.30.62 — Saving a point turns the map layers Saved points and Point labels back on, also for points of the Flic button.
 - 0.30.63 — New point and Point appearance: the colour is picked with a finger on a round palette, with a bar for darker shades and a circle for the colour of the type; it replaces the 24 circles.
+- 0.30.64 — Nine point types (new: Fishing spot, Bottom, Launch) as a row of circles and 30 drawn marker icons in five groups in New point and Point appearance; the new types are also in the map filter, the Saved editor and GPX import.
 
 Earlier candidate **0.29.2 / versionCode 47**. Personal danger zones can be drawn with one finger. The app alerts within 100 m of the nearest boundary. See the [Android 0.29.2 notes](README.md#android-0292-versioncode-47) for drawing and alert behavior. The Wind layer now stays visible on short or zoomed displays (compact panel, then a one-line row), no longer requires Android's validated-network flag and shows the failure reason. APK file `artifacts/Fiskentra-0.29.2-wind-fix-debug.apk`.
 

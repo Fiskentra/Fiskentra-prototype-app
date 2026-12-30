@@ -41,6 +41,8 @@
     <string name="map_scale">Map scale: one section is %1$s</string>
     <string name="map_depth_attribution">EMODnet Bathymetry</string>
     <string name="map_sea_marks_attribution">© OpenSeaMap · © OpenStreetMap</string>
+    <string name="map_point_type">Point type</string>
+    <string name="map_point_icon">Marker icon</string>
     <string name="map_point_color">Color</string>
     <string name="map_point_size">Size %1$d</string>
     <string name="map_point_color_wheel">Color palette, hue %1$d°</string>

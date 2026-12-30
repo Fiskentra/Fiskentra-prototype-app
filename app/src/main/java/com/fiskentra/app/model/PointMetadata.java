@@ -9,7 +9,7 @@ public final class PointMetadata {
     public static final int MAX_TITLE_LENGTH = 80;
     public static final int MAX_NOTE_LENGTH = 500;
     public static final List<String> TYPES = Collections.unmodifiableList(Arrays.asList(
-            "Catch", "Waypoint", "Tackle change", "Camp", "Hazard"));
+            "Waypoint", "Fishing spot", "Catch", "Bottom", "Launch", "Tackle change", "Camp", "Hazard", "Sighting"));
 
     private PointMetadata() { }
 

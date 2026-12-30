@@ -993,6 +993,9 @@ public final class MapTilerMapView extends FrameLayout {
     public static int colorFor(String type) {
         if ("Catch".equals(type)) return 0xff219975;
         if ("Tackle change".equals(type)) return 0xffa56aff;
+        if ("Fishing spot".equals(type)) return 0xff2fd6c4;
+        if ("Bottom".equals(type)) return 0xffb08968;
+        if ("Launch".equals(type)) return 0xff4f8cff;
         if ("Camp".equals(type)) return Color.rgb(104, 196, 255);
         if ("Hazard".equals(type)) return Color.rgb(246, 114, 103);
         return Color.rgb(244, 190, 85);

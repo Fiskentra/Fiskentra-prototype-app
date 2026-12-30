@@ -25,7 +25,7 @@ public final class GpxImporter {
     public static final int MAX_WAYPOINTS = 500;
     public static final int MAX_LINE_POINTS = 50_000;
     private static final Set<String> KNOWN_TYPES = new HashSet<>(Arrays.asList(
-            "Waypoint", "Catch", "Tackle change", "Camp", "Hazard"));
+            "Waypoint", "Fishing spot", "Catch", "Bottom", "Launch", "Tackle change", "Camp", "Hazard", "Sighting"));
 
     public static final class Waypoint {
         public final double latitude, longitude;
