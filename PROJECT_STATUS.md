@@ -1,6 +1,6 @@
 # Fiskentra Project Status
 
-The current Android version is **0.30.73 / versionCode 118**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
+The current Android version is **0.30.74 / versionCode 119**. Every update merged into main gets the next version (patch +1, versionCode +1); APK files are named `Fiskentra-<version>-<feature>-debug.apk` in the shared APK folder.
 
 - 0.30.1 — reworked forecast page (bite outlook, charts, more weather data).
 - 0.30.2 — journal keeps entries when one stored entry is damaged; trip days marked in the calendar.
@@ -74,6 +74,7 @@ The current Android version is **0.30.73 / versionCode 118**. Every update merge
 - 0.30.71 — Marker icon: the button that changes the five icons is called CHANGE.
 - 0.30.72 — Points without a title have a number: #12 on the map, "Waypoint #12" in the lists. The number stays when other points are deleted.
 - 0.30.73 — The numbers are written without #: 12 on the map, "Waypoint 12" in the lists.
+- 0.30.74 — The speed stands on the left, under the Bluetooth and GPS icons; the wind panel moved up on the right.
 
 Earlier candidate **0.29.2 / versionCode 47**. Personal danger zones can be drawn with one finger. The app alerts within 100 m of the nearest boundary. See the [Android 0.29.2 notes](README.md#android-0292-versioncode-47) for drawing and alert behavior. The Wind layer now stays visible on short or zoomed displays (compact panel, then a one-line row), no longer requires Android's validated-network flag and shows the failure reason. APK file `artifacts/Fiskentra-0.29.2-wind-fix-debug.apk`.
 

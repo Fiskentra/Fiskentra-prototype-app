@@ -129,7 +129,7 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
     private final BoatArrivalPolicy arrivalPolicy=new BoatArrivalPolicy();
     private final BoatSpeedPolicy.Measurement speedMeasurement=new BoatSpeedPolicy.Measurement();
     private final boolean[] layers;
-    /** Room at the right edge for the two buttons, the speed and the wind panel. */
+    /** Room at the right edge for the buttons and the wind panel. */
     private static final int RIGHT_CLEARANCE_DP = 124, STATUS_TOP_DP = 2;
     /** Saving a point, also with the Flic button, turns its layers on. The preferences keep only a weak reference. */
     private final SharedPreferences.OnSharedPreferenceChangeListener layerListener=(changed,key)->layerChanged(key);
@@ -233,8 +233,8 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
 
         // Fixed size: the large number must fit beside the status chip at any system font size.
         speed=new OutlinedText(activity,4);speed.setTypeface(Typeface.DEFAULT_BOLD);speed.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,42);
-        speed.setIncludeFontPadding(false);speed.setGravity(Gravity.END);speed.setPadding(dp(4),dp(2),dp(4),dp(2));speed.setMaxLines(2);
-        FrameLayout.LayoutParams speedLp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END);speedLp.setMargins(0,dp(72),dp(12),0);stage.addView(speed,speedLp);
+        speed.setIncludeFontPadding(false);speed.setPadding(dp(4),dp(2),dp(4),dp(2));speed.setMaxLines(2);
+        FrameLayout.LayoutParams speedLp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.START);speedLp.setMargins(dp(12),dp(72),dp(12),0);stage.addView(speed,speedLp);
         updateSpeed(null);
         speed.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot)updateMapInsets();});
         windHud=new FrameLayout(activity);windHud.addView(map.windIndicator(),new FrameLayout.LayoutParams(-1,-2));
@@ -1030,9 +1030,17 @@ public final class BoatMapPanel extends LinearLayout implements SensorEventListe
         int dock=backtrack!=null&&backtrack.active()?backtrackDock.getHeight():0;
         int bottom=sheet!=null?sheet.getHeight():guidance.getVisibility()==VISIBLE?guidance.getHeight():dock;
         int gap = dp(8);
-        FrameLayout.LayoutParams speedLp=(FrameLayout.LayoutParams)speed.getLayoutParams();if(speedLp.topMargin!=top){speedLp.topMargin=top;speed.setLayoutParams(speedLp);}
+        // The speed stands under the status icons; an open search field brings them down beside it, so it moves right.
+        boolean searching = searchBar.getVisibility() == VISIBLE;
+        int side = searching ? Gravity.END : Gravity.START;
+        FrameLayout.LayoutParams speedLp=(FrameLayout.LayoutParams)speed.getLayoutParams();
+        if(speedLp.topMargin!=top||speedLp.gravity!=(Gravity.TOP|side)){speedLp.topMargin=top;speedLp.gravity=Gravity.TOP|side;speed.setGravity(side);speed.setLayoutParams(speedLp);}
         int speedBottom = top + speed.getHeight();
-        int windTop = speedBottom + gap;
+        // The notices under the status icons start below the speed.
+        LayoutParams statusLp=(LayoutParams)statusChip.getLayoutParams();
+        int statusGap=searching?dp(12):Math.max(dp(12),speedBottom+gap-dp(STATUS_TOP_DP)-statusChip.getHeight());
+        if(statusLp.bottomMargin!=statusGap){statusLp.bottomMargin=statusGap;statusChip.setLayoutParams(statusLp);}
+        int windTop = searching ? speedBottom + gap : top;
         FrameLayout.LayoutParams windLp=(FrameLayout.LayoutParams)windHud.getLayoutParams();if(windLp.topMargin!=windTop){windLp.topMargin=windTop;windHud.setLayoutParams(windLp);}
         // The buttons stand a quarter of the map above its bottom edge, unless the wind panel needs that room.
         int highest = stage.getHeight() - windTop - Math.max(windFullHeight, windHud.getHeight()) - tools.getMeasuredHeight() - 2 * gap;
