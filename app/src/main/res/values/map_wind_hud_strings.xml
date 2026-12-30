@@ -44,7 +44,7 @@
     <string name="map_point_type">Point type</string>
     <string name="map_point_icon">Marker icon</string>
     <string name="map_point_icon_all">All</string>
-    <string name="map_point_icons_edit">Edit</string>
+    <string name="map_point_icons_edit">Change</string>
     <string name="map_point_icons_done">Done</string>
     <string name="map_point_icons_change">Change my icons</string>
     <string name="map_point_icons_mine">My icons</string>

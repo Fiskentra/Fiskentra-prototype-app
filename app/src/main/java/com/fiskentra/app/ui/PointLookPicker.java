@@ -120,7 +120,7 @@ final class PointLookPicker extends LinearLayout {
 
     /**
      * All icons under the names of their types. A tap chooses the icon of this point; the type of the point stays.
-     * After EDIT a tap on one of the five favorites and then on an icon below puts that icon in its place.
+     * After CHANGE a tap on one of the five favorites and then on an icon below puts that icon in its place.
      */
     private final class AllIcons {
         private final Context context = getContext();
@@ -172,7 +172,7 @@ final class PointLookPicker extends LinearLayout {
             fill();
             dialog = new AlertDialog.Builder(context).setCustomTitle(top).setView(content).setNegativeButton(R.string.map_cancel, null).create();
             dialog.show();
-            // EDIT looks exactly like the button at the bottom.
+            // CHANGE looks exactly like the button at the bottom.
             Button button = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
             edit.setTextSize(TypedValue.COMPLEX_UNIT_PX, button.getTextSize());
             edit.setTypeface(button.getTypeface());
