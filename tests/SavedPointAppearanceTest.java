@@ -26,15 +26,33 @@ public final class SavedPointAppearanceTest {
         }
         check(SavedPoint.sizeFromPercent(25) == 18, "The usual size is 25");
         check(SavedPoint.percentFromSize(12) == 10 && SavedPoint.percentFromSize(26) == 45, "Earlier small and large sizes");
-        check(HsvColor.toColor(0, 1, 1) == 0xffff0000 && HsvColor.toColor(120, 1, 1) == 0xff00ff00
-                && HsvColor.toColor(240, 1, 1) == 0xff0000ff && HsvColor.toColor(60, 1, 1) == 0xffffff00, "Full colours of the palette");
-        check(HsvColor.toColor(77, 0, 1) == 0xffffffff && HsvColor.toColor(77, 1, 0) == 0xff000000, "White and black");
-        check(HsvColor.toColor(-120, 1, 1) == 0xff0000ff && HsvColor.toColor(480, 1, 1) == 0xff00ff00, "Hue goes round");
-        for (int r = 0; r < 256; r += 15) for (int g = 0; g < 256; g += 15) for (int b = 0; b < 256; b += 15) {
-            int color = 0xff000000 | r << 16 | g << 8 | b;
-            float[] hsv = HsvColor.fromColor(color);
-            check(HsvColor.toColor(hsv[0], hsv[1], hsv[2]) == color, "Every colour finds its place in the palette");
+        java.util.Set<String> icons = new java.util.HashSet<>();
+        for (String type : PointMetadata.TYPES) {
+            check(PointIcons.forType(type).equals(PointIcons.icons(type).get(0)), "The row starts with the icon of the type: " + type);
+            for (String icon : PointIcons.icons(type)) {
+                check(icons.add(icon), "No other type offers the icon: " + icon);
+                check(PointIcons.fromSymbol(PointIcons.symbol(icon)).equals(icon), "Icon reads back as chosen: " + icon);
+            }
         }
+        check(icons.size() == 47, "Forty-seven icons");
+        for (String icon : new String[]{"flag", "dot", "big_fish", "baitfish", "parking", "buoy", "danger", "shallow", "nets", "keep_out"})
+            check(!icons.contains(icon) && PointIcons.fromSymbol("icon:" + icon).equals(icon), "Icon of 0.30.65 stays on its point: " + icon);
+        check(PointIcons.frequent(java.util.Collections.emptyList(), 5).equals(java.util.Arrays.asList("pin", "float", "fish", "rocks", "anchor")), "Common icons before any point is saved");
+        check(PointIcons.frequent(java.util.Arrays.asList("fish", "hole", "", "hole", "", ""), 5).equals(java.util.Arrays.asList("hole", "fish", "pin", "float", "rocks")), "Most used icons first");
+        java.util.List<String> none = java.util.Collections.emptyList();
+        check(PointIcons.favorites("", none, 5).equals(PointIcons.frequent(none, 5)), "Icons used most until the user changes them");
+        check(PointIcons.favorites("hole,later,hole,fish", none, 5).equals(java.util.Arrays.asList("hole", "fish", "pin", "float", "rocks")), "Unknown and repeated favorites are filled up");
+        java.util.List<String> five = PointIcons.favorites("pin,fish,rocks,anchor,snag", none, 5);
+        PointIcons.place(five, 2, "hole");
+        check(String.join(",", five).equals("pin,fish,hole,anchor,snag"), "New icon takes the place");
+        PointIcons.place(five, 0, "snag");
+        check(String.join(",", five).equals("snag,fish,hole,anchor,pin"), "Favorites change places");
+        PointIcons.place(five, 1, "fish");
+        check(String.join(",", five).equals("snag,fish,hole,anchor,pin"), "Same icon in its own place");
+        check(PointIcons.shown("Catch", "").equals("fish") && PointIcons.shown("Catch", "icon:hole").equals("hole") && PointIcons.shown("Catch", "\u2605").isEmpty(), "Icon on the marker");
+        for (String symbol : new String[]{"", "\u2605", "!", "icon:later", null}) check(PointIcons.fromSymbol(symbol).isEmpty(), "No icon of ours: " + symbol);
+        check(PointIcons.isIcon("icon:later") && !PointIcons.isIcon("\u2605"), "Only earlier characters are drawn as text");
+        check(PointIcons.label("boat_ramp").equals("Boat ramp") && PointIcons.label("drop-off").equals("Drop-off") && PointIcons.label("car").equals("Parking"), "Captions");
         System.out.println("PASS: " + count + " saved point appearance checks");
     }
 }

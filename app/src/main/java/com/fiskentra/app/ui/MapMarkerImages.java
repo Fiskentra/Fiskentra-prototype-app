@@ -8,8 +8,8 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.util.Base64;
-import com.fiskentra.app.R;
 import com.fiskentra.app.model.MapFilterPolicy;
+import com.fiskentra.app.model.PointIcons;
 import com.fiskentra.app.model.SavedPoint;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -38,20 +38,19 @@ final class MapMarkerImages {
         Canvas canvas=new Canvas(bitmap);Paint text=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
         int fill=point.color==0?MapTilerMapView.colorFor(point.type):point.color,ink=MapTilerMapView.markerInk(fill);
         text.setColor(ink);text.setTypeface(Typeface.DEFAULT);text.setTextSize(112);text.setTextAlign(Paint.Align.CENTER);
-        boolean drawable=!point.symbol.isEmpty()&&text.hasGlyph(point.symbol);
+        boolean drawable=!point.symbol.isEmpty()&&!PointIcons.isIcon(point.symbol)&&text.hasGlyph(point.symbol);
         if(drawable){float width=text.measureText(point.symbol);if(width>128)text.setTextSize(text.getTextSize()*128/width);canvas.drawText(point.symbol,PIXELS/2f,(PIXELS-text.ascent()-text.descent())/2f,text);}
-        else drawType(canvas,point.type,ink);
+        else drawIcon(canvas,point,ink);
         // Color emoji fonts ignore Paint's text color; retain their alpha shape and enforce contrast.
         int[] pixels=new int[PIXELS*PIXELS];bitmap.getPixels(pixels,0,PIXELS,0,0,PIXELS,PIXELS);boolean visible=false;
         for(int i=0;i<pixels.length;i++){int alpha=Color.alpha(pixels[i]);if(alpha>0)visible=true;pixels[i]=(alpha<<24)|(ink&0xffffff);}
         bitmap.setPixels(pixels,0,PIXELS,0,0,PIXELS,PIXELS);
-        if(!visible)drawType(canvas,point.type,ink);
+        if(!visible)drawIcon(canvas,point,ink);
         cache.put(id,bitmap);return bitmap;
     }
-    private void drawType(Canvas canvas,String type,int ink){
-        int[] ids={R.drawable.ic_fish,R.drawable.ic_map_pin,R.drawable.ic_tent,R.drawable.ic_alert_triangle,R.drawable.ic_fish_hook,R.drawable.ic_map_pin};
-        int index=Math.max(0,Arrays.asList(MapFilterPolicy.TYPES).indexOf(MapFilterPolicy.category(type)));
-        Drawable icon=context.getDrawable(ids[index]).mutate();icon.setTint(ink);icon.setBounds(8,8,PIXELS-8,PIXELS-8);icon.draw(canvas);
+    private void drawIcon(Canvas canvas,SavedPoint point,int ink){
+        String name=PointIcons.fromSymbol(point.symbol);
+        Drawable icon=context.getDrawable(PointLookPicker.drawable(name.isEmpty()?PointIcons.forType(point.type):name)).mutate();icon.setTint(ink);icon.setBounds(8,8,PIXELS-8,PIXELS-8);icon.draw(canvas);
     }
     synchronized void clear(){cache.clear();}
 }

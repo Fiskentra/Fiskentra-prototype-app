@@ -38,6 +38,10 @@
     <string name="map_type_camp">Camps</string>
     <string name="map_type_hazard">Hazards</string>
     <string name="map_type_tackle">Tackle changes</string>
+    <string name="map_type_fishing_spot">Fishing spots</string>
+    <string name="map_type_bottom">Bottom</string>
+    <string name="map_type_launch">Launches</string>
+    <string name="map_type_sighting">Sightings</string>
     <string name="map_type_other">Other</string>
     <string name="map_filter_favorites">Favorites only</string>
     <string name="map_filter_catches">Only catches</string>

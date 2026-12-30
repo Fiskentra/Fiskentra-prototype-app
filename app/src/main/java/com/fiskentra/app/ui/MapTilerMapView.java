@@ -556,6 +556,21 @@ public final class MapTilerMapView extends FrameLayout {
             default: return GoogleMap.MAP_TYPE_NORMAL;
         }
     }
+    /** A still picture of this map around a place, without points; null when Google Maps is not configured. The caller destroys it. */
+    MapView still(double latitude, double longitude) {
+        if (mapView == null) return null;
+        CameraPosition now = map == null ? null : map.getCameraPosition();
+        boolean known = Double.isFinite(latitude) && Double.isFinite(longitude);
+        LatLng place = known ? new LatLng(latitude, longitude) : now == null ? new LatLng(0, 0) : now.target;
+        MapView still = new MapView(getContext(), new GoogleMapOptions().liteMode(true).mapType(googleMapType()).mapToolbarEnabled(false)
+                .camera(CameraPosition.fromLatLngZoom(place, now == null ? 13 : now.zoom)));
+        still.onCreate(null);
+        still.onResume();
+        // A tap would open the Google Maps app.
+        still.setClickable(false);
+        still.getMapAsync(value -> value.setOnMapClickListener(tapped -> { }));
+        return still;
+    }
     private void loadBaseStyle() {
         if(destroyed||map==null)return;
         int token=++styleGeneration;
@@ -993,6 +1008,10 @@ public final class MapTilerMapView extends FrameLayout {
     public static int colorFor(String type) {
         if ("Catch".equals(type)) return 0xff219975;
         if ("Tackle change".equals(type)) return 0xffa56aff;
+        if ("Fishing spot".equals(type)) return 0xff2fd6c4;
+        if ("Bottom".equals(type)) return 0xffb08968;
+        if ("Launch".equals(type)) return 0xff4f8cff;
+        if ("Sighting".equals(type)) return 0xffff8ac2;
         if ("Camp".equals(type)) return Color.rgb(104, 196, 255);
         if ("Hazard".equals(type)) return Color.rgb(246, 114, 103);
         return Color.rgb(244, 190, 85);

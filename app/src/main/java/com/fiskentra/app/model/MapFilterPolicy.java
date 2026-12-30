@@ -5,7 +5,7 @@ import java.util.*;
 
 /** One immutable predicate for marker geometry, list, clusters and count. */
 public final class MapFilterPolicy {
-    public static final String[] TYPES={"Catch","Waypoint","Camp","Hazard","Tackle change","Other"};
+    public static final String[] TYPES={"Catch","Waypoint","Camp","Hazard","Tackle change","Fishing spot","Bottom","Launch","Sighting","Other"};
     public final String scope,tripId;
     public final long fromUtc,toUtc;
     public final Set<String> types;
@@ -13,6 +13,12 @@ public final class MapFilterPolicy {
     public MapFilterPolicy(String scope,String tripId,long from,long to,Collection<String> types,boolean favorite) {
         this.scope=scope;this.tripId=tripId==null?"":tripId;fromUtc=from;toUtc=to;
         this.types=Collections.unmodifiableSet(new HashSet<>(types));this.favorite=favorite;
+    }
+    /** Types chosen before 0.30.64: the ones added since then were part of "Other". */
+    public static Set<String> upgradeTypes(Set<String> saved) {
+        HashSet<String> types=new HashSet<>(saved);
+        if(types.contains("Other"))types.addAll(Arrays.asList("Fishing spot","Bottom","Launch","Sighting"));
+        return types;
     }
     public static MapFilterPolicy all() { return new MapFilterPolicy("all","",0,Long.MAX_VALUE,Arrays.asList(TYPES),false); }
     public boolean active() { return !"all".equals(scope)||types.size()!=TYPES.length||favorite; }

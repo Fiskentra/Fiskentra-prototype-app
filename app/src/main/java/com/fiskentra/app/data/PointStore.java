@@ -133,8 +133,12 @@ public final class PointStore {
         if (!error.isEmpty()) throw new IllegalArgumentException(error);
         return ledger.edit(id, p -> p.withMetadata(PointMetadata.clean(title), type, PointMetadata.clean(note)));
     }
-    public SavedPoint style(long id, String title, String symbol, int color, int size) {
-        return shown(ledger.edit(id, p -> p.withAppearance(title, symbol, color, size)));
+    public SavedPoint style(long id, String title, String type, String symbol, int color, int size) {
+        return shown(ledger.edit(id, p -> {
+            // A catch with details stays a catch.
+            boolean allowed = PointMetadata.isAllowedType(type) && !("Catch".equals(p.type) && p.catchDetails != null);
+            return p.withMetadata(title, allowed ? type : p.type, p.note).withAppearance(title, symbol, color, size);
+        }));
     }
     public SavedPoint setFavorite(long id, boolean favorite) { return ledger.edit(id, p -> p.withFavorite(favorite)); }
     public SavedPoint setTripId(long id, long tripId) { return ledger.edit(id, p -> p.withTripId(tripId)); }

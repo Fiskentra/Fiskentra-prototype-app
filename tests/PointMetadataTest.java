@@ -9,9 +9,10 @@ public final class PointMetadataTest {
     }
 
     public static void main(String[] args) {
-        check(PointMetadata.TYPES.size() == 5, "All map marker types are editable");
+        check(PointMetadata.TYPES.size() == 9, "All map marker types are editable");
         check(PointMetadata.isAllowedType("Catch"), "Catch is supported");
         check(PointMetadata.isAllowedType("Tackle change"), "Tackle change is supported");
+        for (String type : new String[]{"Fishing spot", "Bottom", "Launch", "Sighting"}) check(PointMetadata.isAllowedType(type), type + " is supported");
         check(!PointMetadata.isAllowedType("Unknown"), "Unknown type is rejected");
         check("North inlet".equals(PointMetadata.clean("  North inlet  ")), "Whitespace is normalized");
         check(PointMetadata.validate("", "Waypoint", "").isEmpty(), "Optional fields may be blank");
